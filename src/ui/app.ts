@@ -3918,17 +3918,22 @@ function enterFocusMode(card: Card): void {
   focusedCardId = card.id;
   selectedCardIds.clear();
   selectedCardIds.add(card.id);
-  if (snapshot.parsed[card.id]?.kind === "chat") {
+  const fk = snapshot.parsed[card.id]?.kind;
+  if (fk === "chat" || fk === "shell") {
     if (!__SITE__ && !document.getElementById("fs-chat-css")) {
       const s = document.createElement("style");
       s.id = "fs-chat-css";
-      s.textContent = `body.fs #world{display:block!important;transform:none!important;inset:0;width:100%;height:100%;z-index:220}body.fs #card-layer{display:block!important;inset:0;width:100%;height:100%}body.fs #macro-canvas,body.fs #box-layer,body.fs #wire-layer,body.fs #wire-ends,body.fs #ink-layer,body.fs #phone-row,body.fs #phone-kinds,body.fs .corner-pill,body.fs #presence-chips,body.fs #focus-banner,body.fs .field-card:not(.focused-card),body.fs .resize-handle{display:none!important}body.fs .kind-chat.focused-card{position:fixed!important;inset:0!important;left:0!important;top:0!important;transform:none!important;width:100%!important;height:100dvh!important;max-width:none!important;max-height:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:var(--bg-canvas)!important;z-index:225}body.fs .chat-card-header{padding:calc(10px + env(safe-area-inset-top)) 18px 10px;cursor:default;background:var(--bg-surface)}body.fs .chat-transcript{width:100%;max-width:780px;margin:0 auto;padding:24px 20px 28px;gap:18px;-webkit-overflow-scrolling:touch}body.fs .chat-composer{width:100%;max-width:780px;margin:0 auto;border-top:0;background:transparent;padding:8px 18px calc(14px + env(safe-area-inset-bottom))}body.fs .chat-composer-input{padding:11px 16px;border-radius:22px;font-size:15px;max-height:160px}body.fs .chat-send-btn,body.fs .chat-ai-btn{width:40px;height:40px}@media (max-width:719px){body.fs .chat-transcript{padding:14px 12px 20px}body.fs .chat-msg-row{max-width:92%}body.fs .chat-composer{padding:6px 10px calc(10px + env(safe-area-inset-bottom))}body.fs .chat-composer-input{font-size:16px}body.fs .chat-icon-btn{width:38px;height:38px;font-size:16px}}`;
+      s.textContent = `body.fs #world{display:block!important;transform:none!important;inset:0;width:100%;height:100%;z-index:220}body.fs #card-layer{display:block!important;inset:0;width:100%;height:100%}body.fs #macro-canvas,body.fs #box-layer,body.fs #wire-layer,body.fs #wire-ends,body.fs #ink-layer,body.fs #phone-row,body.fs #phone-kinds,body.fs .corner-pill,body.fs #presence-chips,body.fs #focus-banner,body.fs .field-card:not(.focused-card),body.fs .resize-handle{display:none!important}body.fs .kind-chat.focused-card,body.fs .kind-shell.focused-card{position:fixed!important;inset:0!important;left:0!important;top:0!important;transform:none!important;width:100%!important;height:100dvh!important;max-width:none!important;max-height:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:var(--bg-canvas)!important;z-index:225}body.fs .chat-card-header,body.fs .kind-shell.focused-card .card-head{padding:calc(10px + env(safe-area-inset-top)) 18px 10px;cursor:default;background:var(--bg-surface)}body.fs .chat-transcript{width:100%;max-width:780px;margin:0 auto;padding:24px 20px 28px;gap:18px;-webkit-overflow-scrolling:touch}body.fs .chat-composer{width:100%;max-width:780px;margin:0 auto;border-top:0;background:transparent;padding:8px 18px calc(14px + env(safe-area-inset-bottom))}body.fs .chat-composer-input{padding:11px 16px;border-radius:22px;font-size:15px;max-height:160px}body.fs .chat-send-btn,body.fs .chat-ai-btn{width:40px;height:40px}body.fs .kind-shell.focused-card .term-face{flex:1;max-height:none;padding:16px 20px;font-size:13.5px}body.fs .kind-shell.focused-card .term-focus-bar{padding:10px 16px calc(12px + env(safe-area-inset-bottom))}@media (max-width:719px){body.fs .chat-transcript{padding:14px 12px 20px}body.fs .chat-msg-row{max-width:92%}body.fs .chat-composer{padding:6px 10px calc(10px + env(safe-area-inset-bottom))}body.fs .chat-composer-input,body.fs .kind-shell.focused-card .term-focus-input{font-size:16px}body.fs .chat-icon-btn{width:38px;height:38px;font-size:16px}}`;
       document.head.appendChild(s);
     }
     document.body.classList.add("fs");
     renderAll();
-    const ta = cardLayer.querySelector<HTMLTextAreaElement>(`textarea[data-chat-composer="${CSS.escape(card.id)}"]`);
-    if (ta && !ta.disabled) ta.focus();
+    const inp = cardLayer.querySelector<HTMLElement>(
+      fk === "chat"
+        ? `textarea[data-chat-composer="${CSS.escape(card.id)}"]`
+        : `[data-card-id="${CSS.escape(card.id)}"] .term-focus-input`,
+    );
+    if (inp && !(inp as HTMLInputElement).disabled) inp.focus();
     return;
   }
   focusBanner.classList.add("show");

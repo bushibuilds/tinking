@@ -169,7 +169,7 @@ export function parseAgentHeaderLine(
 
 export function rewriteAgentHeaderLine(
   text: string,
-  patch: { harness?: string; model?: string | null; effort?: string | null; sees?: string | null },
+  patch: { harness?: string; model?: string | null; effort?: string | null; sees?: string | null; mode?: string | null; cwd?: string | null },
   harnesses?: HarnessCatalogEntry[],
 ): string {
   const lines = text.split("\n");
@@ -228,6 +228,14 @@ export function rewriteAgentHeaderLine(
   if (patch.sees !== undefined) {
     if (patch.sees) attrs.set("sees", patch.sees);
     else attrs.delete("sees");
+  }
+  if (patch.mode !== undefined) {
+    if (patch.mode) attrs.set("mode", patch.mode);
+    else attrs.delete("mode");
+  }
+  if (patch.cwd !== undefined) {
+    if (patch.cwd && patch.cwd.trim()) attrs.set("cwd", patch.cwd.trim());
+    else attrs.delete("cwd");
   }
 
   const attrParts: string[] = [];
@@ -494,7 +502,7 @@ export interface RenderHandlers {
   onFollowUp: (cardId: string, followUp: string) => void;
   onAgentSpecChange: (
     card: Card,
-    patch: { harness?: string; model?: string | null; effort?: string | null; sees?: string | null },
+    patch: { harness?: string; model?: string | null; effort?: string | null; sees?: string | null; mode?: string | null; cwd?: string | null },
   ) => void;
   onChatSend: (cardId: string, message: string, opts?: { askAi?: boolean; chatAiMode?: "auto" | "mention" }) => void;
   onChatDropCard: (cardId: string, messageId: string, split?: boolean) => void;
@@ -3921,6 +3929,35 @@ function renderChatCard(
     pickRow.appendChild(eSel);
     drawer.appendChild(pickRow);
   }
+  if (isOwnerHere) {
+    const permRow = document.createElement("div");
+    permRow.className = "chat-drawer-row";
+    const pSel = document.createElement("select");
+    pSel.className = "agent-picker-select";
+    pSel.setAttribute("aria-label", "Permissions");
+    pSel.innerHTML = `<option value="plan">Plan (read-only)</option><option value="accept-edits">Edit files</option><option value="auto">Full auto (files + shell)</option>`;
+    pSel.value = headerSpec.mode || "plan";
+    pSel.addEventListener("change", () => {
+      handlers.onAgentSpecChange(card, { mode: pSel.value === "plan" ? null : pSel.value });
+    });
+    const cwdInp = document.createElement("input");
+    cwdInp.type = "text";
+    cwdInp.className = "agent-picker-select";
+    cwdInp.style.cssText = "flex:1;min-width:120px;font-family:var(--font-mono);font-size:11px";
+    cwdInp.placeholder = "Folder (e.g. ~/Developer/app)";
+    cwdInp.value = headerSpec.cwd || "";
+    const commitCwd = () => {
+      const v = cwdInp.value.trim();
+      if (v !== (headerSpec.cwd || "")) handlers.onAgentSpecChange(card, { cwd: v || null });
+    };
+    cwdInp.addEventListener("blur", commitCwd);
+    cwdInp.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") { e.preventDefault(); commitCwd(); cwdInp.blur(); }
+    });
+    permRow.append(pSel, cwdInp);
+    drawer.appendChild(permRow);
+  }
 
   // Quiet AI/Room Pill in header (1 click opens room & AI settings)
   const roomPill = document.createElement("button");
@@ -4681,6 +4718,20 @@ export function renderCards(
           });
         });
         headRight.appendChild(copyRawBtn);
+      }
+      if (kind === "shell") {
+        const shFs = document.createElement("button");
+        shFs.type = "button";
+        shFs.className = "chat-icon-btn";
+        shFs.setAttribute("aria-label", isFocused ? "Exit" : "Expand");
+        shFs.title = isFocused ? "Exit (Esc)" : "Fullscreen";
+        shFs.textContent = isFocused ? "✕" : "⤢";
+        shFs.addEventListener("pointerdown", (e) => e.stopPropagation());
+        shFs.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onChatFocus(card);
+        });
+        headRight.appendChild(shFs);
       }
       if (headRight.childElementCount > 0) head.appendChild(headRight);
       if (isAppleNoteTink) {

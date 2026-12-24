@@ -682,6 +682,7 @@ export async function runTink(
   const sup = new DispatchSupervisor(store, {
     defaultCwd: workCwd,
     deferExternalFields: true,
+    allowExplicitMode: !fenced,
     ...(onStream ? { onStream: (_f, _id, partial) => onStream(partial) } : {}),
     ...(onToolEvent ? { onToolEvent: (_f, _id, ev) => onToolEvent(ev) } : {}),
   });

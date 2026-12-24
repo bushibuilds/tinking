@@ -748,6 +748,8 @@ function createBuiltinAdapters(): HarnessAdapter[] {
       }
       if (params.withholdTools?.length) {
         args.push("--mode", "plan");
+      } else if (params.mode === "auto") {
+        args.push("--mode", "auto", "--dangerously-skip-permissions");
       } else {
         args.push("--mode", params.mode ?? "accept-edits");
       }

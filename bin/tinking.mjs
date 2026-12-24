@@ -24089,6 +24089,8 @@ function createBuiltinAdapters() {
       }
       if (params.withholdTools?.length) {
         args.push("--mode", "plan");
+      } else if (params.mode === "auto") {
+        args.push("--mode", "auto", "--dangerously-skip-permissions");
       } else {
         args.push("--mode", params.mode ?? "accept-edits");
       }
@@ -33686,6 +33688,7 @@ var DispatchSupervisor = class {
   onToolEvent;
   defaultCwd;
   deferExternalFields;
+  allowExplicitMode;
   queues = /* @__PURE__ */ new Map();
   active = /* @__PURE__ */ new Map();
   epochCounts = /* @__PURE__ */ new Map();
@@ -33700,6 +33703,7 @@ var DispatchSupervisor = class {
     this.onToolEvent = opts?.onToolEvent;
     this.defaultCwd = opts?.defaultCwd ?? cwd();
     this.deferExternalFields = Boolean(opts?.deferExternalFields);
+    this.allowExplicitMode = opts?.allowExplicitMode !== false;
     if (LOCAL_MACHINE) {
       sweepAiFiles(store.getDataDir());
       sweepOldRuns(store.getDataDir());
@@ -34129,8 +34133,17 @@ ${instruction}`;
 ${instruction}`;
           }
         }
-        const untrustedReasons = [...subgraph.untrustedReasons ?? []];
-        if (resumed && card.meta?.sessionReadUntrusted) {
+        let hasGuestChatMsgs = false;
+        if (isChat) {
+          const msgs = card.meta?.chatMessages ?? [];
+          const firstU = msgs.find((m2) => m2.role === "user" && !m2.imported)?.author;
+          const ownSet = /* @__PURE__ */ new Set(["", "user", ...firstU ? [firstU] : []]);
+          hasGuestChatMsgs = msgs.some((m2) => Boolean(m2.imported || m2.author && !ownSet.has(m2.author)));
+        }
+        const explicitMode = parsed.agentSpec?.mode;
+        const ownerAutoOverride = this.allowExplicitMode && !hasGuestChatMsgs && card.author === "user" && (explicitMode === "accept-edits" || explicitMode === "auto");
+        const untrustedReasons = ownerAutoOverride ? [] : [...subgraph.untrustedReasons ?? []];
+        if (!ownerAutoOverride && resumed && card.meta?.sessionReadUntrusted) {
           untrustedReasons.push("an earlier turn of this session");
         }
         const withholdTools = untrustedReasons.length > 0 && resolved.adapter.withheldOnUntrusted?.length ? [...resolved.adapter.withheldOnUntrusted] : [];
@@ -34186,8 +34199,8 @@ ${prepared.section}`;
           scoped: subgraph.scope ? subgraph.scope.mode !== "field" : false,
           sawCount: subgraph.sawCount ?? 0,
           sawTruncated: subgraph.sawTruncated ?? false,
-          cwdOverride: untrustedReasons.length === 0 && parsed.agentSpec?.cwd ? resolveSafeWorkspaceCwd(parsed.agentSpec.cwd) : null,
-          mode: untrustedReasons.length > 0 ? "plan" : parsed.agentSpec?.mode
+          cwdOverride: (untrustedReasons.length === 0 || ownerAutoOverride) && parsed.agentSpec?.cwd ? resolveSafeWorkspaceCwd(parsed.agentSpec.cwd) : null,
+          mode: untrustedReasons.length > 0 ? "plan" : explicitMode
         };
       }
     );
@@ -48781,6 +48794,7 @@ ${cleanText.trim()}
   const sup = new DispatchSupervisor(store, {
     defaultCwd: workCwd,
     deferExternalFields: true,
+    allowExplicitMode: !fenced,
     ...onStream ? { onStream: (_f, _id, partial2) => onStream(partial2) } : {},
     ...onToolEvent ? { onToolEvent: (_f, _id, ev) => onToolEvent(ev) } : {}
   });

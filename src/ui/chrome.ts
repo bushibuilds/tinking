@@ -1777,8 +1777,11 @@ export function registerChrome(): void {
 body.fs #world{display:block!important;transform:none!important;inset:0;width:100%;height:100%;z-index:220}
 body.fs #card-layer{display:block!important;inset:0;width:100%;height:100%}
 body.fs #macro-canvas,body.fs #box-layer,body.fs #wire-layer,body.fs #wire-ends,body.fs #ink-layer,body.fs #phone-row,body.fs #phone-kinds,body.fs .corner-pill,body.fs #presence-chips,body.fs #focus-banner,body.fs .field-card:not(.focused-card),body.fs .tk-side-btn,body.fs .resize-handle{display:none!important}
-body.fs .kind-chat.focused-card{position:fixed!important;inset:0!important;left:0!important;top:0!important;transform:none!important;width:100%!important;height:100dvh!important;max-width:none!important;max-height:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:var(--bg-canvas)!important;z-index:225}
-body.fs .chat-card-header{padding:calc(10px + env(safe-area-inset-top)) 18px 10px;cursor:default;background:var(--bg-surface);border-bottom:1px solid var(--border-subtle)}
+body.fs .kind-chat.focused-card,body.fs .kind-shell.focused-card{position:fixed!important;inset:0!important;left:0!important;top:0!important;transform:none!important;width:100%!important;height:100dvh!important;max-width:none!important;max-height:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:var(--bg-canvas)!important;z-index:225}
+body.fs .chat-card-header,body.fs .kind-shell.focused-card .card-head{padding:calc(10px + env(safe-area-inset-top)) 18px 10px;cursor:default;background:var(--bg-surface);border-bottom:1px solid var(--border-subtle)}
+body.fs .kind-shell.focused-card .term-face{flex:1;max-height:none;padding:16px 20px;font-size:13.5px;overflow:auto;-webkit-overflow-scrolling:touch}
+body.fs .kind-shell.focused-card .term-focus-bar{padding:10px 16px calc(12px + env(safe-area-inset-bottom))}
+body.fs .kind-shell.focused-card .term-focus-input{font-size:14px}
 body.fs .chat-title-btn{font-size:15.5px;max-width:min(520px,62vw)}
 body.fs .chat-settings-drawer{max-width:780px;width:100%;margin:0 auto;border-radius:0 0 12px 12px}
 body.fs .chat-transcript{width:100%;max-width:780px;margin:0 auto;padding:24px 20px 28px;gap:18px;-webkit-overflow-scrolling:touch}

@@ -141,6 +141,7 @@ export class DispatchSupervisor {
   private readonly onToolEvent?: (fieldName: string, cardId: string, ev: HarnessToolEvent) => void;
   private readonly defaultCwd: string;
   private readonly deferExternalFields: boolean;
+  private readonly allowExplicitMode: boolean;
 
   private readonly queues = new Map<string, QueuedJob[]>();
   private readonly active = new Map<string, Map<string, ActiveJob>>();
@@ -161,6 +162,7 @@ export class DispatchSupervisor {
       onToolEvent?: (fieldName: string, cardId: string, ev: HarnessToolEvent) => void;
       defaultCwd?: string;
       deferExternalFields?: boolean;
+      allowExplicitMode?: boolean;
     },
   ) {
     this.store = store;
@@ -169,6 +171,7 @@ export class DispatchSupervisor {
     this.onToolEvent = opts?.onToolEvent;
     this.defaultCwd = opts?.defaultCwd ?? hostCwd();
     this.deferExternalFields = Boolean(opts?.deferExternalFields);
+    this.allowExplicitMode = opts?.allowExplicitMode !== false;
     // Run folders of PDF copies left by a process that died mid-run, and run-sight files a week old.
     if (LOCAL_MACHINE) {
       sweepAiFiles(store.getDataDir());
@@ -699,8 +702,21 @@ export class DispatchSupervisor {
 
         // Content the owner did not write in this prompt, or earlier in a resumed session, means
         // no tools that could send content out (withheld at the harness's argv, not by wording).
-        const untrustedReasons = [...(subgraph.untrustedReasons ?? [])];
-        if (resumed && card.meta?.sessionReadUntrusted) {
+        let hasGuestChatMsgs = false;
+        if (isChat) {
+          const msgs = card.meta?.chatMessages ?? [];
+          const firstU = msgs.find((m) => m.role === "user" && !m.imported)?.author;
+          const ownSet = new Set(["", "user", ...(firstU ? [firstU] : [])]);
+          hasGuestChatMsgs = msgs.some((m) => Boolean(m.imported || (m.author && !ownSet.has(m.author))));
+        }
+        const explicitMode = parsed.agentSpec?.mode;
+        const ownerAutoOverride =
+          this.allowExplicitMode &&
+          !hasGuestChatMsgs &&
+          card.author === "user" &&
+          (explicitMode === "accept-edits" || explicitMode === "auto");
+        const untrustedReasons = ownerAutoOverride ? [] : [...(subgraph.untrustedReasons ?? [])];
+        if (!ownerAutoOverride && resumed && card.meta?.sessionReadUntrusted) {
           untrustedReasons.push("an earlier turn of this session");
         }
         const withholdTools =
@@ -764,8 +780,8 @@ export class DispatchSupervisor {
           scoped: subgraph.scope ? subgraph.scope.mode !== "field" : false,
           sawCount: subgraph.sawCount ?? 0,
           sawTruncated: subgraph.sawTruncated ?? false,
-          cwdOverride: untrustedReasons.length === 0 && parsed.agentSpec?.cwd ? resolveSafeWorkspaceCwd(parsed.agentSpec.cwd) : null,
-          mode: untrustedReasons.length > 0 ? ("plan" as const) : parsed.agentSpec?.mode,
+          cwdOverride: (untrustedReasons.length === 0 || ownerAutoOverride) && parsed.agentSpec?.cwd ? resolveSafeWorkspaceCwd(parsed.agentSpec.cwd) : null,
+          mode: untrustedReasons.length > 0 ? ("plan" as const) : explicitMode,
         };
       },
     );
