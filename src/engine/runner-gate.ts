@@ -164,7 +164,7 @@ export function authorShown(author: unknown, handle: string): string {
  * So a member's note that feeds the owner's /compute that feeds the owner's /sh is still the member's words.
  * Empty: everything that flows in is the owner's.
  */
-export function othersUpstreamOf(doc: FieldDocument, card: Card, handle: string): string[] {
+export function othersUpstreamOf(doc: FieldDocument, card: Card, handle: string, ownAuthor = "user"): string[] {
   const byId = new Map(doc.cards.map((c) => [c.id, c]));
   const into = new Map<string, string[]>();
   for (const w of doc.wires) {
@@ -183,7 +183,9 @@ export function othersUpstreamOf(doc: FieldDocument, card: Card, handle: string)
       queue.push(id);
       const c = byId.get(id);
       if (!c) continue;
-      const own = c.author === "user" || (parseCard(c.text).isActionable && typeof c.adoptedHash === "string" && c.adoptedHash === sha256(c.text));
+      const own =
+        c.author === ownAuthor ||
+        (ownAuthor === "user" && parseCard(c.text).isActionable && typeof c.adoptedHash === "string" && c.adoptedHash === sha256(c.text));
       if (!own) out.add(authorShown(c.author, handle));
     }
   }
@@ -270,16 +272,16 @@ export function decideRun(input: {
   const card = Array.isArray(doc.cards) ? doc.cards.find((c) => c && c.id === request.tinkId) : undefined;
   if (!card || typeof card.text !== "string") return { verdict: "refuse", reason: GATE_SAY.noTink };
   const parsed = parseCard(card.text);
-  // On someone else's shared Field, this computer ONLY ever runs a /chat card authored by this account
-  // or whose latest user message was sent by this account (always fenced read-only).
+  // On someone else's shared Field, this computer ONLY ever runs Tinks authored by this account
+  // (or a /chat card whose latest user message was sent by this account).
   const lastChatMsg = Array.isArray(card.meta?.chatMessages) && card.meta.chatMessages.length
     ? card.meta.chatMessages[card.meta.chatMessages.length - 1]
     : null;
-  const isMemberOwnChat =
+  const isMemberOwnTink =
     isSharedField &&
-    parsed.kind === "chat" &&
-    (card.author === `agent:${accountHandle}` || (lastChatMsg?.role === "user" && lastChatMsg.author === accountHandle));
-  if (isSharedField && !isMemberOwnChat) return { verdict: "refuse", reason: GATE_SAY.notMine };
+    (card.author === `agent:${accountHandle}` ||
+      (parsed.kind === "chat" && lastChatMsg?.role === "user" && lastChatMsg.author === accountHandle));
+  if (isSharedField && !isMemberOwnTink) return { verdict: "refuse", reason: GATE_SAY.notMine };
   if (parsed.kind === "chat") {
     const msgs = card.meta?.chatMessages;
     if (!Array.isArray(msgs) || msgs.length === 0 || msgs[msgs.length - 1]?.role !== "user") {
@@ -290,7 +292,7 @@ export function decideRun(input: {
   const kind = parsed.kind as RunnerKind;
   if (isStrangersCard(card)) return { verdict: "refuse", reason: GATE_SAY.stranger };
   // Only the Tink's own author and adoption hash count, read here; nothing else in the message or the Tink.
-  if (!isMemberOwnChat) {
+  if (!isMemberOwnTink) {
     const trust = computeCardTrust({ ...card, author: card.author, adoptedHash: typeof card.adoptedHash === "string" ? card.adoptedHash : null }, parsed);
     if (trust === "proposal") return { verdict: "refuse", reason: GATE_SAY.proposal };
     if (trust !== "owner" && trust !== "adopted") return { verdict: "refuse", reason: GATE_SAY.changed };
@@ -312,7 +314,7 @@ export function decideRun(input: {
   const chatOthers = kind === "chat"
     ? [...new Set((card.meta?.chatMessages ?? []).map((m) => m.author).filter((a): a is string => Boolean(a && a !== accountHandle)))].map((a) => `${a} (not you: a chat participant)`)
     : [];
-  const inputBy = kind === "shell" ? othersUpstreamOf(doc, card, handle) : chatOthers;
+  const inputBy = kind === "shell" ? othersUpstreamOf(doc, card, handle, isSharedField ? `agent:${accountHandle}` : "user") : chatOthers;
   if (typeof input.now === "number" && !inputBy.length && trustFor(yes.trust, accountHandle, field, kind, input.now)) return { verdict: "run", signature, kind, grant: "trust", input: shellInput };
   const grant = Object.prototype.hasOwnProperty.call(yes.yes, signature) ? yes.yes[signature] : undefined;
   if (grant && (grant.kind === "once" || grant.kind === "always")) return { verdict: "run", signature, kind, grant: grant.kind, input: shellInput };

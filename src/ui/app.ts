@@ -1485,10 +1485,17 @@ const renderHandlers: RenderHandlers = {
       .catch((e) => showToast(String(e)));
   },
   onRunCard(cardId: string) {
-    // A cloud Field's owner asks the owner's computer (its runner); a member with their own computer can run /chat too.
+    // A cloud Field's owner asks the owner's computer (its runner); a member can run their own Tinks on their own computer too.
     const card = spatialIndex.cardById.get(cardId);
-    const memberChatRun = Boolean(__SITE__ && LIVE && liveInfo.role === "member" && liveInfo.myRunner && card && snapshot.parsed[cardId]?.kind === "chat");
-    if (__SITE__ && needsComputer(cardId) && !(LIVE && (!isMember() || memberChatRun))) return openInstallDialog();
+    const memberOwnRun = Boolean(
+      __SITE__ &&
+        LIVE &&
+        liveInfo.role === "member" &&
+        liveInfo.me &&
+        card &&
+        (card.author === `agent:${liveInfo.me}` || snapshot.parsed[cardId]?.kind === "chat"),
+    );
+    if (__SITE__ && needsComputer(cardId) && !(LIVE && (!isMember() || memberOwnRun))) return openInstallDialog();
     void transport
       .sync({ action: "run_card", field: currentField, cardId })
       .catch((e) => showToast(String(e)));
@@ -1518,8 +1525,9 @@ const renderHandlers: RenderHandlers = {
   },
   onFollowUp(cardId: string, followUp: string) {
     if (__SITE__) {
-      if (!LIVE || isMember()) return openInstallDialog();
       const card = spatialIndex.cardById.get(cardId);
+      const isMemberOwn = Boolean(LIVE && liveInfo.role === "member" && liveInfo.me && card?.author === `agent:${liveInfo.me}`);
+      if (!LIVE || (isMember() && !isMemberOwn)) return openInstallDialog();
       const clean = followUp.trim();
       if (!card || !clean) return;
       const base = card.text;
@@ -9065,11 +9073,13 @@ searchBox.querySelector(".srch-cancel")!.addEventListener("click", closeSearch);
 
 // ---- A phone's dock (phone-dock.ts): what it reads and what its buttons do ----
 if (!(__SITE__ && viewing)) {
-  const proposal = (id: string) => !(__SITE__ && LIVE && liveInfo.role === "collab") && ["proposal", "changed_since_adopted"].includes(snapshot.cardTrust[id] ?? "");
+  const isMemberOwn = (id: string) =>
+    Boolean(__SITE__ && LIVE && liveInfo.role === "member" && liveInfo.me && spatialIndex.cardById.get(id)?.author === `agent:${liveInfo.me}`);
+  const proposal = (id: string) => !(__SITE__ && LIVE && liveInfo.role === "collab") && !isMemberOwn(id) && ["proposal", "changed_since_adopted"].includes(snapshot.cardTrust[id] ?? "");
   const runCard = (id: string) => {
     const kind = snapshot.parsed[id]?.kind;
     if (__SITE__ && (needsComputer(id) || (LIVE && kind === "trigger"))) {
-      if (LIVE && !isMember()) return renderHandlers.onRunCard(id);
+      if (LIVE && (!isMember() || isMemberOwn(id) || (liveInfo.role === "member" && kind === "chat"))) return renderHandlers.onRunCard(id);
       return openInstallDialog();
     }
     void transport.run(currentField, id).catch((e) => showToast(String(e)));
@@ -9115,7 +9125,7 @@ if (!(__SITE__ && viewing)) {
     const card = spatialIndex.cardById.get(id);
     if (!card) return [];
     const deep = card.meta?.deep;
-    const canConjure = !(__SITE__ && LIVE && isMember());
+    const canConjure = !(__SITE__ && LIVE && liveInfo.role === "collab");
     return [
       ...(noRun(id) ? [] : [["Run", "", () => runCard(id)] as [string, string, () => void]]),
       ...(canConjure && !coarse() ? [["Ask AI", "", () => askAiWithContext([id]), "Ask AI about this Tink"] as [string, string, () => void, string]] : []),

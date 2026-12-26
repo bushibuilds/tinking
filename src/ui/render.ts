@@ -453,7 +453,8 @@ function liveComputer(el: HTMLElement, card: Card, handlers: RenderHandlers): vo
     } else stamp.remove();
   }
   const row = el.querySelector(".card-install");
-  if (!row || isMember()) return;
+  const isOwnMemberCard = liveInfo.role === "member" && Boolean(liveInfo.me) && card.author === `agent:${liveInfo.me}`;
+  if (!row || (isMember() && !isOwnMemberCard)) return;
   if (label === STATUS_LABELS.running || (card.status === "ran" && !label)) return void row.remove();
   const isStale = card.status === "stale" && !label;
   const b = document.createElement("button");
@@ -4330,8 +4331,8 @@ export function renderCards(
       const parsed = parsedMap[card.id];
       const kind: CardKind = parsed?.kind || "idea";
       const trust: TrustState | undefined = cardTrust[card.id];
-      const isMemberOwnChat = Boolean(__SITE__ && LIVE && liveInfo.role === "member" && liveInfo.me && kind === "chat" && card.author === `agent:${liveInfo.me}`);
-      const isProposal = !isMemberOwnChat && (trust === "proposal" || trust === "changed_since_adopted");
+      const isMemberOwnTink = Boolean(__SITE__ && LIVE && liveInfo.role === "member" && liveInfo.me && card.author === `agent:${liveInfo.me}`);
+      const isProposal = !isMemberOwnTink && (trust === "proposal" || trust === "changed_since_adopted");
       const isSelected = state.selectedCardIds.has(card.id);
       const isFocused = state.focusedCardId === card.id;
       const isWireTarget = state.wireTargetCardId === card.id;
@@ -4404,7 +4405,7 @@ export function renderCards(
       const isEditing = state.editingCardId === card.id;
       const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
       const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
-      const liveRunSig = __SITE__ && LIVE ? `${liveInfo.role}:${liveInfo.visibility}:${liveInfo.runs[card.id]?.s ?? ""}:${liveInfo.runs[card.id]?.name ?? ""}:${liveInfo.streams[card.id] ?? ""}:${liveInfo.runner?.name ?? ""}:${state.activeHarnesses?.map((h) => h.id).join(",") ?? ""}` : "";
+      const liveRunSig = __SITE__ && LIVE ? `${liveInfo.role}:${liveInfo.visibility}:${liveInfo.runs[card.id]?.s ?? ""}:${liveInfo.runs[card.id]?.name ?? ""}:${liveInfo.streams[card.id] ?? ""}:${liveInfo.runner?.name ?? ""}:${liveInfo.myRunner?.name ?? ""}:${state.activeHarnesses?.map((h) => h.id).join(",") ?? ""}` : "";
       contentSig = `${held ?? ""}|${liveRunSig}|${card.meta?.chatAiMode ?? ""}|${card.meta?.conjure ? 1 : 0}|${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${tsSig}|${provSig}|${isEditing ? 1 : 0}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${card.meta?.chatMessages?.at(-1)?.id ?? ""}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
       const existing = mountedCards.get(card.id);

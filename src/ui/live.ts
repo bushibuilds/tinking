@@ -62,8 +62,9 @@ export function runStamp(id: string, status: string): string | null {
   const r = liveInfo.runs[id];
   if (r?.s === "running") return "TINKING....";
   if (r?.s === "waiting") return `WAITING FOR YES ON ${(r.name || "your computer").toUpperCase()}`;
-  if (r) return liveInfo.runner ? "QUEUED" : "NEEDS YOUR COMPUTER";
-  return liveInfo.runner || status === "ran" || status === "error" ? null : "NEEDS YOUR COMPUTER";
+  const runner = liveInfo.role === "member" ? (liveInfo.myRunner || liveInfo.runner) : liveInfo.runner;
+  if (r) return runner ? "QUEUED" : "NEEDS YOUR COMPUTER";
+  return runner || status === "ran" || status === "error" ? null : "NEEDS YOUR COMPUTER";
 }
 
 /** A member's page, or a collaborator's (open collaboration): what only the owner may do is not offered. */
