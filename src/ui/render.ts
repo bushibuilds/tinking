@@ -2757,8 +2757,8 @@ const fullDocTextPending = new Set<string>();
  *  and a redraw (replaceTink) read it. */
 export const SCROLL_Y =
   ".chat-transcript, .chat-composer-input, .card-text-scroll, .fw-pdf-pages, .fw-pdf-page-text, .fw-audio-tr-text, .fw-social-text, .fw-doc-excerpt, .fw-unfurl-desc, .agent-prompt-block, .user-resized-h > .card-body, .user-resized-h .fw-social-card";
-export const SCROLL_X = ".chat-table-wrap, .fw-code-pre, .fw-math-block";
-export const SCROLL_XY = ".chat-code-block pre, .fw-table-scroll, .fw-text-preview, .card-answer, .term-face";
+export const SCROLL_X = ".fw-code-pre, .fw-math-block";
+export const SCROLL_XY = ".chat-table-wrap, .chat-code-block pre, .fw-table-scroll, .fw-text-preview, .card-answer, .term-face";
 export const SCROLLERS = `${SCROLL_Y}, ${SCROLL_X}, ${SCROLL_XY}`;
 
 /** A Tink drawn again: its playing videos carry over, and every scroller whose content is the same
