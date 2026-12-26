@@ -974,8 +974,10 @@ export function formatInlineMarkdown(line: string): string {
   let out = escapeHtml(prepped);
   // Unescape literal \$ in prose when escaped by user
   out = out.replace(/\\\$/g, "$");
-  // **bold**
+  // **bold**, *italic*, ~~strikethrough~~
   out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  out = out.replace(/(^|[\s(\[])\*(?!\s)([^*\n]+?)(?<!\s)\*(?=[\s).,!?:;\]"']|$)/g, "$1<em>$2</em>");
+  out = out.replace(/~~([^~\n]+)~~/g, "<del>$1</del>");
   // [[file:…]] tokens point at an attachment, which the card shows as the picture or file
   // itself: never as text on the face. [[tink:id|label]] renders as a clickable jump chip.
   out = out.replace(FILE_TOKEN_RE, "");

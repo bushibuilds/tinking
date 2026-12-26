@@ -2110,6 +2110,7 @@ export function compileSubgraph(
   loopIteration = 1,
   opts: { includeScope?: boolean; localPrompt?: boolean } = {},
 ): AgentDispatchStep {
+  if (__SITE__ && !__CLOUD__) return {} as AgentDispatchStep;
   const card = doc.cards.find((c) => c.id === cardId);
   if (!card) {
     throw new Error(`Card not found: ${cardId}`);
