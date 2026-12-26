@@ -30,7 +30,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as readline from "node:readline";
-import { FieldStore } from "../engine/runtime.js";
+import { FieldStore, resolveScopeMode } from "../engine/runtime.js";
 import { execShellCommand } from "../engine/runtime.js";
 import { DispatchSupervisor } from "../engine/supervisor.js";
 import { parseCard } from "../engine/parser.js";
@@ -614,6 +614,7 @@ export async function runTink(
     onToolEvent,
     fetchImage,
     fetchLinkedField,
+    fetchLinkedImage,
     ownerHandle,
   }: {
     fenced?: boolean;
@@ -625,9 +626,13 @@ export async function runTink(
       title: string;
       cardCount: number;
       boxCount: number;
+      wireCount?: number;
       boxTitles: string[];
+      images?: string[];
+      subPortals?: string[];
       markdown: string;
     } | null>;
+    fetchLinkedImage?: (targetHandle: string, targetField: string, assetId: string) => Promise<Buffer | null>;
     ownerHandle?: string;
   } = {},
 ): Promise<{ out: RunOut; adds: RunAdds }> {
@@ -738,10 +743,24 @@ export async function runTink(
     for (const msg of (card.meta?.chatMessages ?? []).slice(-12)) {
       if (typeof msg?.text === "string") scanText(msg.text);
     }
-    for (const other of copy.cards) {
-      if (other.id === tinkId || typeof other.text !== "string") continue;
-      if (other.text.includes("tinking.app/@") || other.text.includes("[[field:")) {
-        scanText(other.text);
+    // Tier 3: respect sees scope for portal cards on the Field (wired vs box vs field vs none).
+    const hasContextWire = copy.wires.some((w) => w.toId === tinkId && (w.kind === "context" || w.kind === "flow" || w.kind === "watch"));
+    const scopeMode = resolveScopeMode(card, parsed, hasContextWire);
+    if (scopeMode !== "none") {
+      const wiredSourceIds = new Set(
+        copy.wires
+          .filter((w) => w.toId === tinkId && (w.kind === "context" || w.kind === "flow" || w.kind === "watch"))
+          .map((w) => w.fromId),
+      );
+      for (const other of copy.cards) {
+        if (other.id === tinkId || typeof other.text !== "string") continue;
+        if (!other.text.includes("tinking.app/@") && !other.text.includes("[[field:")) continue;
+        const inScope =
+          scopeMode === "field" ||
+          wiredSourceIds.has(other.id) ||
+          (other.boxId && wiredSourceIds.has(other.boxId)) ||
+          (scopeMode === "box" && Boolean(card.boxId && other.boxId === card.boxId));
+        if (inScope) scanText(other.text);
       }
     }
     if (refs.size > 0) {
@@ -756,6 +775,7 @@ export async function runTink(
         }),
       );
       let idx = 0;
+      let totalLinkedImgs = 0;
       for (const item of fetched) {
         if (!item) continue;
         idx += 1;
@@ -764,15 +784,39 @@ export async function runTink(
           fs.writeFileSync(path.join(cwd, fileName), item.markdown, { mode: 0o600 });
           if (workCwd !== cwd) fs.writeFileSync(path.join(workCwd, fileName), item.markdown, { mode: 0o600 });
         } catch {}
+        // Tier 2: download up to 8 prioritized images per linked Thought (12 max per run) into .field/linked-assets/
+        const savedImgs: string[] = [];
+        if (fetchLinkedImage && Array.isArray(item.images) && item.images.length > 0 && totalLinkedImgs < 12) {
+          const imgBatch = item.images.slice(0, Math.min(8, 12 - totalLinkedImgs));
+          const relDir = `.field/linked-assets/${item.h}-${item.f}`;
+          const dirs = [path.join(cwd, relDir), ...(workCwd !== cwd ? [path.join(workCwd, relDir)] : [])];
+          await Promise.all(
+            imgBatch.map(async (aid) => {
+              try {
+                const buf = await fetchLinkedImage(item.h, item.f, aid);
+                if (!buf || buf.length === 0 || buf.length > 4 * 1024 * 1024) return;
+                for (const d of dirs) {
+                  fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+                  fs.writeFileSync(path.join(d, aid), buf, { mode: 0o600 });
+                }
+                savedImgs.push(`${relDir}/${aid}`);
+                totalLinkedImgs += 1;
+              } catch {}
+            }),
+          );
+        }
         linkedSections.push(item.markdown);
         const inlineBody =
           item.markdown.length <= 8000
             ? item.markdown
             : [
                 `# Linked Thought: ${item.title} (https://tinking.app/@${item.h}/${item.f})`,
-                `Status: Authenticated & fetched live (${item.cardCount} Tinks, ${item.boxCount} Boxes).`,
+                `Status: Authenticated & fetched live (${item.cardCount} Tinks, ${item.boxCount} Boxes, ${item.wireCount ?? 0} Wires${savedImgs.length ? `, ${savedImgs.length} Images downloaded` : ""}).`,
+                `Includes: full card text, live outputs, /chat transcripts, wires, authorship/provenance, voice/PDF/link metadata, recent History, and 2nd-hop portal links.`,
                 `IMPORTANT: Do NOT curl or web-fetch this URL — its complete live content is already saved in \`${fileName}\` in your working directory (and appended to \`field-context.md\`). Read or search \`${fileName}\` directly.`,
                 item.boxTitles.length ? `Boxes (${item.boxTitles.length}): ${item.boxTitles.join(" · ")}` : "",
+                savedImgs.length ? `Downloaded images (inspect directly): ${savedImgs.join(", ")}` : "",
+                item.subPortals?.length ? `2nd-hop linked Thoughts: ${item.subPortals.slice(0, 8).join(", ")}` : "",
                 "",
                 "--- Preview (first 3,500 chars) ---",
                 item.markdown.slice(0, 3500),
@@ -1122,7 +1166,10 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
             title?: string;
             cardCount?: number;
             boxCount?: number;
+            wireCount?: number;
             boxTitles?: string[];
+            images?: string[];
+            subPortals?: string[];
             markdown?: string;
           } | null;
           if (!j?.ok || typeof j.markdown !== "string") return null;
@@ -1130,9 +1177,22 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
             title: j.title || targetField,
             cardCount: j.cardCount ?? 0,
             boxCount: j.boxCount ?? 0,
+            wireCount: j.wireCount ?? 0,
             boxTitles: Array.isArray(j.boxTitles) ? j.boxTitles : [],
+            images: Array.isArray(j.images) ? j.images : [],
+            subPortals: Array.isArray(j.subPortals) ? j.subPortals : [],
             markdown: j.markdown,
           };
+        },
+        fetchLinkedImage: async (targetHandle, targetField, assetId) => {
+          const url = `${cl.api}/api/live/${encodeURIComponent(targetHandle)}/${encodeURIComponent(targetField)}/runner/file/${encodeURIComponent(assetId)}`;
+          const r = await fetch(url, {
+            headers: { authorization: `Bearer ${f.token}` },
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (!r.ok) return null;
+          const ab = await r.arrayBuffer();
+          return Buffer.from(ab);
         },
         fetchImage: async (assetId) => {
           const url = `${cl.api}/api/live/${encodeURIComponent(c.handle)}/${encodeURIComponent(c.field)}/runner/file/${encodeURIComponent(assetId)}`;
