@@ -980,13 +980,16 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     let shMirrorBuf = "";
     let shMirrorCmd = "";
     try {
-      const isSharedOwnChat =
+      const lastChatMsg = Array.isArray(card.meta?.chatMessages) && card.meta.chatMessages.length
+        ? card.meta.chatMessages[card.meta.chatMessages.length - 1]
+        : null;
+      const isSharedOwnTink =
         c.handle !== cl.handle &&
-        parseCard(card.text).kind === "chat" &&
-        (card.author === `agent:${cl.handle}` || card.author === "user");
+        (card.author === `agent:${cl.handle}` ||
+          (parseCard(card.text).kind === "chat" && lastChatMsg?.role === "user" && lastChatMsg.author === cl.handle));
       const { out, adds } = await runTink(dataDir, c.field, doc, a.tinkId, decision.input, {
         fenced: c.handle !== cl.handle ? true : fencedFor(decision.grant),
-        allowExplicitMode: c.handle === cl.handle ? !fencedFor(decision.grant) : isSharedOwnChat,
+        allowExplicitMode: c.handle === cl.handle ? !fencedFor(decision.grant) : isSharedOwnTink,
         fetchImage: async (assetId) => {
           const url = `${cl.api}/api/live/${encodeURIComponent(c.handle)}/${encodeURIComponent(c.field)}/runner/file/${encodeURIComponent(assetId)}`;
           const r = await fetch(url, {

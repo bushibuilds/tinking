@@ -693,7 +693,11 @@ export class DispatchSupervisor {
           // A session begun before answers went on the Field is told once how to answer now.
           const answerGuide = isLocalModel ? LOCAL_ANSWER_IN_TINKS : ANSWER_IN_TINKS;
           const howToAnswer = card.meta?.answerOnField ? "" : `${answerGuide}\n\n`;
-          const toolsTail = fieldToolsNote ? `\n\n${fieldToolsNote}` : "";
+          const wantsExternal = /\bf-[a-z0-9]{4,}\b|\b(?:new|another|separate)\s+(?:field|thought|board)\b/i.test(latestPrompt);
+          const externalTail = wantsExternal
+            ? '\n\n[Publishing to Another Thought]\n- To publish Tinks directly to another Thought by id (e.g. f-9xs2d), wrap the spatial Tinks in `<to-field field="f-9xs2d">...</to-field>` (use `[layout=hub]` for mind maps, `[role=hero color=sky]` for the center, `=== Box Title [color=...]` for groups, `---` between cards, and `->` wires). To create a brand-new Thought, use `<new-field title="Title">...</new-field>`. Do NOT run Bash/CLI commands to publish.'
+            : "";
+          const toolsTail = `${fieldToolsNote ? `\n\n${fieldToolsNote}` : ""}${externalTail}`;
 
           if (!resumed) {
             const priorTurns = turns.length > 1

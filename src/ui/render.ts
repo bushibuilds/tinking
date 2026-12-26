@@ -116,6 +116,8 @@ export interface ParsedAgentHeader {
   harness: string;
   model: string;
   effort: string;
+  mode?: string;
+  cwd?: string;
   rawAttrs: Record<string, string>;
 }
 
@@ -163,6 +165,8 @@ export function parseAgentHeaderLine(
     harness: resolvedHarness,
     model: rawAttrs.model || "",
     effort: rawAttrs.effort || "",
+    mode: rawAttrs.mode || "",
+    cwd: rawAttrs.cwd || rawAttrs.dir || rawAttrs.repo || "",
     rawAttrs,
   };
 }
