@@ -645,7 +645,8 @@ export class DispatchSupervisor {
             if (fieldToolsNote) parts.push(fieldToolsNote);
             parts.push(
               '[Creating Visual Fields, Diagrams & New Thoughts]\n' +
-                '- To add Tinks to THIS Thought when asked: wrap them in <tinks>...</tinks> (separate cards with --- on its own line).\n' +
+                '- PRESERVE THE HUMAN LAYOUT: On an existing Thought with human-placed Tinks, default to ADDITIVE-ONLY. NEVER move, re-box, edit, or delete existing human-placed Tinks — and NEVER run `tidy: "relayout"` — unless the user explicitly asks to reorganize, tidy, or clean up the whole board.\n' +
+                '- To add Tinks to THIS Thought when asked: wrap them in <tinks>...</tinks> (separate cards with --- on its own line). To put new Tinks inside an existing Box, head them with `=== Exact Existing Box Title`. Wire new Tinks to existing card IDs (`-> card_xxx: label`) so they land right next to the cards they connect to.\n' +
                 '- To create a BRAND-NEW Thought: wrap its Tinks in <new-field title="Title Here" backdrop="#0b1020">...</new-field> (backdrop is optional: any #rrggbb hex or preset). To append to another Thought: <to-field field="f-xxxxx">...</to-field>.\n' +
                 '- NEVER output raw ```mermaid code blocks — Tinking IS a spatial creative canvas! Use its full visual & interactive palette:\n' +
                 '  • Spatial layouts (put on line 1): `[layout=hub]` (central hero card with radiating Boxes — ideal for concept/product overviews & mind maps), `[layout=grid]` (balanced 2x2 / 3x2 board), `[layout=flow]` (left-to-right pipelines), `[layout=layers]` (horizontal swimlanes stacked top-to-bottom), or `[layout=timeline]` (horizontal milestone spine).\n' +
@@ -1196,11 +1197,29 @@ export class DispatchSupervisor {
             inputHash: computeInputHash(card.text, prep.ctxHash),
             retryCount,
           });
+          const preCardIds = new Set(doc.cards.map((c) => c.id));
           const hasExternalFieldTag = /<(?:new-field|to-field)\b/i.test(chatVisibleOutput);
           if (!prep.isChat) {
             if (!hasExternalFieldTag) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`);
           } else if (chatTinksBlock) {
             this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, chatTinksBlock);
+          }
+          // Smart local placement: on an existing board, place newly added unboxed cards near the existing
+          // cards they wire to (instead of scattering them far to the right edge of the canvas).
+          if (preCardIds.size > 1) {
+            const existingById = new Map(doc.cards.filter((c) => preCardIds.has(c.id)).map((c) => [c.id, c]));
+            const newUnboxed = doc.cards.filter((c) => !preCardIds.has(c.id) && !c.boxId);
+            for (const nc of newUnboxed) {
+              const linked = doc.wires
+                .filter((w) => (w.fromId === nc.id && existingById.has(w.toId)) || (w.toId === nc.id && existingById.has(w.fromId)))
+                .map((w) => existingById.get(w.fromId === nc.id ? w.toId : w.fromId)!)
+                .filter((t) => t.id !== job.cardId);
+              if (linked.length > 0) {
+                const anchor = linked[0]!;
+                nc.x = Math.round(anchor.x + (anchor.w || 280) + 48);
+                nc.y = Math.round(anchor.y);
+              }
+            }
           }
           let wantTidy: "relayout" | "deoverlap" | null = null;
           if (fieldOpsRaw && this.allowExplicitMode) {

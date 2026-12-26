@@ -9585,7 +9585,8 @@ cardLayer.addEventListener("click", (e) => {
     const cid = msgBtn.dataset.cardId || "";
     const mid = msgBtn.dataset.msgId || "";
     if (msgBtn.dataset.action === "chat-drop-msg") renderHandlers.onChatDropCard(cid, mid, false);
-    if (msgBtn.dataset.action === "chat-drop-split") renderHandlers.onChatDropCard(cid, mid, true);
+    else if (msgBtn.dataset.action === "chat-drop-split") renderHandlers.onChatDropCard(cid, mid, true);
+    else if (msgBtn.dataset.action === "chat-undo") undo();
     else {
       const msg = spatialIndex.cardById.get(cid)?.meta?.chatMessages?.find((m) => m.id === mid);
       void copyTextToClipboard(msg?.text || "").then(() => {

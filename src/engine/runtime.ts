@@ -1988,7 +1988,7 @@ export function extractChatArtifact(raw: string, split = false): string[] {
   return [clean];
 }
 
-export const ANSWER_IN_TINKS =
+export const ANSWER_IN_TINKS = __SITE__ ? "" : (
   "Your reply is not shown as text. It is laid on the Field as cards beside the question, so write it as cards:\n" +
   "- Match the scale of what was asked. A greeting, short reply, direct answer, or single piece of writing is ONE plain card with no === box and no <svg> drawing.\n" +
   "- One idea per card, in this Field's own voice and length. Put a line of --- between cards only when you have distinct ideas to separate.\n" +
@@ -2013,16 +2013,16 @@ export const ANSWER_IN_TINKS =
   "a board would: steps in a row left to right, a remark beside the card it is about, what belongs together close " +
   "together, the main thing wider, a comparison side by side. Read the Layout first: follow the arrangement that " +
   "is there, use the empty space, and never put a card on top of another.\n" +
-  "Say nothing about tools, folders, this format, or what you are about to do.";
+  "Say nothing about tools, folders, this format, or what you are about to do.");
 
-export const LOCAL_ANSWER_IN_TINKS =
+export const LOCAL_ANSWER_IN_TINKS = __SITE__ ? "" : (
   "Your reply is placed on the board as cards right beside the question:\n" +
   "- Write the card text directly and naturally. A greeting, short reply, or direct answer is ONE plain card with no === box and no <svg> drawing.\n" +
   "- When breaking down multiple distinct ideas, put a line of --- between cards (optionally headed by === Group Title when grouping 2 or more cards).\n" +
   "- When asked to draw or diagram something visual, write a card as one clean <svg viewBox=\"0 0 320 200\">...</svg> using simple shapes and short labels (no scripts, links, or external files).\n" +
   "- When asked to make a live counter or query over the Field (e.g. count images, videos, links, todos, notes, boxes, or tinks), write a /compute card starting with \"field images\" (or tinks, videos, audio, files, links, todos, ai, notes, boxes) followed by steps like \"count\", \"filter ...\", or \"group ...\".\n" +
   "- To connect your card to an existing card on the board by a wire, put \"-> card_id\" or \"<- card_id\" (or \"-> card_id: label\") on its own line inside your card, using the exact card_id shown in context.\n" +
-  "- Do not output @ coordinates, tool names, or commentary about formatting.";
+  "- Do not output @ coordinates, tool names, or commentary about formatting.");
 
 export function orientationParagraph(
   doc: FieldDocument,
@@ -3114,6 +3114,7 @@ function entryHeader(e: CompiledContextEntry, untrusted: boolean): string {
 }
 
 export function formatTrustedBlocks(entries: CompiledContextEntry[]): string {
+  if (__SITE__) return "";
   return entries
     .map((e) => {
       const out = e.outputPreview ? `\nOutput: ${e.outputPreview}` : "";
@@ -3124,6 +3125,7 @@ export function formatTrustedBlocks(entries: CompiledContextEntry[]): string {
 }
 
 export function formatUntrustedBlocks(entries: CompiledContextEntry[]): string {
+  if (__SITE__) return "";
   return entries
     .map((e) => {
       const out = e.outputPreview ? `\nOutput: ${e.outputPreview}` : "";

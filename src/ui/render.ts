@@ -4143,7 +4143,10 @@ function renderChatCard(
           listCount >= 2 && listCount <= 16
             ? `<button type="button" class="chat-action-btn chat-action-drop" data-action="chat-drop-split" ${ids}>+ Add ${listCount} Tinks</button>`
             : "";
-        btns.innerHTML = `<button type="button" class="chat-action-btn" data-action="chat-copy-msg" ${ids}>Copy</button><button type="button" class="chat-action-btn chat-action-drop" data-action="chat-drop-msg" ${ids}>+ Add Tink</button>${splitBtn}`;
+        const undoBtn = msg === messages[messages.length - 1] && !isMember()
+          ? `<button type="button" class="chat-action-btn" data-action="chat-undo" ${ids}>Undo</button>`
+          : "";
+        btns.innerHTML = `<button type="button" class="chat-action-btn" data-action="chat-copy-msg" ${ids}>Copy</button><button type="button" class="chat-action-btn chat-action-drop" data-action="chat-drop-msg" ${ids}>+ Add Tink</button>${splitBtn}${undoBtn}`;
 
         footer.appendChild(btns);
         aEl.appendChild(footer);
