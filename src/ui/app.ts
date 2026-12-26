@@ -331,6 +331,7 @@ type DragState =
       origX: number;
       origY: number;
       others?: Array<{ id: string; x: number; y: number }>;
+      otherBoxes?: Array<{ id: string; x: number; y: number }>;
       deselectOthersOnClick?: boolean;
       toggleOffOnClick?: boolean;
       moved: boolean;
@@ -349,6 +350,8 @@ type DragState =
       origX: number;
       origY: number;
       memberOrigs: Array<{ id: string; x: number; y: number }>;
+      otherBoxes?: Array<{ id: string; x: number; y: number; memberOrigs: Array<{ id: string; x: number; y: number }> }>;
+      extraCards?: Array<{ id: string; x: number; y: number }>;
       moved: boolean;
     }
   | {
@@ -4256,6 +4259,12 @@ function inkUp(d: Extract<DragState, { kind: "ink" }>): void {
     if (m && d.moved) {
       for (const x of all) if (hitsBox(inkBounds([x])!, m)) for (const id of groupOf(all, x)) selectedInk.add(id);
       for (const c of spatialIndex.cardById.values()) if (hitsBox({ x: c.x, y: c.y, w: c.w, h: measuredCardHeights.get(c.id) || c.h || DEFAULT_CARD_H }, m)) selectedCardIds.add(c.id);
+      for (const b of spatialIndex.boxById.values()) {
+        if (hitsBox({ x: b.x, y: b.y, w: b.w, h: b.h }, m)) {
+          const mems = spatialIndex.membersByBoxId.get(b.id);
+          if (mems) for (const cid of mems) selectedCardIds.add(cid);
+        }
+      }
     }
   } else if (d.moved) {
     putInk(selInk());
@@ -5297,6 +5306,16 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
           .filter((c): c is Card => Boolean(c && !c.locked))
           .map((c) => ({ id: c.id, x: c.x, y: c.y }))
       : undefined;
+    const otherBoxes: Array<{ id: string; x: number; y: number }> = [];
+    if (!(__SITE__ && viewing) && selectedCardIds.size > 1) {
+      for (const b of spatialIndex.boxById.values()) {
+        if (b.locked) continue;
+        const mems = spatialIndex.membersByBoxId.get(b.id);
+        if (mems && mems.size > 0 && [...mems].every((cid) => selectedCardIds.has(cid))) {
+          otherBoxes.push({ id: b.id, x: b.x, y: b.y });
+        }
+      }
+    }
     return {
       kind: "card",
       cardId: card.id,
@@ -5305,6 +5324,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
       origX: card.x,
       origY: card.y,
       ...(others?.length ? { others } : {}),
+      ...(otherBoxes.length ? { otherBoxes } : {}),
       ...(deselectOthersOnClick ? { deselectOthersOnClick } : {}),
       ...(toggleOffOnClick ? { toggleOffOnClick } : {}),
       moved: false,
@@ -5341,6 +5361,62 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     }
   }
 
+  const startBoxDrag = (box: Box): Extract<DragState, { kind: "box" }> => {
+    const memberIds = spatialIndex.membersByBoxId.get(box.id);
+    const inMulti =
+      selectedCardIds.size > 1 &&
+      Boolean(memberIds && [...memberIds].some((cid) => selectedCardIds.has(cid)));
+    if (!inMulti) selectedCardIds.clear();
+    selectedBoxId = box.id;
+    const coveredCards = new Set<string>();
+    const memberOrigs: Array<{ id: string; x: number; y: number }> = [];
+    if (memberIds) {
+      for (const cid of memberIds) {
+        const c = spatialIndex.cardById.get(cid);
+        if (c && !c.locked) {
+          memberOrigs.push({ id: c.id, x: c.x, y: c.y });
+          coveredCards.add(c.id);
+        }
+      }
+    }
+    const otherBoxes: Array<{ id: string; x: number; y: number; memberOrigs: Array<{ id: string; x: number; y: number }> }> = [];
+    const extraCards: Array<{ id: string; x: number; y: number }> = [];
+    if (inMulti) {
+      for (const ob of spatialIndex.boxById.values()) {
+        if (ob.id === box.id || ob.locked) continue;
+        const om = spatialIndex.membersByBoxId.get(ob.id);
+        if (om && om.size > 0 && [...om].every((cid) => selectedCardIds.has(cid))) {
+          const obMems: Array<{ id: string; x: number; y: number }> = [];
+          for (const cid of om) {
+            const c = spatialIndex.cardById.get(cid);
+            if (c && !c.locked) {
+              obMems.push({ id: c.id, x: c.x, y: c.y });
+              coveredCards.add(c.id);
+            }
+          }
+          otherBoxes.push({ id: ob.id, x: ob.x, y: ob.y, memberOrigs: obMems });
+        }
+      }
+      for (const cid of selectedCardIds) {
+        if (coveredCards.has(cid)) continue;
+        const c = spatialIndex.cardById.get(cid);
+        if (c && !c.locked) extraCards.push({ id: c.id, x: c.x, y: c.y });
+      }
+    }
+    return {
+      kind: "box",
+      boxId: box.id,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origX: box.x,
+      origY: box.y,
+      memberOrigs,
+      ...(otherBoxes.length ? { otherBoxes } : {}),
+      ...(extraCards.length ? { extraCards } : {}),
+      moved: false,
+    };
+  };
+
   // 5. Box Header Drag (a second tap or click on the title edits it in place)
   const boxDragEl = target.closest<HTMLElement>("[data-box-drag]");
   if (boxDragEl && !spacePressed && !(__SITE__ && viewing)) {
@@ -5357,26 +5433,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
       }
     }
     if (box) {
-      selectedCardIds.clear();
-      selectedBoxId = boxId;
-      const memberOrigs: Array<{ id: string; x: number; y: number }> = [];
-      const memberIds = spatialIndex.membersByBoxId.get(boxId);
-      if (memberIds) {
-        for (const cid of memberIds) {
-          const c = spatialIndex.cardById.get(cid);
-          if (c && !c.locked) memberOrigs.push({ id: c.id, x: c.x, y: c.y });
-        }
-      }
-      activeDrag = {
-        kind: "box",
-        boxId,
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        origX: box.x,
-        origY: box.y,
-        memberOrigs,
-        moved: false,
-      };
+      activeDrag = startBoxDrag(box);
       viewport.setPointerCapture(e.pointerId);
       renderAll();
       return;
@@ -5393,6 +5450,16 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
       viewport.setPointerCapture(e.pointerId);
       renderAll();
       return;
+    }
+    if (!(__SITE__ && viewing)) {
+      for (const b of spatialIndex.boxById.values()) {
+        if (pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h) {
+          activeDrag = startBoxDrag(b);
+          viewport.setPointerCapture(e.pointerId);
+          renderAll();
+          return;
+        }
+      }
     }
     const hitWire = spatialIndex.hitTestWireAt(pt.x, pt.y, Math.min(12 / camera.zoom, 36));
     if (hitWire) {
@@ -5528,7 +5595,22 @@ viewport.addEventListener("pointermove", (e) => {
           }
         }
       }
-      const hitBox = findContainingBox(card.x + card.w / 2, card.y + h / 2);
+      if (drag.otherBoxes) {
+        for (const ob of drag.otherBoxes) {
+          const box = spatialIndex.boxById.get(ob.id);
+          if (!box) continue;
+          box.x = Math.round(ob.x + dx);
+          box.y = Math.round(ob.y + dy);
+          const bel = getMountedBoxEl(box.id);
+          if (bel) {
+            bel.style.left = `${box.x}px`;
+            bel.style.top = `${box.y}px`;
+            lift(bel);
+          }
+          spatialIndex.updateBoxPosition(box, [], measuredCardHeights);
+        }
+      }
+      const hitBox = drag.otherBoxes?.length ? null : findContainingBox(card.x + card.w / 2, card.y + h / 2);
       const nextDropId = hitBox ? hitBox.id : null;
       if (nextDropId !== dropTargetBoxId) {
         dropTargetBoxId = nextDropId;
@@ -5577,6 +5659,50 @@ viewport.addEventListener("pointermove", (e) => {
         }
       }
       spatialIndex.updateBoxPosition(box, movedMembers, measuredCardHeights);
+      if (drag.otherBoxes) {
+        for (const ob of drag.otherBoxes) {
+          const obox = spatialIndex.boxById.get(ob.id);
+          if (!obox) continue;
+          obox.x = Math.round(ob.x + dx);
+          obox.y = Math.round(ob.y + dy);
+          const obEl = getMountedBoxEl(obox.id);
+          if (obEl) {
+            obEl.style.left = `${obox.x}px`;
+            obEl.style.top = `${obox.y}px`;
+            lift(obEl);
+          }
+          const obMoved: Card[] = [];
+          for (const m of ob.memberOrigs) {
+            const mc = spatialIndex.cardById.get(m.id);
+            if (!mc) continue;
+            mc.x = Math.round(m.x + dx);
+            mc.y = Math.round(m.y + dy);
+            obMoved.push(mc);
+            const mcEl = getMountedCardEl(mc.id);
+            if (mcEl) {
+              mcEl.style.left = `${mc.x}px`;
+              mcEl.style.top = `${mc.y}px`;
+              lift(mcEl);
+            }
+          }
+          spatialIndex.updateBoxPosition(obox, obMoved, measuredCardHeights);
+        }
+      }
+      if (drag.extraCards) {
+        for (const ec of drag.extraCards) {
+          const c = spatialIndex.cardById.get(ec.id);
+          if (!c) continue;
+          c.x = Math.round(ec.x + dx);
+          c.y = Math.round(ec.y + dy);
+          spatialIndex.updateCardPosition(c, measuredCardHeights.get(c.id) || c.h || DEFAULT_CARD_H);
+          const cel = getMountedCardEl(c.id);
+          if (cel) {
+            cel.style.left = `${c.x}px`;
+            cel.style.top = `${c.y}px`;
+            lift(cel);
+          }
+        }
+      }
       if (isMacroMode) {
         scheduleViewportFrame();
       } else {
@@ -5818,7 +5944,9 @@ viewport.addEventListener("pointerup", (e) => {
           if (oc) movedCards.push(oc);
         }
       }
+      const movedBoxIds = new Set((drag.otherBoxes ?? []).map((b) => b.id));
       for (const mc of movedCards) {
+        if (mc.boxId && movedBoxIds.has(mc.boxId)) continue;
         const mh = measuredCardHeights.get(mc.id) || mc.h || DEFAULT_CARD_H;
         const hitBox = findContainingBox(mc.x + mc.w / 2, mc.y + mh / 2);
         const prevBoxId = mc.boxId;
@@ -5837,7 +5965,22 @@ viewport.addEventListener("pointerup", (e) => {
         }
       }
       saveLocalCache(snapshot);
+      for (const ob of drag.otherBoxes ?? []) {
+        const b = spatialIndex.boxById.get(ob.id);
+        if (b) {
+          scheduleCoalescedSync(`box:${b.id}`, {
+            action: "move_box",
+            field: currentField,
+            boxId: b.id,
+            x: b.x,
+            y: b.y,
+            w: b.w,
+            h: b.h,
+          });
+        }
+      }
       for (const mc of movedCards) {
+        if (mc.boxId && movedBoxIds.has(mc.boxId)) continue;
         scheduleCoalescedSync(`card:${mc.id}`, {
           action: "move_card",
           field: currentField,
@@ -5866,6 +6009,34 @@ viewport.addEventListener("pointerup", (e) => {
         w: box.w,
         h: box.h,
       });
+      for (const ob of drag.otherBoxes ?? []) {
+        const obox = spatialIndex.boxById.get(ob.id);
+        if (obox) {
+          scheduleCoalescedSync(`box:${obox.id}`, {
+            action: "move_box",
+            field: currentField,
+            boxId: obox.id,
+            x: obox.x,
+            y: obox.y,
+            w: obox.w,
+            h: obox.h,
+          });
+        }
+      }
+      for (const ec of drag.extraCards ?? []) {
+        const c = spatialIndex.cardById.get(ec.id);
+        if (c) {
+          scheduleCoalescedSync(`card:${c.id}`, {
+            action: "move_card",
+            field: currentField,
+            cardId: c.id,
+            x: c.x,
+            y: c.y,
+            w: c.w,
+            h: c.h,
+          });
+        }
+      }
     }
     renderAll();
     return;
