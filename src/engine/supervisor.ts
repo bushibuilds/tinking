@@ -1196,8 +1196,12 @@ export class DispatchSupervisor {
             inputHash: computeInputHash(card.text, prep.ctxHash),
             retryCount,
           });
-          if (!prep.isChat) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`);
-          else if (chatTinksBlock) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, chatTinksBlock);
+          const hasExternalFieldTag = /<(?:new-field|to-field)\b/i.test(chatVisibleOutput);
+          if (!prep.isChat) {
+            if (!hasExternalFieldTag) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`);
+          } else if (chatTinksBlock) {
+            this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, chatTinksBlock);
+          }
           let wantTidy: "relayout" | "deoverlap" | null = null;
           if (fieldOpsRaw && this.allowExplicitMode) {
             try {
