@@ -613,12 +613,22 @@ export async function runTink(
     onStream,
     onToolEvent,
     fetchImage,
+    fetchLinkedField,
+    ownerHandle,
   }: {
     fenced?: boolean;
     allowExplicitMode?: boolean;
     onStream?: (partialText: string) => void;
     onToolEvent?: (ev: HarnessToolEvent) => void;
     fetchImage?: (assetId: string) => Promise<Buffer | null>;
+    fetchLinkedField?: (targetHandle: string, targetField: string) => Promise<{
+      title: string;
+      cardCount: number;
+      boxCount: number;
+      boxTitles: string[];
+      markdown: string;
+    } | null>;
+    ownerHandle?: string;
   } = {},
 ): Promise<{ out: RunOut; adds: RunAdds }> {
   const card = doc.cards.find((c) => c.id === tinkId)!;
@@ -693,6 +703,113 @@ export async function runTink(
       );
     }
   }
+  const allowMode = allowExplicitMode ?? !fenced;
+  const workCwd = allowMode && parsed.agentSpec?.cwd ? resolveSafeWorkspaceCwd(parsed.agentSpec.cwd) ?? cwd : cwd;
+  // Pre-fetch any linked Tinking Thoughts referenced in the prompt/chat or via portal cards on this Field
+  // (using the user's authenticated runner token so private shared Thoughts are readable by any harness).
+  const linkedSections: string[] = [];
+  if (fetchLinkedField) {
+    const refs = new Map<string, { h: string; f: string }>();
+    const addRef = (rawH: string, rawF: string) => {
+      const h = rawH.replace(/^@/, "").toLowerCase();
+      const fSlug = rawF.replace(/[),.;:!?]+$/, "");
+      if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(h) || !/^[a-z0-9][a-z0-9_-]{1,79}$/.test(fSlug)) return;
+      if (ownerHandle && h === ownerHandle && fSlug === field) return;
+      const key = `${h}/${fSlug}`;
+      if (!refs.has(key) && refs.size < 5) refs.set(key, { h, f: fSlug });
+    };
+    const scanText = (txt: string) => {
+      for (const m of txt.matchAll(/https?:\/\/tinking\.app\/@([a-z0-9][a-z0-9-]{0,30})\/([a-z0-9][a-z0-9_-]{1,79})/gi)) {
+        addRef(m[1]!, m[2]!);
+      }
+      for (const m of txt.matchAll(/\[\[field:@?([a-z0-9][a-z0-9-]{0,30})\/([a-z0-9][a-z0-9_-]{1,79})\]\]/gi)) {
+        addRef(m[1]!, m[2]!);
+      }
+      if (ownerHandle) {
+        for (const m of txt.matchAll(/\[\[field:([a-z0-9][a-z0-9_-]{1,79})\]\]/gi)) {
+          addRef(ownerHandle, m[1]!);
+        }
+      }
+      for (const m of txt.matchAll(/(?:^|[\s(])@([a-z0-9][a-z0-9-]{0,30})\/(f-[a-z0-9_-]{2,64})\b/gi)) {
+        addRef(m[1]!, m[2]!);
+      }
+    };
+    scanText(card.text);
+    for (const msg of (card.meta?.chatMessages ?? []).slice(-12)) {
+      if (typeof msg?.text === "string") scanText(msg.text);
+    }
+    for (const other of copy.cards) {
+      if (other.id === tinkId || typeof other.text !== "string") continue;
+      if (other.text.includes("tinking.app/@") || other.text.includes("[[field:")) {
+        scanText(other.text);
+      }
+    }
+    if (refs.size > 0) {
+      const fetched = await Promise.all(
+        [...refs.values()].map(async ({ h, f: fSlug }) => {
+          try {
+            const info = await fetchLinkedField(h, fSlug);
+            return info ? { h, f: fSlug, ...info } : null;
+          } catch {
+            return null;
+          }
+        }),
+      );
+      let idx = 0;
+      for (const item of fetched) {
+        if (!item) continue;
+        idx += 1;
+        const fileName = `linked-${item.h}-${item.f}.md`;
+        try {
+          fs.writeFileSync(path.join(cwd, fileName), item.markdown, { mode: 0o600 });
+          if (workCwd !== cwd) fs.writeFileSync(path.join(workCwd, fileName), item.markdown, { mode: 0o600 });
+        } catch {}
+        linkedSections.push(item.markdown);
+        const inlineBody =
+          item.markdown.length <= 8000
+            ? item.markdown
+            : [
+                `# Linked Thought: ${item.title} (https://tinking.app/@${item.h}/${item.f})`,
+                `Status: Authenticated & fetched live (${item.cardCount} Tinks, ${item.boxCount} Boxes).`,
+                `IMPORTANT: Do NOT curl or web-fetch this URL — its complete live content is already saved in \`${fileName}\` in your working directory (and appended to \`field-context.md\`). Read or search \`${fileName}\` directly.`,
+                item.boxTitles.length ? `Boxes (${item.boxTitles.length}): ${item.boxTitles.join(" · ")}` : "",
+                "",
+                "--- Preview (first 3,500 chars) ---",
+                item.markdown.slice(0, 3500),
+              ]
+                .filter(Boolean)
+                .join("\n");
+        const synId = `card_linked_${idx}_${item.f.slice(0, 12)}`;
+        copy.cards.push({
+          id: synId,
+          text: inlineBody,
+          x: -9000,
+          y: -9000 - idx * 100,
+          w: 360,
+          h: 200,
+          boxId: null,
+          color: "paper",
+          status: "idle",
+          lastOutput: null,
+          lastError: null,
+          author: SERVICE_AUTHOR as Card["author"],
+          adoptedHash: null,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          meta: { textOrigin: "model" },
+        });
+        copy.wires.push({
+          id: `wire_linked_${idx}_${item.f.slice(0, 12)}`,
+          fromId: synId,
+          toId: tinkId,
+          kind: "context",
+          label: `Linked: ${item.title}`,
+          author: SERVICE_AUTHOR as Card["author"],
+          armedHash: null,
+        });
+      }
+    }
+  }
   fs.writeFileSync(path.join(storeDir, "fields", `${field}.field.json`), JSON.stringify(copy), { mode: 0o600 });
   // Write a clean, full-Field Markdown reference in cwd so agents with file tools (e.g. agy/claude)
   // can read or grep every card on large Fields that exceed the inline prompt budget.
@@ -700,7 +817,7 @@ export async function runTink(
     const boxMap = new Map(copy.boxes.map((b) => [b.id, b.title || b.id]));
     const grouped = new Map<string, Card[]>();
     for (const c of copy.cards) {
-      if (c.id === tinkId) continue;
+      if (c.id === tinkId || c.id.startsWith("card_linked_")) continue;
       const key = c.boxId && boxMap.has(c.boxId) ? boxMap.get(c.boxId)! : "(Ungrouped)";
       const list = grouped.get(key) ?? [];
       list.push(c);
@@ -714,14 +831,16 @@ export async function runTink(
         md.push(`### ${c.id}\n${cleanText.trim()}\n`);
       }
     }
+    if (linkedSections.length > 0) {
+      md.push("\n---\n# Linked Thoughts (Authenticated Live Context)\n", ...linkedSections);
+    }
     fs.writeFileSync(path.join(cwd, "field-context.md"), md.join("\n"), { mode: 0o600 });
+    if (workCwd !== cwd) fs.writeFileSync(path.join(workCwd, "field-context.md"), md.join("\n"), { mode: 0o600 });
   } catch {
     // non-fatal
   }
   const store = new FieldStore(storeDir);
   const before = store.load(field);
-  const allowMode = allowExplicitMode ?? !fenced;
-  const workCwd = allowMode && parsed.agentSpec?.cwd ? resolveSafeWorkspaceCwd(parsed.agentSpec.cwd) ?? cwd : cwd;
   const sup = new DispatchSupervisor(store, {
     defaultCwd: workCwd,
     deferExternalFields: true,
@@ -990,6 +1109,31 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       const { out, adds } = await runTink(dataDir, c.field, doc, a.tinkId, decision.input, {
         fenced: c.handle !== cl.handle ? true : fencedFor(decision.grant),
         allowExplicitMode: c.handle === cl.handle ? !fencedFor(decision.grant) : isSharedOwnTink,
+        ownerHandle: c.handle,
+        fetchLinkedField: async (targetHandle, targetField) => {
+          const url = `${cl.api}/api/runner/read-field?handle=${encodeURIComponent(targetHandle)}&field=${encodeURIComponent(targetField)}`;
+          const r = await fetch(url, {
+            headers: { authorization: `Bearer ${f.token}` },
+            signal: AbortSignal.timeout(15_000),
+          });
+          if (!r.ok) return null;
+          const j = (await r.json().catch(() => null)) as {
+            ok?: boolean;
+            title?: string;
+            cardCount?: number;
+            boxCount?: number;
+            boxTitles?: string[];
+            markdown?: string;
+          } | null;
+          if (!j?.ok || typeof j.markdown !== "string") return null;
+          return {
+            title: j.title || targetField,
+            cardCount: j.cardCount ?? 0,
+            boxCount: j.boxCount ?? 0,
+            boxTitles: Array.isArray(j.boxTitles) ? j.boxTitles : [],
+            markdown: j.markdown,
+          };
+        },
         fetchImage: async (assetId) => {
           const url = `${cl.api}/api/live/${encodeURIComponent(c.handle)}/${encodeURIComponent(c.field)}/runner/file/${encodeURIComponent(assetId)}`;
           const r = await fetch(url, {
