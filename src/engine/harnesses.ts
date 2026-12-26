@@ -782,6 +782,50 @@ function createBuiltinAdapters(): HarnessAdapter[] {
         params.onStream?.(text);
       };
 
+      let activityLog: string[] = [];
+      let thoughtBuf = "";
+      const startedAt = Date.now();
+      const pushActivity = (entry: string, replaceLastPrefix?: string) => {
+        if (replaceLastPrefix && activityLog.length > 0 && activityLog[activityLog.length - 1]!.startsWith(replaceLastPrefix)) {
+          activityLog[activityLog.length - 1] = entry;
+        } else if (activityLog[activityLog.length - 1] !== entry) {
+          activityLog.push(entry);
+          if (activityLog.length > 6) activityLog = activityLog.slice(-6);
+        }
+      };
+      const renderProgress = (tail?: string) => {
+        const lines = [...activityLog, ...(tail ? [tail] : [])];
+        if (streamedText) {
+          const head = lines.length > 0 && streamedText.length < 160 ? `${lines.join("\n")}\n\n` : "";
+          emitStream(`${head}${streamedText}`);
+        } else if (lines.length > 0) {
+          emitStream(lines.join("\n"));
+        }
+      };
+      const describeToolStep = (tool: string, ti: Record<string, unknown> | null, state: string, errMsg?: string): string => {
+        const tp = ti?.parameters && typeof ti.parameters === "object" ? (ti.parameters as Record<string, unknown>) : null;
+        const rawPath = typeof tp?.Path === "string" ? tp.Path : typeof tp?.TargetFile === "string" ? tp.TargetFile : typeof tp?.AbsolutePath === "string" ? tp.AbsolutePath : typeof tp?.path === "string" ? tp.path : "";
+        const shortFile = rawPath ? rawPath.split("/").slice(-1)[0] || rawPath : "";
+        const rawCmd = typeof tp?.CommandLine === "string" ? tp.CommandLine : typeof tp?.command === "string" ? tp.command : "";
+        const shortCmd = rawCmd ? rawCmd.trim().replace(/\s+/g, " ").slice(0, 56) : "";
+        const rawQuery = typeof tp?.Query === "string" ? tp.Query : typeof tp?.query === "string" ? tp.query : typeof tp?.Pattern === "string" ? tp.Pattern : typeof tp?.SearchTerm === "string" ? tp.SearchTerm : "";
+        const shortQuery = rawQuery ? rawQuery.trim().slice(0, 48) : "";
+        const rawUrl = typeof tp?.Url === "string" ? tp.Url : typeof tp?.url === "string" ? tp.url : "";
+        const isDone = state === "DONE";
+        const isErr = state === "ERROR" || Boolean(errMsg);
+        const icon = isErr ? "✗" : isDone ? "✓" : "▸";
+        const lower = tool.toLowerCase();
+        let verb = tool.replace(/_/g, " ");
+        let detail = shortFile || shortCmd || shortQuery || rawUrl;
+        if (/read_file|view_file|cat/.test(lower)) verb = isDone ? "Read" : "Reading";
+        else if (/edit_file|write_file|replace_file|multi_replace/.test(lower)) verb = isDone ? "Edited" : "Editing";
+        else if (/run_command|bash|shell/.test(lower)) { verb = isDone ? "Ran" : "Running"; if (shortCmd) detail = `\`${shortCmd}\``; }
+        else if (/grep|search_web|find_by_name|list_dir/.test(lower)) verb = isDone ? "Searched" : "Searching";
+        else verb = `${isDone ? "Finished" : "Using"} ${verb}`;
+        const base = detail ? `${icon} ${verb} ${detail}` : `${icon} ${verb}`;
+        return isErr && errMsg ? `${base} — ${errMsg.slice(0, 80)}` : base;
+      };
+
       const res = await spawnHarnessProcess(bin, args, {
         cwd: params.cwd,
         env: buildCleanEnv(false),
@@ -792,28 +836,51 @@ function createBuiltinAdapters(): HarnessAdapter[] {
             const ev = JSON.parse(line) as Record<string, unknown>;
             if (ev.event === "init") {
               if (typeof ev.conversation_id === "string") finalSessionId = ev.conversation_id;
-              emitStream(`_Starting ${params.model}…_`);
+              pushActivity(`▸ Connected to ${params.model}`, "▸ Connected");
+              renderProgress();
             } else if (ev.event === "step_update" && ev.step_update && typeof ev.step_update === "object") {
               const su = ev.step_update as Record<string, unknown>;
+              const thoughtChunk =
+                typeof su.thought_delta === "string" ? su.thought_delta
+                : typeof su.thought === "string" ? su.thought
+                : typeof su.thinking === "string" ? su.thinking
+                : "";
+              if (thoughtChunk) {
+                thoughtBuf = (thoughtBuf + thoughtChunk).slice(-240);
+                const snippet = thoughtBuf.trim().split("\n").filter(Boolean).slice(-1)[0]?.slice(0, 120) || "";
+                if (snippet) {
+                  pushActivity(`▸ Thinking: ${snippet}`, "▸ Thinking:");
+                  renderProgress();
+                }
+              }
               if (typeof su.text_delta === "string" && su.text_delta) {
                 streamedText += su.text_delta;
-                emitStream(streamedText);
+                renderProgress();
               } else if (typeof su.step_type === "string" && su.step_type !== "user_input") {
                 const tool = typeof su.tool_name === "string" ? su.tool_name : typeof su.tool === "string" ? su.tool : "";
                 const ti = su.tool_info && typeof su.tool_info === "object" ? (su.tool_info as Record<string, unknown>) : null;
                 const terr = ti?.error && typeof ti.error === "object" ? (ti.error as Record<string, unknown>) : null;
-                if (typeof terr?.message === "string" && terr.message) lastToolError = terr.message.split("\n")[0] || "";
+                const errMsg = typeof terr?.message === "string" && terr.message ? terr.message.split("\n")[0] || "" : undefined;
+                if (errMsg) lastToolError = errMsg;
+                const stRaw = typeof su.state === "string" ? su.state : "";
                 if (params.onToolEvent && tool && /run_command|command_status|send_command_input|bash|shell/i.test(tool)) {
                   const tp = ti?.parameters && typeof ti.parameters === "object" ? (ti.parameters as Record<string, unknown>) : null;
                   const cmd = typeof tp?.CommandLine === "string" ? tp.CommandLine : typeof tp?.command === "string" ? tp.command : typeof tp?.Input === "string" ? tp.Input : undefined;
                   const rawOut = typeof ti?.output === "string" ? ti.output : typeof ti?.result === "string" ? ti.result : typeof su.output === "string" ? su.output : undefined;
-                  const errMsg = typeof terr?.message === "string" ? terr.message : undefined;
-                  const st = su.state === "ERROR" || errMsg ? "error" : su.state === "DONE" ? "done" : "running";
+                  const st = stRaw === "ERROR" || errMsg ? "error" : stRaw === "DONE" ? "done" : "running";
                   params.onToolEvent({ tool, ...(cmd ? { command: cmd } : {}), ...(rawOut ? { output: rawOut } : {}), ...(errMsg ? { error: errMsg } : {}), state: st });
                 }
-                const label = tool ? `Using ${tool.replace(/_/g, " ")}` : su.step_type === "agent_response" ? "Writing response" : su.step_type.replace(/_/g, " ");
-                const prefix = streamedText ? `${streamedText.trimEnd()}\n\n` : "";
-                emitStream(`${prefix}_${label}…_`);
+                if (tool) {
+                  const desc = describeToolStep(tool, ti, stRaw, errMsg);
+                  pushActivity(desc, desc.slice(0, 18));
+                  renderProgress();
+                } else if (su.step_type === "agent_response") {
+                  const secs = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+                  renderProgress(`▸ Drafting response… (${secs}s)`);
+                } else {
+                  const secs = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+                  renderProgress(`▸ ${su.step_type.replace(/_/g, " ")}… (${secs}s)`);
+                }
               }
             } else if (ev.event === "result" && ev.result && typeof ev.result === "object") {
               const r = ev.result as Record<string, unknown>;

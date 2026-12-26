@@ -1496,6 +1496,11 @@ const renderHandlers: RenderHandlers = {
         (card.author === `agent:${liveInfo.me}` || snapshot.parsed[cardId]?.kind === "chat"),
     );
     if (__SITE__ && needsComputer(cardId) && !(LIVE && (!isMember() || memberOwnRun))) return openInstallDialog();
+    if (card && card.status === "error") {
+      card.status = "idle";
+      card.lastError = null;
+      renderAll();
+    }
     void transport
       .sync({ action: "run_card", field: currentField, cardId })
       .catch((e) => showToast(String(e)));
@@ -1589,6 +1594,10 @@ const renderHandlers: RenderHandlers = {
           },
         ]
       : prevMsgs;
+    if (card.status === "error") {
+      card.status = "idle";
+      card.lastError = null;
+    }
     card.meta = {
       ...(card.meta ?? {}),
       chatMessages: nextMsgs,

@@ -4055,8 +4055,9 @@ function renderChatCard(
     el.appendChild(pBanner);
   }
 
-  // Error banner
-  if (card.status === "error" && card.lastError) {
+  // Error banner (hidden while actively rerunning)
+  const isLiveRerunning = Boolean(__SITE__ && LIVE && liveInfo.runs[card.id]);
+  if (card.status === "error" && card.lastError && !isLiveRerunning) {
     const errDiv = document.createElement("div");
     errDiv.className = "card-error-banner";
     errDiv.style.margin = "8px 12px 0";
@@ -4451,7 +4452,8 @@ export function renderCards(
       if (isWireTarget) el.classList.add("wire-target");
       if (isFileDrop) el.classList.add("file-drop-target");
       if (isFocused) el.classList.add("focused-card");
-      if (card.status === "error") el.classList.add("has-error");
+      const isLiveRunning = Boolean(__SITE__ && LIVE && liveInfo.runs[card.id]);
+      if (card.status === "error" && !isLiveRunning) el.classList.add("has-error");
       const isPurePortal = kind === "idea" && isPureFieldPortalText(card.text);
       const hasAppleNoteUnfurl = Object.values(card.meta?.unfurls ?? {}).some((u) => u.kind === "apple_note");
       const isAppleNoteTink =
