@@ -3390,6 +3390,26 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
     }
   }
 
+  let initialChatMsg: string | null = null;
+  if (isNew) {
+    const chatInit = effectiveText.trimStart().match(/^(\/chat(?:\s*\[[^\]]*\])*)(?:[ \t]+([^\r\n]*))?(?:[\r\n]+([\s\S]*))?$/i);
+    if (chatInit) {
+      const prefix = chatInit[1]!.trim();
+      const sameLine = (chatInit[2] || "").trim();
+      const multiLine = (chatInit[3] || "").trim();
+      if (multiLine) {
+        initialChatMsg = multiLine;
+        effectiveText = sameLine ? `${prefix} ${sameLine}` : prefix;
+      } else if (
+        sameLine &&
+        (sameLine.length > 40 || /[?!.]/.test(sameLine) || /https?:\/\//i.test(sameLine) || sameLine.split(/\s+/).length >= 6)
+      ) {
+        initialChatMsg = sameLine;
+        effectiveText = prefix;
+      }
+    }
+  }
+
   const isButton = Boolean(parseButton(effectiveText));
   const urls = isButton ? [] : extractUrls(effectiveText);
   if (isButton && isNew) overrideW ??= 200;
@@ -3493,6 +3513,9 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
           void transport.unfurlUrl({ field: currentField, url: urls[0], cardId: created.id }).catch(() => {});
         }
         if (created) void notifyTinkMentions(created.id, effectiveText);
+        if (initialChatMsg && created) {
+          renderHandlers.onChatSend(created.id, initialChatMsg, { askAi: true });
+        }
         if (autoLookupAppleNoteQuery && created && transport.mode !== "browser") {
           const q = autoLookupAppleNoteQuery;
           void rare().then((r) => r.hydrateAppleNote(appleApi(), created.id, q), () => {});
