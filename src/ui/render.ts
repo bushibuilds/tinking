@@ -5033,7 +5033,9 @@ export function renderCards(
           }
         } else if (
           kind === "idea" &&
-          (/```[a-zA-Z0-9_+-]*\n[\s\S]*```/.test(faceText) || replaceDisplayMath(faceText, () => "") != faceText)
+          (/```[a-zA-Z0-9_+-]*\n[\s\S]*```/.test(faceText) ||
+            replaceDisplayMath(faceText, () => "") != faceText ||
+            (faceText.includes("|") && lines.some((l, idx) => idx > 0 && isTableRule(l) && lines[idx - 1]!.includes("|"))))
         ) {
           const mdWrap = document.createElement("div");
           mdWrap.className = `chat-md${isLongRawText ? ` card-text-scroll is-scrollable-text${isExpanded ? " expanded" : ""}` : ""}`;

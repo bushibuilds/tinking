@@ -914,6 +914,11 @@ a.card-mention:hover{background:color-mix(in srgb,var(--accent-text) 16%,transpa
 .tk-side-msg.a pre{margin:8px 0;padding:10px 12px;border-radius:10px;background:var(--bg-subtle);border:1px solid var(--border-subtle);overflow:auto}
 .tk-side-msg.a pre code{padding:0;border:0;background:transparent;font-size:12px;line-height:1.45}
 .tk-side-msg.a a{color:var(--accent-text);text-decoration:underline;text-underline-offset:2px}
+.tk-side-msg.a .tk-side-tbl{overflow-x:auto;margin:8px 0;border-radius:10px;border:1px solid var(--border-subtle)}
+.tk-side-msg.a table{width:100%;border-collapse:collapse;font-size:12.5px;line-height:1.45}
+.tk-side-msg.a th,.tk-side-msg.a td{padding:7px 10px;text-align:left;border-bottom:1px solid var(--border-subtle);vertical-align:top}
+.tk-side-msg.a th{font:650 11.5px/1.3 var(--font-mono);color:var(--text-secondary);background:var(--bg-subtle)}
+.tk-side-msg.a tr:last-child td{border-bottom:0}
 .tk-side-msg.e{align-self:stretch;padding:9px 12px;border-radius:12px;color:#f87171;background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.3);font-size:12.5px}
 .tk-side-acts{display:flex;gap:8px;margin-top:2px}
 .tk-side-acts button{border:0;background:transparent;color:var(--text-secondary);font:600 11px/1 var(--font-mono);cursor:pointer;padding:2px 4px;border-radius:6px}
@@ -1767,10 +1772,28 @@ function renderSideMd(raw: string): string {
       if (ul.length) { blocks.push(`<ul>${ul.map((x) => `<li>${inline(x)}</li>`).join("")}</ul>`); ul = []; }
       if (ol.length) { blocks.push(`<ol>${ol.map((x) => `<li>${inline(x)}</li>`).join("")}</ol>`); ol = []; }
     };
-    for (const line of lines) {
-      const t = line.trim();
+    const isTblRule = (l: string) => {
+      const cells = l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|");
+      return cells.length > 1 && cells.every((c) => /^:?-{2,}:?$/.test(c.trim()));
+    };
+    const parseTblRow = (l: string) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => inline(c.trim()));
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i]!.trim();
       if (!t) { flush(); continue; }
       if (/^---+$/.test(t)) { flush(); blocks.push("<hr>"); continue; }
+      if (t.includes("|") && i + 1 < lines.length && isTblRule(lines[i + 1]!)) {
+        flush();
+        const head = parseTblRow(t);
+        i += 2;
+        const rows: string[][] = [];
+        while (i < lines.length && lines[i]!.trim().includes("|") && lines[i]!.trim() !== "") {
+          rows.push(parseTblRow(lines[i]!));
+          i++;
+        }
+        i--;
+        blocks.push(`<div class="tk-side-tbl"><table><thead><tr>${head.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+        continue;
+      }
       const hm = /^(#{1,3})\s+(.+)$/.exec(t);
       if (hm) { flush(); const lvl = hm[1]!.length; blocks.push(`<h${lvl}>${inline(hm[2]!)}</h${lvl}>`); continue; }
       const um = /^[-*•]\s+(.+)$/.exec(t);
