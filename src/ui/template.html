@@ -183,6 +183,7 @@ button.btn:disabled{opacity:0.48;cursor:default}
 #wire-layer .wire-group.selected .wire-halo{visibility:visible;opacity:0.24}
 #wire-layer .wire-group.is-splice-target .wire-halo{visibility:visible;opacity:0.42;stroke:var(--accent-text);stroke-width:16}
 #wire-layer .wire-group.is-splice-target .wire-path{stroke:var(--accent-text)!important;stroke-width:4.5;stroke-dasharray:8 6;opacity:1}
+.field-card img,.field-card video,.field-card a{-webkit-user-drag:none;user-drag:none}
 /* The board, the lines, the ink and all Tinks are each one sheet (layer), else each Tink over the lines is one too. Safari keeps a
    sheet at its size in the Field, whatever the zoom: zoomed out on a phone that is gigabytes, so there (.flat, app.ts) nothing in the
    Field is a sheet and the page paints what is on the screen. Zoomed far out a Tink's text does not scroll (a scroller is a sheet). */
@@ -224,7 +225,8 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .field-box[data-corners="square"]{border-radius:0}
 .field-box[data-fill="soft"]{background:color-mix(in srgb,var(--bx-c) 14%,transparent)}
 .field-box[data-color]:not([data-color="paper"]):not([data-fill="soft"]){background:color-mix(in srgb,var(--bx-c) 5%,transparent)}
-.field-box.selected{outline:1.5px solid var(--accent);outline-offset:3px}
+.field-box.selected{outline:1.5px solid var(--accent);outline-offset:3px;cursor:grab;user-select:none;-webkit-user-select:none}
+.field-card.selected :is(.is-scrollable-text,.card-answer,.fw-doc-excerpt,.fw-table-scroll,.fw-audio-tr-text){user-select:none;-webkit-user-select:none;cursor:grab}
 .field-box.drop-target{border-color:var(--accent);border-style:dashed;box-shadow:0 0 0 4px var(--accent-soft)}
 .box-header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;cursor:grab;border-radius:12px 12px 0 0}
 .box-header:active{cursor:grabbing}

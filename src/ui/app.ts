@@ -5133,13 +5133,19 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   }
   if (!finger && !tapWireFromId && !sketchDrawMode && !boxDrawMode && !spacePressed && target.closest(MOUSE_KEEPS)) {
     const hostCard = target.closest<HTMLElement>(".field-card");
-    if (!(__SITE__ && viewing) && hostCard?.dataset.cardId && !selectedCardIds.has(hostCard.dataset.cardId)) {
-      if (!e.shiftKey) (clearInkSelection(), selectedCardIds.clear());
-      selectedCardIds.add(hostCard.dataset.cardId);
-      selectedBoxId = null;
-      positionCardActionBar();
+    const isChatArea = Boolean(target.closest(".chat-transcript, .chat-composer"));
+    const alreadySelectedCard = Boolean(hostCard?.dataset.cardId && selectedCardIds.has(hostCard.dataset.cardId));
+    // Once a Tink is selected, dragging anywhere on its body moves it (no accidental text highlighting; Alt still selects text).
+    if (!alreadySelectedCard || isChatArea || e.altKey) {
+      if (!(__SITE__ && viewing) && hostCard?.dataset.cardId && !selectedCardIds.has(hostCard.dataset.cardId)) {
+        if (!e.shiftKey) (clearInkSelection(), selectedCardIds.clear());
+        selectedCardIds.add(hostCard.dataset.cardId);
+        selectedBoxId = null;
+        renderAll();
+      }
+      return;
     }
-    return;
+    e.preventDefault();
   }
 
 
@@ -5439,12 +5445,16 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     };
   };
 
-  // 5. Box Header Drag (a second tap or click on the title edits it in place)
+  // 5. Box Drag (header always drags; when a box is selected, anywhere inside the box body drags it too)
   const boxDragEl = target.closest<HTMLElement>("[data-box-drag]");
-  if (boxDragEl && !spacePressed && !(__SITE__ && viewing)) {
-    const boxId = boxDragEl.dataset.boxDrag!;
+  const selectedBoxBodyEl =
+    !boxDragEl && selectedBoxId
+      ? target.closest<HTMLElement>(`.field-box[data-box-id="${CSS.escape(selectedBoxId)}"]`)
+      : null;
+  if ((boxDragEl || selectedBoxBodyEl) && !spacePressed && !(__SITE__ && viewing)) {
+    const boxId = boxDragEl ? boxDragEl.dataset.boxDrag! : selectedBoxBodyEl!.dataset.boxId!;
     const box = spatialIndex.boxById.get(boxId);
-    if (box && target.closest(".box-title")) {
+    if (box && boxDragEl && target.closest(".box-title")) {
       const now = performance.now();
       const again = lastBoxTitleTap.id === boxId && now - lastBoxTitleTap.t < 450;
       lastBoxTitleTap = { id: boxId, t: again ? 0 : now };
@@ -5455,6 +5465,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
       }
     }
     if (box) {
+      e.preventDefault();
       activeDrag = startBoxDrag(box);
       viewport.setPointerCapture(e.pointerId);
       renderAll();
@@ -6619,7 +6630,15 @@ viewport.addEventListener(
 );
 
 // ---- Drag-and-Drop Files onto Canvas or Card ----
+// Prevent native browser image/link drag inside cards/boxes from hijacking pointer drags or triggering file upload.
+viewport.addEventListener("dragstart", (e) => {
+  if ((e.target as HTMLElement | null)?.closest(".field-card, .field-box")) {
+    e.preventDefault();
+  }
+});
+
 window.addEventListener("dragenter", (e) => {
+  if (activeDrag) return;
   if (!e.dataTransfer?.types?.includes("Files")) return;
   e.preventDefault();
   fileDragDepth++;
@@ -6627,6 +6646,7 @@ window.addEventListener("dragenter", (e) => {
 });
 
 window.addEventListener("dragover", (e) => {
+  if (activeDrag) return;
   if (__SITE__ && mayRetink() && e.dataTransfer?.types?.includes("text/uri-list")) e.preventDefault();
   if (!e.dataTransfer?.types?.includes("Files")) return;
   e.preventDefault();
@@ -6640,6 +6660,7 @@ window.addEventListener("dragover", (e) => {
 });
 
 window.addEventListener("dragleave", (e) => {
+  if (activeDrag) return;
   if (!e.dataTransfer?.types?.includes("Files")) return;
   fileDragDepth = Math.max(0, fileDragDepth - 1);
   if (fileDragDepth === 0) {
@@ -6652,6 +6673,7 @@ window.addEventListener("dragleave", (e) => {
 });
 
 window.addEventListener("drop", (e) => {
+  if (activeDrag) return;
   const dropped = __SITE__ ? e.dataTransfer?.getData("text/uri-list").split(/\s+/).filter((l) => l && l[0] !== "#").join("\n") : "";
   const tinks = __SITE__ && !e.dataTransfer?.files?.length && tinkLinks(dropped);
   if (tinks) {
