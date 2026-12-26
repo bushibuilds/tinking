@@ -298,8 +298,9 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       liveInfo.onChange?.();
       readyDone();
     } else if (m.t === "runner") {
-      // The owner's runner (src/cli/runner.ts): which computer is connected, and the runs asked for.
+      // Connected runners (src/cli/runner.ts): owner's computer, member's own computer (when present), and active runs.
       liveInfo.runner = m.runner && typeof m.runner.name === "string" ? m.runner : null;
+      if ("myRunner" in m) liveInfo.myRunner = m.myRunner && typeof m.myRunner.name === "string" ? m.myRunner : null;
       liveInfo.runs = m.runs && typeof m.runs === "object" ? m.runs : {};
       for (const k of Object.keys(liveInfo.streams)) {
         if (liveInfo.runs[k]?.s !== "running") delete liveInfo.streams[k];
@@ -452,8 +453,8 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
 
   function send(tool: string, body: Record<string, unknown>): Promise<unknown> {
     if (gone) return Promise.reject(plain(gone));
-    // Run, by the owner: a request to the owner's runner (the object keeps it; the computer decides).
-    if (tool === "app_run_ui" || (tool === "app_sync" && RUNS.test(String(body.action)) && (isMember() || body.action !== "run_card"))) return Promise.reject(plain(RUNNING));
+    // Run / Cancel, by the owner or an invited member (for their own Tinks): routed to that person's computer.
+    if (tool === "app_run_ui" || (tool === "app_sync" && RUNS.test(String(body.action)) && (liveInfo.role === "collab" || (body.action !== "run_card" && body.action !== "cancel_card")))) return Promise.reject(plain(RUNNING));
     if (isMember() && (tool === "app_adopt_and_arm" || OWNERS.test(String(body.action))))
       return Promise.reject(plain(`Only @${t.h}, who owns this thought, can do that.`));
     if (!up && body.action === "run_card") return Promise.reject(plain("Offline: press Run again once the connection is back."));
