@@ -424,6 +424,27 @@ let activeDrag: DragState | null = null;
 let pendingStudioWire: PendingStudioWire | null = null;
 let awaitingAutoWire: { beforeIds: Set<string>; wire: PendingStudioWire; expiresAt: number } | null = null;
 let dropTargetBoxId: string | null = null;
+let dropTargetWireId: string | null = null;
+function setDropTargetWire(id: string | null): void {
+  if (dropTargetWireId === id) {
+    if (id) {
+      const g = wireLayer.querySelector<SVGGElement>(`.wire-group[data-wire-id="${CSS.escape(id)}"]`);
+      if (g && !g.classList.contains("is-splice-target")) g.classList.add("is-splice-target");
+    }
+    return;
+  }
+  if (dropTargetWireId) {
+    wireLayer
+      .querySelector<SVGGElement>(`.wire-group[data-wire-id="${CSS.escape(dropTargetWireId)}"]`)
+      ?.classList.remove("is-splice-target");
+  }
+  dropTargetWireId = id;
+  if (id) {
+    wireLayer
+      .querySelector<SVGGElement>(`.wire-group[data-wire-id="${CSS.escape(id)}"]`)
+      ?.classList.add("is-splice-target");
+  }
+}
 let wireTargetCardId: string | null = null;
 let wireTargetSide: WireSide | null = null;
 let focusedPortNodeId: string | null = null;
@@ -4655,6 +4676,7 @@ function abandonDrag(): void {
   viewport.classList.remove("panning", "is-dragging");
   if (!wireConnectMode && !tapWireFromId) viewport.classList.remove("mode-wire");
   dropTargetBoxId = null;
+  setDropTargetWire(null);
   wireTargetCardId = null;
   wireTargetSide = null;
   setDown();
@@ -5624,6 +5646,17 @@ viewport.addEventListener("pointermove", (e) => {
         // Its own wires, its neighbours' wires whose ends shifted, and wires it now crosses or no longer blocks.
         updateIncidentWireDom(wireLayer, spatialIndex.drainChangedWires(), buildRenderState(), renderHandlers);
       }
+      let nextSpliceWireId: string | null = null;
+      if (!(__SITE__ && viewing) && drag.moved && !drag.others?.length && !drag.otherBoxes?.length) {
+        const ptr = screenToWorld(e.clientX, e.clientY);
+        const hitW =
+          spatialIndex.hitTestWireAt(card.x + card.w / 2, card.y + h / 2, Math.max(36, 26 / camera.zoom)) ||
+          spatialIndex.hitTestWireAt(ptr.x, ptr.y, Math.max(24, 18 / camera.zoom));
+        if (hitW && hitW.fromId !== card.id && hitW.toId !== card.id && hitW.fromId !== hitW.toId) {
+          nextSpliceWireId = hitW.id;
+        }
+      }
+      setDropTargetWire(nextSpliceWireId);
     }
     return;
   }
@@ -5928,7 +5961,9 @@ viewport.addEventListener("pointerup", (e) => {
       if (el) el.style.zIndex = "16";
     }
     const card = spatialIndex.cardById.get(drag.cardId);
+    const spliceWireId = dropTargetWireId;
     dropTargetBoxId = null;
+    setDropTargetWire(null);
     if (!drag.moved) {
       if (drag.toggleOffOnClick) selectedCardIds.delete(drag.cardId);
       else if (drag.deselectOthersOnClick) {
@@ -5990,6 +6025,52 @@ viewport.addEventListener("pointerup", (e) => {
           w: mc.w,
           h: mc.h,
         });
+      }
+      if (spliceWireId && !drag.others?.length && !drag.otherBoxes?.length) {
+        const origW = snapshot.wires.find((w) => w.id === spliceWireId);
+        if (origW && origW.fromId !== card.id && origW.toId !== card.id && origW.fromId !== origW.toId) {
+          const fromId = origW.fromId;
+          const toId = origW.toId;
+          const kind = origW.kind;
+          const label = origW.label;
+          const fromSide = origW.fromSide;
+          const toSide = origW.toSide;
+          optimisticRemoveWire(origW.id);
+          void (async () => {
+            try {
+              await transport.sync(withClientRev({ action: "delete_wire", field: currentField, wireId: origW.id }));
+              await transport.sync(
+                withClientRev({
+                  action: "put_wire",
+                  field: currentField,
+                  wire: {
+                    fromId,
+                    toId: card.id,
+                    kind,
+                    label,
+                    ...(fromSide ? { fromSide } : {}),
+                  },
+                }),
+              );
+              await transport.sync(
+                withClientRev({
+                  action: "put_wire",
+                  field: currentField,
+                  wire: {
+                    fromId: card.id,
+                    toId,
+                    kind,
+                    label: "",
+                    ...(toSide ? { toSide } : {}),
+                  },
+                }),
+              );
+              showToast("Inserted Tink into wire");
+            } catch (err) {
+              showToast(String(err));
+            }
+          })();
+        }
       }
     }
     renderAll();

@@ -181,6 +181,8 @@ button.btn:disabled{opacity:0.48;cursor:default}
 #wire-layer .wire-halo{fill:none;stroke:var(--accent);stroke-width:13;stroke-linecap:round;visibility:hidden;pointer-events:none}
 #wire-layer .wire-group:hover .wire-halo{visibility:visible;opacity:0.1}
 #wire-layer .wire-group.selected .wire-halo{visibility:visible;opacity:0.24}
+#wire-layer .wire-group.is-splice-target .wire-halo{visibility:visible;opacity:0.42;stroke:var(--accent-text);stroke-width:16}
+#wire-layer .wire-group.is-splice-target .wire-path{stroke:var(--accent-text)!important;stroke-width:4.5;stroke-dasharray:8 6;opacity:1}
 /* The board, the lines, the ink and all Tinks are each one sheet (layer), else each Tink over the lines is one too. Safari keeps a
    sheet at its size in the Field, whatever the zoom: zoomed out on a phone that is gigabytes, so there (.flat, app.ts) nothing in the
    Field is a sheet and the page paints what is on the screen. Zoomed far out a Tink's text does not scroll (a scroller is a sheet). */
