@@ -93,6 +93,7 @@ Drawing on the thought itself, over and around Tinks.
 - Six pens: ink, blue, red, green, amber, purple. Ink is light on a dark theme or background, dark on a light one.
 - Three sizes: **S**, **M** (the first), **L**.
 - **Select** picks up a drawing, or a box dragged round several, to recolour, copy or delete it. **Erase** takes strokes away. **↶ Undo**, **Clear** and **Done**.
+- Sketching a closed loop or rectangle round Tinks shows a **Turn into Box** chip that replaces the contour with a [box](box.md) in the pen's closest colour holding those Tinks.
 
 ### Where the look goes
 

@@ -3,6 +3,7 @@ title: Wire
 summary: Carries what one Tink makes to another.
 order: 4
 section: Primitives
+also: live, static, splice, snap, chain
 ---
 
 # Wire
@@ -38,7 +39,7 @@ c -yes-> big
 - A wire from a Tink back to itself must be `loop`.
 - A wire you draw carries at once. A wire an agent drew carries nothing until a person adopts it ([Trust](trust.md#arming)). A `context` wire carries whoever drew it.
 - Two or more wires that carry input into one Tink give it a list: one item for each. A source with no output adds nothing.
-- An edit runs every step after it again at once (`/data`, `/compute`, `?`, notes). An AI Tink after it runs again only through a `watch` wire; otherwise, if it has run, it is marked STALE (Out of date).
+- An edit runs every step after it again at once (`/data`, `/compute`, `?`, notes). An `/ai`, `/chat` or `/sh` Tink after it is a static reference by default (marked STALE at zero cost until you click **Run**), and runs automatically on upstream updates only through a `watch` wire or when [**⚡ Live**](#live-and-static-wires) is turned on for that wire.
 - A wire leaves and enters on the sides of its Tinks that face each other: left and right when they are further apart across than up and down, else top and bottom. A wire from a Tink to itself goes from its right side round to its right side. Sides change how a wire is drawn, never what it does.
 - A wire's label shows when the wire is selected, or always with **Show all labels**.
 
@@ -86,6 +87,7 @@ Gives an AI Tink the source's words to read, and starts nothing.
 
 - From a box it gives every Tink in the box, top to bottom, then left to right.
 - From a `/chat` Tink it also gives the chat's latest answer.
+- When an `/ai` or `/chat` Tink reads its wired scope (`[wired]` or an incoming `context` wire), it follows the connected chain of wires out from each `context` source across hops (handling loops without repeating a Tink), and stops at any other `/ai` or `/chat` Tink past the first hop so sibling prompts sharing a source Tink stay separate. The **Wired (N)** pill shows the live count of connected Tinks (and pictures) before running ([/ai](ai.md#what-it-reads)).
 - Each Tink given this way is cut to 800 characters. Everything else one AI Tink reads is cut so that it, its own words and its input stay within 32,000. The input itself is never cut.
 - Into a `/compute` or `?` it carries nothing.
 - An AI Tink that has run is marked STALE when a context source changes.
@@ -168,7 +170,19 @@ n -watch-> total
 
 ### From a box
 
-A wire can start at a box. Only `context` carries anything out of it: the words of every Tink inside. Any other kind but `loop` runs its Tink again when a Tink in the box changes. A wire from a box cannot be reversed.
+A wire can start at a box. Only `context` carries anything out of it: the words of every Tink inside. Any other kind but `loop` runs its Tink again when a Tink in the box changes. A wire from a box cannot be reversed. While a box is collapsed, wires inside it stay tucked away and any wire between a Tink inside the box and the rest of the thought routes to the collapsed box's edge ([Box](box.md)).
+
+### Live and static wires
+
+Clicking a selected wire (or right-clicking a wire) opens its pill, where **⚡ Live** can be turned on or off.
+
+- **Static reference (default):** A wire into an `/ai`, `/chat` or `/sh` Tink does not start a run when an upstream Tink changes. If the target has already run, it is marked STALE at zero cost until you click **Run**.
+- **Live (`⚡`):** Turning **Live** on makes an armed wire reactive. Whenever its upstream Tink (or a Tink inside its upstream box) updates, an adopted target Tink runs automatically. Cycles between two live-wired Tinks stop after one hop so they never loop on their own.
+
+### Snap-wiring and splicing
+
+- **Snap-wire on drop:** Dragging a single Tink onto one of another Tink's four side handles highlights that port, snaps the Tink beside that side without overlap, and wires them together in one motion. Dropping on the right or bottom handle wires out into the dropped Tink; dropping on the left or top handle wires the dropped Tink in.
+- **Drag onto a wire to splice:** Dragging a single Tink onto an existing wire highlights the wire and splices the Tink in between (`A -> B` becomes `A -> Tink -> B`), keeping the wire's kind and label.
 
 ## With
 
@@ -184,12 +198,15 @@ A wire can start at a box. Only `context` carries anything out of it: the words 
 | Do | Computer | Phone |
 | --- | --- | --- |
 | Draw a wire | Drag from a Tink's side circle to another Tink | Select a Tink, drag the handle at its side to another |
+| Snap and wire | Drag a Tink onto one of another Tink's four side circles | the same |
+| Splice into a wire | Drag a single Tink onto an existing wire | the same |
 | Wire the selected Tink | **Wire** in its bar, or **W**; then press the other Tink | **Wire** in the dock; then tap the other Tink |
 | A new Tink at the end | Drag from a side circle to empty space | |
 | A wire from a box | Drag from a box's side circle, or drop a wire on a box | Wire a Tink, then tap a box |
 | Select a wire | Click it | Tap it |
 | Wire settings | Click the selected wire again, or right-click a wire | Tap the selected wire again, or **Kind** in the dock |
 | Change its kind | A kind in Wire settings (it saves at once) | the same |
+| Live auto-run | **⚡ Live** in Wire settings | the same |
 | Label or rule | **Label or rule**, then Enter or **Apply** | the same |
 | Every label at once | **Show all labels** in Wire settings (this thought, this browser) | the same |
 | Reverse | **R**, or **⇄ Reverse** | **Reverse** in the dock |

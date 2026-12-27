@@ -53,5 +53,7 @@ draw red: arrow from c to a, thin
 | Fit everything in view | **F** | **More** → **Fit everything** |
 | Tidy spacing | **Shift T**, or **More** → **Tidy** | **More** → **Tidy** |
 | Lay everything out again | **Shift Alt T** | |
+| Present Deck or Brief | **Shift P**, or **More** → **Present** | **More** → **Present** |
+| Blueprints and recipes | **Shift B**, or **More** → **Blueprints** | **More** → **Blueprints** |
 | Search | **⌘ K** or **/** | **Search** in the dock |
 | Its menu | its face in the top bar | the same |

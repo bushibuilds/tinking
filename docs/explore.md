@@ -3,6 +3,7 @@ title: Explore the Collective
 summary: Find a thought worth getting lost in.
 order: 2
 section: Start
+also: present, deck, brief, slides, markdown
 ---
 
 # Explore the Collective
@@ -26,6 +27,13 @@ Click or tap a card. You can wander around freely or use the arrows at the botto
 Try [Fidgetability](https://tinking.app/@tink/f-5fe05f69dc). Start at the title, then explore the images, text, and video around it. Notice how much the arrangement communicates without a single continuous article.
 
 You can follow a person, upvote a Tink, comment, or copy a link to something interesting.
+
+## Present a thought
+
+Press **Shift P** (or choose **Present** from **More**, from a selected box, or from a wired Tink's menu) to open **Present Mode** for a box, a connected wire chain, or the whole thought.
+
+- **Deck view** steps slide by slide (**←**, **→**, or **Space** on a computer; swipe left or right on a phone) through the scope in wire and reading order. Click outgoing wire chips at the foot of a slide to follow branches, or choose **Show on Canvas** to jump back to any Tink on the canvas.
+- **Brief view** renders the same scope as a clean, continuous linear document without wires or canvas chrome, and **Copy Markdown** copies the whole brief as structured Markdown in one click.
 
 ## Follow an idea
 

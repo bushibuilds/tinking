@@ -36,6 +36,7 @@ A
 - Pasted onto a thought, in this order: cells from a spreadsheet become a `/data` Tink; files become Tinks; on tinking.app a link to a Tink becomes a [re-tink](retink.md); a web address becomes a link Tink; other words become a Tink, which scrolls when longer than 640 characters or 12 lines.
 - Saving a Tink with nothing in it asks to delete it: **Delete card** or **Keep editing**.
 - **Esc** closes the editor and keeps the draft; opening the Tink again says "Draft restored" with **Discard**.
+- Dragging a single Tink onto an existing wire highlights the wire and splices the Tink in between (`A -> B` becomes `A -> Tink -> B`), keeping the wire's kind and label. Dragging a Tink onto one of another Tink's four side circles snaps it beside that side and wires them together in one motion ([Wire](wires.md#snap-wiring-and-splicing)).
 - A locked Tink stays where it is and cannot be resized, and no agent moves or changes it.
 - Double-click an edge's handle to reset that size.
 - Undo and Redo step back and forward through the thought's changes. At tinking.app an AI connection's Undo, and a member's, take back only their own last change.
@@ -57,9 +58,13 @@ A
 | Save | **⌘ Enter** (Ctrl Enter) | **Save** |
 | Close, keep the draft | **Esc** | |
 | Move | Drag it | Press and hold, then drag |
+| Snap and wire | Drag onto one of another Tink's four side circles | the same |
+| Splice into a wire | Drag a single Tink onto a wire | the same |
 | Select several | **Shift** click, or **Shift** drag | Press and hold one, then tap the others |
 | Its menu | Right-click, **Shift F10**, or **⋯** in its bar | **⋯** on the Tink, or **More** in the dock |
 | Duplicate | **⌘ D** (Ctrl D) | its menu → **Duplicate** |
+| Present chain | Select a wired Tink, **Shift P**, or its menu → **Present chain** | its menu → **Present chain** |
+| Save as Blueprint | Select Tinks, **⋯** → **Save as Blueprint…** | **More** → **Save as Blueprint…** |
 | Copy its link | **⌘ C** (Ctrl C) | its menu → **Copy link** |
 | Lock | **L** | its menu → **More** → **Lock** |
 | Delete | **Delete** | **Delete** in the dock |
