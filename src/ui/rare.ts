@@ -38,6 +38,20 @@ export {
   type InstantiatedBlueprint,
   type TinkingBlueprintV1,
 } from "./blueprints.js";
+export {
+  buildPresentationItems,
+  cardPresentTitle,
+  formatPresentationMarkdown,
+  openPresentMode,
+  presentKindPill,
+  type PresentModeOptions,
+  type PresentScope,
+  type PresentViewMode,
+  type PresentWireLink,
+  type PresentationBuildOptions,
+  type PresentationDocInput,
+  type PresentationItem,
+} from "./present.js";
 
 const CSS = `dialog.fw-dialog.shortcuts{width:min(780px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 32px);margin:16px auto auto;overflow:auto;padding:18px 22px}
 .keys-top{display:grid;grid-template-columns:1fr 1fr;column-gap:28px;padding:8px 14px;margin:10px 0 14px;border-radius:12px;background:var(--chrome-hover)}
@@ -89,6 +103,7 @@ export function openKeys(mod: string, site: boolean): void {
         ["Search this thought and your others", `${mod} K or /`], ["Add a Tink to the selection", "Shift click"], ["Select an area", "Shift drag"],
         ["Connect Tinks", "W"], ["Fit everything in view", "F"], ["Pan around", "Space + drag"],
         ["Zoom in, out, 100%", `${mod} + / ${mod} − / ${mod} 0`], ["Move a selected drawing, or a Tink being placed", "Arrows (Shift: further)"],
+        ["Present", "Shift P"],
       ]),
       g("Fix", [
         ["Undo", `${mod} Z`], ["Redo", mod === "⌘" ? "⌘ Shift Z" : "Ctrl Shift Z or Ctrl Y"], ["Delete the selection", "Delete"],

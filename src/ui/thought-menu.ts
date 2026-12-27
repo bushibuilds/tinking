@@ -34,6 +34,7 @@ export interface MenuHere extends Here {
   openFile(): void;
   blueprints?: () => void;
   publishRows(): HTMLElement[];
+  present?: () => void;
   del(): void;
 }
 
@@ -161,6 +162,12 @@ export function thoughtMenu(a: MenuHere): void {
     h("div", { class: "menu-head" }, faceEl(face, a.src(face), "tk-face menu-head-f"), meta),
     ...(chrome?.storyRow?.(a.close) ?? []),
     ...(owns ? [bg] : []),
+    ...(a.present ? [(() => {
+      const b = a.row("Present", a.present!);
+      b.dataset.key = "Shift P";
+      b.setAttribute("aria-keyshortcuts", "Shift+P");
+      return b;
+    })()] : []),
     ...(owns && a.blueprints ? [a.row("Blueprints", a.blueprints)] : []),
     a.row("Download", () => downloadField(a)),
     // Hands (CONTRACT 68): one switch; off, this person's hand is not sent and no hand is seen.

@@ -58,6 +58,7 @@ import {
   copyTextToClipboard,
   renderBoxes,
   renderCards,
+  renderDetachedCard,
   renderPresence,
   renderWires,
   rewriteAgentHeaderLine,
@@ -8637,6 +8638,13 @@ window.addEventListener("keydown", (e) => {
     return;
   }
 
+  // Shift+P: Open Present Mode (Box -> Chain -> Whole Thought)
+  if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "p" && !studioOpen && !document.querySelector("dialog[open]")) {
+    e.preventDefault();
+    presentSelectionOrField();
+    return;
+  }
+
   const plainKey = !e.metaKey && !e.ctrlKey && !e.altKey;
   const nudge = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
   if (selectedInk.size && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "d") {
@@ -9347,6 +9355,7 @@ function openFieldMenu(): void {
     openFile: openFieldFile,
     blueprints: openBlueprints,
     publishRows,
+    present: presentSelectionOrField,
     del: () => void deleteField(),
   }), () => {});
 }
@@ -9647,7 +9656,7 @@ function warmRare(): void {
   void loadRare().catch(() => {});
 }
 // The controls that open one: the thought's face, Style, Voice, a Tink's bar and menu, a running Tink's stamp and chips, Create's kinds.
-const RARE_DOORS = "#btn-field,#studio-style,#media-voice-btn,#phone-dock,#phone-row,#phone-types,#phone-kinds,.menu,[data-stamp-card],[data-scope-card],[data-receipt-card],[data-box-blueprint]";
+const RARE_DOORS = "#btn-field,#studio-style,#media-voice-btn,#phone-dock,#phone-row,#phone-types,#phone-kinds,.menu,[data-stamp-card],[data-scope-card],[data-receipt-card],[data-box-blueprint],[data-present-box]";
 for (const t of ["pointerover", "pointerdown"]) {
   document.addEventListener(t, function near(e) {
     if (warmed) return document.removeEventListener(t, near, true);
@@ -9698,6 +9707,36 @@ function openSaveBlueprint(target?: { boxId?: string; cardIds?: string[] }): voi
   if (__SITE__ && viewing) return;
   void rare().then((r) => r.openSaveBlueprintDialog(blueprintHost(), target), () => {});
 }
+
+function openPresent(opts: { scope: "field" | "box" | "chain"; boxId?: string | null; startCardId?: string | null; initialCardId?: string | null }): void {
+  closeFieldMenu();
+  closePopover();
+  void rare().then((r) => r.openPresentMode({
+    getDoc: () => snapshot.doc,
+    getParsed: () => snapshot.parsed,
+    ...opts,
+    renderBody: (c) => renderDetachedCard(c, buildRenderState(), renderHandlers),
+    copy: copyTextToClipboard,
+    toast: showToast,
+    onOpenLink: renderHandlers.onOpenLink,
+    onOpenLightbox: renderHandlers.onOpenLightbox,
+    onShowOnCanvas: (id) => {
+      const c = spatialIndex.cardById.get(id);
+      if (!c) return;
+      selectOnly(c.id);
+      centerOn(c.x, c.y, c.id);
+      renderAll();
+    },
+  }), () => {});
+}
+
+function presentSelectionOrField(): void {
+  if (selectedBoxId && spatialIndex.boxById.has(selectedBoxId)) return openPresent({ scope: "box", boxId: selectedBoxId });
+  const single = getSingleSelectedCard();
+  if (single && (spatialIndex.wiresByNodeId.get(single.id)?.size ?? 0) > 0) return openPresent({ scope: "chain", startCardId: single.id });
+  openPresent({ scope: "field" });
+}
+renderHandlers.onPresentBox = (boxId) => openPresent({ scope: "box", boxId });
 
 /** The search's results while they are open (centerOn places a Tink beside them). */
 let palette: HTMLElement | null = null;
@@ -10079,6 +10118,9 @@ if (!(__SITE__ && viewing)) {
           kr("Edit", "Enter", one(editSelected)),
           kr("Copy link", `${MOD} C`, () => copyTinkLink(card.id)),
           kr("Duplicate", `${MOD} D`, () => dup(card)),
+          (spatialIndex.wiresByNodeId.get(card.id)?.size ?? 0) > 0
+            ? kr("Present chain", "Shift P", () => openPresent({ scope: "chain", startCardId: card.id }))
+            : row("Present from here", () => openPresent({ scope: "field", initialCardId: card.id })),
           ...(owner
             ? [
                 row("Save as Blueprint…", () =>
@@ -10106,6 +10148,14 @@ if (!(__SITE__ && viewing)) {
       return [
         h("div", { class: "menu-label more-stats", text: statsLine }),
         ...(phone ? [again] : []),
+        (() => {
+          const b = row("Present", presentSelectionOrField);
+          if (!coarse()) {
+            b.dataset.key = "Shift P";
+            b.setAttribute("aria-keyshortcuts", "Shift+P");
+          }
+          return b;
+        })(),
         row("Tidy", () => void runTidy(false)),
         ...(!(__SITE__ && viewing)
           ? [

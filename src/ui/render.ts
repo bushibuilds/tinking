@@ -496,6 +496,8 @@ export interface RenderHandlers {
   onSetBox: (boxId: string, patch: { title?: string; color?: string; border?: Partial<BoxBorder> | null; baseText?: string }) => void;
   /** Saves a box and its members as a reusable Blueprint. */
   onSaveBoxBlueprint?: (boxId: string) => void;
+  /** Opens Present Mode scoped to this box. */
+  onPresentBox?: (boxId: string) => void;
   onSelectWire: (wireId: string, clientX: number, clientY: number) => void;
   onOpenLink: (url: string) => void;
   onOpenLightbox: (src: string, caption: string) => void;
@@ -1894,6 +1896,19 @@ export function renderBoxes(
         open(boxStyleOpenId !== box.id);
       });
       row.appendChild(styleBtn);
+      if (handlers.onPresentBox) {
+        const presentBtn = document.createElement("button");
+        presentBtn.type = "button";
+        presentBtn.className = "box-style-btn box-present-btn";
+        presentBtn.dataset.presentBox = box.id;
+        presentBtn.textContent = "Present";
+        presentBtn.title = "Present this box (Shift P)";
+        presentBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onPresentBox?.(box.id);
+        });
+        row.appendChild(presentBtn);
+      }
       if (handlers.onSaveBoxBlueprint && !(VIEW && __SITE__)) {
         const bpBtn = document.createElement("button");
         bpBtn.type = "button";
@@ -5553,4 +5568,55 @@ export function renderCards(
       if (c) state.spatialIndex?.updateCardPosition(c, el.offsetHeight);
     }
   }
+}
+
+/** Renders one Tink detached from #card-layer at full reading width for Present Mode, without mutating mountedCards. */
+export function renderDetachedCard(
+  card: Card,
+  state: RenderState,
+  handlers: RenderHandlers,
+): HTMLElement | null {
+  const saved = mountedCards;
+  mountedCards = new Map();
+  const wrap = document.createElement("div");
+  try {
+    const wideCard: Card = {
+      ...card,
+      w: Math.max(card.w || 320, 740),
+      meta: card.meta ? { ...card.meta, userResized: true, userResizedH: false } : { userResized: true },
+    };
+    renderCards(
+      wrap,
+      {
+        ...state,
+        zoom: 1,
+        visibleCards: [wideCard],
+        selectedCardIds: new Set(),
+        focusedCardId: null,
+        editingCardId: null,
+        wireTargetCardId: null,
+        fileDropCardId: null,
+        expandedResultIds: new Set([card.id]),
+        measuredCardHeights: new Map(),
+        spatialIndex: undefined,
+      },
+      handlers,
+    );
+  } finally {
+    mountedCards = saved;
+  }
+  const el = wrap.firstElementChild as HTMLElement | null;
+  if (!el) return null;
+  el.removeAttribute("data-card-id");
+  el.style.position = "static";
+  el.style.left = "";
+  el.style.top = "";
+  el.style.width = "100%";
+  el.style.height = "auto";
+  for (const ch of el.querySelectorAll(
+    "[data-port-out],.port-handle,.resize-handle,.show-all,.card-followup-bar,.card-actions-bar,.card-install,.img-floating-tools,.deep-open,.far-mark,.chat-composer,.chat-head,.card-head,.fw-anote-head,.chat-action-drop",
+  )) {
+    ch.remove();
+  }
+  return el;
 }
