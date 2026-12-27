@@ -5,7 +5,7 @@ import { faceLabel } from "../engine/face.js";
 import type { EnrichedFieldSnapshot, FieldBackdrop } from "../types.js";
 import { FIELD_BACKDROPS } from "../types.js";
 import { faceEl } from "./faces.js";
-import { arrowNav, clearable, h } from "./kit.js";
+import { arrowNav, clearable, h, ownWords } from "./kit.js";
 import { LIVE, isMember, liveInfo } from "./live.js";
 import type { Here } from "./pickers.js";
 import { backdropRow } from "./rare.js";
@@ -90,7 +90,7 @@ function pickBackdropImage(a: MenuHere, onDone?: () => void): void {
         a.applyBackdrop();
         a.toast("Background updated");
       } catch (e) {
-        a.toast(String(e));
+        a.toast(ownWords(e));
       }
     })();
   }, "image/png,image/jpeg,image/webp,image/gif,image/avif", 1);
@@ -153,8 +153,18 @@ export function thoughtMenu(a: MenuHere): void {
   const rows: HTMLElement[] = [];
   const bg = h("button", { type: "button", class: "menu-row menu-sub", text: "Background" });
   bg.addEventListener("click", () => {
-    const back = h("button", { type: "button", class: "menu-row menu-back", text: "Background" });
-    back.addEventListener("click", () => (menu.replaceChildren(...rows), bg.focus()));
+    const back = h("button", { type: "button", class: "menu-row menu-back", text: "Background", "aria-label": "Back to thought menu" });
+    const goBack = () => {
+      menu.replaceChildren(...rows);
+      bg.focus();
+    };
+    back.addEventListener("click", goBack);
+    back.addEventListener("keydown", (ev) => {
+      if (ev.key === "ArrowLeft" || ev.key === "Backspace") {
+        ev.preventDefault();
+        goBack();
+      }
+    });
     menu.replaceChildren(back, backdropRow({ now: () => a.doc().backdrop, set: a.setBackdrop, pick: (done) => pickBackdropImage(a, done), list: FIELD_BACKDROPS, still: a.still }, a.close));
     back.focus();
   });
@@ -191,7 +201,7 @@ export function thoughtMenu(a: MenuHere): void {
   );
   menu.replaceChildren(...rows);
   menu.addEventListener("keydown", (e) => {
-    if (arrowNav(menu, ".menu-row, .seg-btn, .menu-filter", e)) return;
+    if (arrowNav(menu, ".menu-row, .seg-btn, .menu-filter, .backdrop-swatch, .backdrop-custom", e)) return;
     if (e.key === "Escape") {
       e.stopPropagation();
       a.close();

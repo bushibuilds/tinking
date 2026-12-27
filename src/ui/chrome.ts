@@ -54,6 +54,7 @@ export interface ChromeHost {
   focusCard?: (id: string) => void;
   runCard?: (id: string) => void;
   cancelCard?: (id: string) => void;
+  addCard?: (text: string) => void;
 }
 /** A Tink as the ⋯ menu has it (open collaboration's rows read its mark). */
 interface TinkRef { id: string; author?: string; meta?: { collaborator?: string } }
@@ -525,7 +526,7 @@ function openShare(): void {
         fresh[role] = j.url;
         // Offered to copy at once: the service cannot show this link again.
       }, () => dlg.querySelector<HTMLElement>(".chrome-link + .btn")?.focus()));
-      const stop = btn("Stop it", "btn", { "data-k": `stop-${role}` });
+      const stop = btn("Revoke link", "btn", { "data-k": `stop-${role}` });
       stop.addEventListener("click", () => void act(async () => {
         await door(`${fieldPath()}/links/${role}`, { method: "DELETE" });
         delete fresh[role];
@@ -615,7 +616,7 @@ function collabSection(p: People | null, act: (run: () => Promise<unknown>) => P
   }
   const waiting = p.list ?? [];
   if (waiting.length) {
-    const list = h("div", { class: "chrome-members", role: "list", "aria-label": "Waiting from before" });
+    const list = h("div", { class: "chrome-members", role: "list", "aria-label": "Pending contributions" });
     const base = `/api/collective/contributions/${enc(host!.live.h)}/${enc(host!.live.s)}`;
     for (const c of waiting) {
       const yes = btn("Approve", "btn primary");
@@ -625,7 +626,7 @@ function collabSection(p: People | null, act: (run: () => Promise<unknown>) => P
       list.append(h("div", { class: "chrome-member chrome-wait", role: "listitem" },
         h("span", { class: "chrome-member-n", text: `@${c.contributorHandle}` }), h("span", { class: "chrome-small chrome-wait-t", text: String(c.payload?.text ?? "").slice(0, 120) }), yes, no));
     }
-    sec.append(h("span", { class: "dialog-label", text: `Waiting from before (${waiting.length})` }), list);
+    sec.append(h("span", { class: "dialog-label", text: `Pending contributions (${waiting.length})` }), list);
   }
   return sec;
 }
@@ -704,15 +705,23 @@ function openComments(): void {
       return r;
     }) : [h("p", { class: "chrome-small", text: "No comments yet." })]));
   };
+  let sending = false;
   const send = () => {
     const t = input.value.trim();
-    if (!t) return;
-    void post(socialDoor("comments"), { body: t }).then(() => ((input.value = ""), fetchSocial())).then(draw, (e) => say(err, e));
+    if (!t || sending) return;
+    sending = true;
+    go.disabled = true;
+    err.hidden = true;
+    void post(socialDoor("comments"), { body: t })
+      .then(() => ((input.value = ""), fetchSocial()))
+      .then(draw, (e) => say(err, e))
+      .finally(() => { sending = false; go.disabled = false; });
   };
   go.addEventListener("click", send);
-  input.addEventListener("keydown", (e) => e.key === "Enter" && send());
+  input.addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && send());
   body.append(list, err, h("div", { class: "chrome-row" }, input, go));
   draw();
+  input.focus();
   void fetchSocial().then(draw);
 }
 function openReport(): void {
@@ -721,9 +730,18 @@ function openReport(): void {
   const go = btn("Send report", "btn primary");
   const err = errLine();
   const picked = host!.picked?.() ?? "";
-  go.addEventListener("click", () => void post("/api/report", { handle: host!.live.h, slug: host!.live.s, reason: text.value.trim().slice(0, 500), ...(picked ? { cardId: picked } : {}) })
-    .then(() => (close(), host!.toast("Thank you. The report was sent.")), (e) => say(err, e)));
+  let sending = false;
+  go.addEventListener("click", () => {
+    if (sending) return;
+    sending = true;
+    go.disabled = true;
+    err.hidden = true;
+    void post("/api/report", { handle: host!.live.h, slug: host!.live.s, reason: text.value.trim().slice(0, 500), ...(picked ? { cardId: picked } : {}) })
+      .then(() => (close(), host!.toast("Thank you. The report was sent.")), (e) => say(err, e))
+      .finally(() => { sending = false; go.disabled = false; });
+  });
   body.append(h("p", { class: "chrome-small", text: picked ? "This reports the Tink you selected." : "This reports the whole thought." }), text, err, go);
+  text.focus();
 }
 
 /** The owner's rows in a collaborator's Tink's ⋯. */
@@ -770,7 +788,8 @@ html.tks-on :is(#pill-top-left,#pill-top-right,#pill-bottom-left,#pill-bottom-ri
 :root[data-theme=dark] .cs-chip[data-vis=public]{--cs-bg:rgba(255,46,76,.18);--cs-ink:#fda4af}
 .cs-chip:hover{filter:brightness(1.08)}
 html.phone #cloud-status .btn{height:44px;min-height:44px}
-@media (max-width:360px){html.phone .cs-chip{width:44px;padding:0;justify-content:center}html.phone .cs-chip span{display:none}}
+@media (max-width:480px){html.phone .cs-chip{width:44px;padding:0;justify-content:center}html.phone .cs-chip span{display:none}html.phone .cs-act:not(.is-running):not(.is-error){width:44px;padding:0;justify-content:center}html.phone .cs-act:not(.is-running):not(.is-error) .cs-act-lbl,html.phone .cs-act:not(.is-running):not(.is-error) .cs-act-dot{display:none}html.phone .cs-act:not(.is-running):not(.is-error) svg{display:block}}
+.cs-act svg{display:none;width:15px;height:15px;flex-shrink:0}
 dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
 .menu>.menu-list{flex-shrink:0;max-height:min(300px,35vh)}
 .chrome-dialog .btn{min-height:36px;padding:6px 12px}
@@ -798,16 +817,18 @@ button.cs-note{cursor:pointer}
 @keyframes cs-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 .cs-drawer-bg{position:fixed;inset:0;z-index:2147482960;background:rgba(0,0,0,.28);display:flex;justify-content:flex-end}
 .cs-drawer{width:min(410px,100vw);height:100%;display:flex;flex-direction:column;background:var(--bg-elevated,var(--chrome-bg));color:var(--ink);border-left:1px solid var(--chrome-border);box-shadow:-12px 0 36px rgba(0,0,0,.24);font-family:var(--font-sans)}
-.cs-dr-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 16px 10px;border-bottom:1px solid var(--chrome-border)}
+.cs-dr-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(14px + env(safe-area-inset-top,0px)) 16px 10px;border-bottom:1px solid var(--chrome-border)}
 .cs-dr-title{font:700 14px/1.2 var(--font-sans);margin:0}
-.cs-dr-comp{font:500 11px/1.2 var(--font-mono);color:var(--ink-soft);display:inline-flex;align-items:center;gap:5px}
-.cs-dr-comp i{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--ink-soft)}
+.cs-dr-comp{font:500 11px/1.2 var(--font-mono);color:var(--ink-soft);display:inline-flex;align-items:center;gap:5px;padding:2px 0;border:0;background:none;cursor:pointer;text-align:left}
+.cs-dr-comp:hover{color:var(--ink)}
+.cs-dr-comp i{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--ink-soft);flex-shrink:0}
 .cs-dr-comp.on i{background:var(--success,#22c55e)}
 .cs-dr-tabs{display:flex;gap:4px;padding:8px 16px;border-bottom:1px solid var(--chrome-border)}
 .cs-dr-tab{flex:1;padding:6px 10px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--ink-soft);font:600 12px/1.2 var(--font-mono);cursor:pointer}
 .cs-dr-tab.active{background:var(--chrome-hover);border-color:var(--chrome-border);color:var(--ink)}
-.cs-dr-body{flex:1;overflow:auto;padding:12px 16px 24px;display:flex;flex-direction:column;gap:14px}
+.cs-dr-body{flex:1;overflow:auto;padding:12px 16px calc(24px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:14px}
 .cs-kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+@media (max-width:360px){.cs-kpi-grid{grid-template-columns:repeat(2,1fr)}}
 .cs-kpi{padding:8px 6px;border-radius:10px;border:1px solid var(--chrome-border);background:var(--bg-subtle,transparent);text-align:center}
 .cs-kpi b{display:block;font:700 16px/1.15 var(--font-mono)}
 .cs-kpi span{font:500 10px/1.2 var(--font-mono);color:var(--ink-soft);text-transform:uppercase;letter-spacing:.03em}
@@ -844,9 +865,8 @@ button.cs-note{cursor:pointer}
 .chrome-field{display:flex;flex-direction:column;gap:1px;white-space:normal}
 .chrome-field.has-face{display:grid;grid-template-columns:40px 1fr;column-gap:10px;align-items:center}.chrome-field.has-face .chrome-field-m{grid-column:2}
 .chrome-face{grid-row:span 2;width:40px;height:40px;border-radius:8px;object-fit:cover;background:var(--chrome-hover)}
-.chrome-field-t{font-family:var(--ts-font,inherit)}
+.chrome-field-t{font-family:var(--ts-font,inherit);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chrome-field-m{font-weight:400}
-.chrome-field-t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chrome-dialog a:not(.btn){color:var(--accent-text)}
 .menu>:is(.menu-label,.menu-sep){flex-shrink:0}
 html.tk-member :is(.proposal-btn,#btn-adopt-all,#act-adopt,#wire-arm-btn,.chat-action-drop,[data-action=chat-clear]){display:none!important}
@@ -865,7 +885,7 @@ a.card-mention:hover{background:color-mix(in srgb,var(--accent-text) 16%,transpa
 .tk-mmeta b{font:650 13.5px/1.25 var(--font-sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tk-mmeta span{font:500 11.5px/1.25 var(--font-mono);color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tk-mgo{font:600 11px/1 var(--font-mono);color:var(--accent-text);flex:none}
-.tk-msug{position:fixed;z-index:2147482970;min-width:220px;max-width:300px;max-height:220px;overflow:auto;padding:4px;border-radius:12px;background:var(--bg-surface);border:1px solid var(--border-strong);box-shadow:0 12px 32px rgba(0,0,0,.42);display:flex;flex-direction:column;gap:2px}
+.tk-msug{position:fixed;z-index:2147482970;min-width:220px;max-width:min(300px,calc(100vw - 20px));max-height:220px;overflow:auto;padding:4px;border-radius:12px;background:var(--bg-surface);border:1px solid var(--border-strong);box-shadow:0 12px 32px rgba(0,0,0,.42);display:flex;flex-direction:column;gap:2px}
 .tk-msug-item{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border:0;border-radius:8px;background:transparent;color:var(--text-primary);cursor:pointer;text-align:left;font:500 12.5px/1.2 var(--font-sans)}
 .tk-msug-item:hover,.tk-msug-item.active{background:var(--bg-subtle)}
 .tk-msug-item .tk-mav{width:24px;height:24px;font-size:11px}
@@ -878,64 +898,70 @@ a.card-mention:hover{background:color-mix(in srgb,var(--accent-text) 16%,transpa
 .tk-rchip-lbl{max-width:190px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tk-rchip-x{border:0;background:none;color:var(--text-muted);cursor:pointer;padding:0 2px;font:700 13px/1 var(--font-mono);border-radius:4px}
 .tk-rchip-x:hover{color:var(--text-primary);background:color-mix(in srgb,var(--text-primary) 10%,transparent)}
-.tk-side-btn{position:fixed;left:16px;bottom:max(72px,calc(64px + env(safe-area-inset-bottom)));z-index:2147482940;display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 14px;border-radius:999px;border:1px solid var(--border-strong);background:color-mix(in srgb,var(--bg-surface) 92%,transparent);backdrop-filter:blur(12px);color:var(--text-primary);font:600 12.5px/1 var(--font-mono);cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.28);transition:border-color .15s,color .15s,transform .15s}
+.tk-side-btn{position:fixed;left:16px;bottom:max(76px,calc(64px + env(safe-area-inset-bottom,0px)));z-index:2147482940;display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:0 14px;border-radius:999px;border:1px solid var(--border-strong);background:color-mix(in srgb,var(--bg-surface) 92%,transparent);backdrop-filter:blur(12px);color:var(--text-primary);font:600 12.5px/1 var(--font-mono);cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.28);transition:border-color .15s,color .15s,transform .15s,opacity .15s}
 .tk-side-btn:hover{border-color:var(--accent-text);color:var(--accent-text);transform:translateY(-1px)}
-.tk-side-drawer{position:fixed;left:16px;bottom:max(118px,calc(110px + env(safe-area-inset-bottom)));z-index:2147482950;width:min(430px,calc(100vw - 24px));height:min(580px,calc(100vh - 140px));display:flex;flex-direction:column;border-radius:18px;border:1px solid var(--border-strong);background:color-mix(in srgb,var(--bg-surface) 96%,transparent);backdrop-filter:blur(18px);box-shadow:0 20px 54px rgba(0,0,0,.44);overflow:hidden;color:var(--text-primary);font:450 13.5px/1.55 var(--font-sans)}
+.tk-side-btn .cs-act-dot{background:var(--text-muted)}
+.tk-side-btn.is-online .cs-act-dot{background:var(--success,#22c55e)}
+.tk-side-drawer{position:fixed;left:16px;bottom:max(122px,calc(110px + env(safe-area-inset-bottom,0px)));z-index:2147482950;width:min(430px,calc(100vw - 24px));height:min(580px,calc(100dvh - 144px));display:flex;flex-direction:column;border-radius:18px;border:1px solid var(--border-strong);background:color-mix(in srgb,var(--bg-surface) 96%,transparent);backdrop-filter:blur(18px);box-shadow:0 20px 54px rgba(0,0,0,.44);overflow:hidden;color:var(--text-primary);font:450 13.5px/1.55 var(--font-sans)}
 .tk-side-drawer[hidden]{display:none}
-.tk-side-hd{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--border-subtle);background:color-mix(in srgb,var(--bg-subtle) 55%,transparent)}
+.tk-side-hd{display:flex;align-items:center;gap:8px;padding:10px 12px 10px 14px;border-bottom:1px solid var(--border-subtle);background:color-mix(in srgb,var(--bg-subtle) 55%,transparent)}
 .tk-side-title{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
 .tk-side-title b{font:650 13px/1.2 var(--font-mono);white-space:nowrap}
 .tk-side-badge{font:600 10px/1 var(--font-mono);letter-spacing:.04em;text-transform:uppercase;padding:3px 7px;border-radius:999px;background:color-mix(in srgb,var(--accent-text) 14%,transparent);color:var(--accent-text)}
 .tk-side-pill{display:inline-flex;align-items:center;gap:5px;max-width:190px;padding:5px 10px;border-radius:999px;border:1px solid var(--border-subtle);background:var(--bg-subtle);color:var(--text-secondary);font:600 11.5px/1 var(--font-mono);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:border-color .15s,color .15s}
 .tk-side-pill:hover,.tk-side-pill[aria-expanded="true"]{border-color:var(--accent-text);color:var(--text-primary)}
+.tk-side-close{width:32px;height:32px;flex:none;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:8px;background:transparent;color:var(--text-secondary);font:600 18px/1 var(--font-mono);cursor:pointer}
+.tk-side-close:hover{color:var(--text-primary);background:var(--bg-subtle)}
 .tk-side-cfg{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:9px 14px;border-bottom:1px solid var(--border-subtle);background:color-mix(in srgb,var(--bg-subtle) 80%,transparent)}
 .tk-side-cfg[hidden]{display:none}
 .tk-side-cfg select{flex:1;min-width:120px;font:500 11.5px/1.2 var(--font-mono);padding:5px 8px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--text-primary)}
 .tk-side-cfg .tk-side-clr{padding:5px 9px;border-radius:8px;border:1px solid var(--border-subtle);background:transparent;color:var(--text-secondary);font:600 11px/1 var(--font-mono);cursor:pointer}
-.tk-side-cfg .tk-side-clr:hover{border-color:#f87171;color:#f87171}
-.tk-side-log{flex:1;min-height:0;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:14px;scroll-behavior:smooth}
-.tk-side-empty{margin:auto 0;text-align:center;padding:24px 16px;color:var(--text-secondary);font-size:13px;line-height:1.55}
-.tk-side-empty strong{display:block;color:var(--text-primary);font:650 14px/1.3 var(--font-mono);margin-bottom:6px}
+.tk-side-cfg .tk-side-clr:hover{border-color:var(--danger);color:var(--danger)}
+.tk-side-log{flex:1;min-height:0;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:14px;overscroll-behavior:contain}
+.tk-side-empty{margin:auto 0;text-align:center;padding:24px 14px;color:var(--text-secondary);font-size:13px;line-height:1.55;display:flex;flex-direction:column;align-items:center;gap:8px}
+.tk-side-empty strong{display:block;color:var(--text-primary);font:650 14px/1.3 var(--font-mono)}
+.tk-side-empty code{font:500 12px/1.3 var(--font-mono);padding:2px 6px;border-radius:5px;background:var(--bg-subtle);color:var(--text-primary);border:1px solid var(--border-subtle)}
+.tk-side-empty-acts{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:4px}
 .tk-side-turn{display:flex;flex-direction:column;gap:4px}
 .tk-side-turn.u{align-items:flex-end}
 .tk-side-turn.a{align-items:flex-start}
 .tk-side-who{font:600 11px/1 var(--font-mono);color:var(--text-secondary);padding:0 2px}
 .tk-side-msg{overflow-wrap:anywhere;font-size:13.5px;line-height:1.58}
 .tk-side-msg.u{max-width:84%;padding:9px 13px;border-radius:16px 16px 4px 16px;white-space:pre-wrap;background:color-mix(in srgb,var(--accent-text) 16%,var(--bg-subtle));border:1px solid color-mix(in srgb,var(--accent-text) 28%,transparent);color:var(--text-primary)}
-.tk-side-msg.a{width:100%;padding:2px 2px;color:var(--text-primary)}
-.tk-side-msg.a h1,.tk-side-msg.a h2,.tk-side-msg.a h3{margin:12px 0 5px;font:700 14px/1.35 var(--font-sans);color:var(--text-primary)}
-.tk-side-msg.a h1:first-child,.tk-side-msg.a h2:first-child,.tk-side-msg.a h3:first-child{margin-top:0}
-.tk-side-msg.a p{margin:0 0 8px}
-.tk-side-msg.a p:last-child{margin-bottom:0}
-.tk-side-msg.a ul,.tk-side-msg.a ol{margin:4px 0 8px;padding-left:18px}
-.tk-side-msg.a li{margin:3px 0}
-.tk-side-msg.a hr{border:0;border-top:1px solid var(--border-subtle);margin:10px 0}
-.tk-side-msg.a code{font:500 12px/1.35 var(--font-mono);padding:1px 5px;border-radius:5px;background:var(--bg-subtle);border:1px solid var(--border-subtle)}
-.tk-side-msg.a pre{margin:8px 0;padding:10px 12px;border-radius:10px;background:var(--bg-subtle);border:1px solid var(--border-subtle);overflow:auto}
-.tk-side-msg.a pre code{padding:0;border:0;background:transparent;font-size:12px;line-height:1.45}
-.tk-side-msg.a a{color:var(--accent-text);text-decoration:underline;text-underline-offset:2px}
-.tk-side-msg.a .tk-side-tbl{overflow-x:auto;margin:8px 0;border-radius:10px;border:1px solid var(--border-subtle)}
-.tk-side-msg.a table{width:100%;border-collapse:collapse;font-size:12.5px;line-height:1.45}
-.tk-side-msg.a th,.tk-side-msg.a td{padding:7px 10px;text-align:left;border-bottom:1px solid var(--border-subtle);vertical-align:top}
-.tk-side-msg.a th{font:650 11.5px/1.3 var(--font-mono);color:var(--text-secondary);background:var(--bg-subtle)}
-.tk-side-msg.a tr:last-child td{border-bottom:0}
-.tk-side-msg.e{align-self:stretch;padding:9px 12px;border-radius:12px;color:#f87171;background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.3);font-size:12.5px}
-.tk-side-acts{display:flex;gap:8px;margin-top:2px}
-.tk-side-acts button{border:0;background:transparent;color:var(--text-secondary);font:600 11px/1 var(--font-mono);cursor:pointer;padding:2px 4px;border-radius:6px}
-.tk-side-acts button:hover{color:var(--text-primary);background:var(--bg-subtle)}
+.tk-side-msg.a{width:100%;padding:2px;color:var(--text-primary)}
+.tk-side-msg.e{align-self:stretch;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:12px;color:var(--danger);background:var(--danger-soft);border:1px solid color-mix(in srgb,var(--danger) 35%,transparent);font-size:12.5px}
+.tk-side-acts{display:flex;gap:6px;margin-top:2px;flex-wrap:wrap}
+.tk-side-acts button{border:1px solid transparent;background:transparent;color:var(--text-secondary);font:600 11px/1 var(--font-mono);cursor:pointer;padding:4px 8px;border-radius:7px;min-width:5.5ch}
+.tk-side-acts button:hover{color:var(--text-primary);background:var(--bg-subtle);border-color:var(--border-subtle)}
+.tk-side-acts button.is-add{color:var(--accent-text)}
+.tk-side-acts button.is-add:hover{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 30%,transparent)}
 .tk-side-think{display:inline-flex;align-items:center;gap:7px;font:600 12px/1.2 var(--font-mono);color:var(--text-secondary);padding:6px 0}
-.tk-side-dot{width:7px;height:7px;border-radius:50%;background:var(--accent-text);animation:tkPulse 1.2s ease-in-out infinite}
+.tk-side-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);animation:tkPulse 1.2s ease-in-out infinite}
 @keyframes tkPulse{0%,100%{opacity:.35;transform:scale(.85)}50%{opacity:1;transform:scale(1.15)}}
 .tk-side-foot{display:flex;align-items:flex-end;gap:8px;padding:10px 12px;border-top:1px solid var(--border-subtle);background:color-mix(in srgb,var(--bg-subtle) 45%,transparent)}
 .tk-side-foot textarea{flex:1;min-height:38px;max-height:110px;resize:none;padding:9px 13px;border-radius:18px;border:1px solid var(--border-subtle);background:var(--bg-subtle);color:var(--text-primary);font:450 13.5px/1.38 var(--font-sans);outline:none}
-.tk-side-foot textarea:focus{border-color:var(--accent-text)}
-.tk-side-foot button{width:36px;height:36px;flex:0 0 36px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;border:0;background:var(--accent-text);color:#fff;font:700 16px/1 var(--font-sans);cursor:pointer;transition:opacity .15s,transform .15s}
+.tk-side-foot textarea:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.tk-side-foot button{width:36px;height:36px;flex:0 0 36px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;border:0;background:var(--accent);color:var(--on-accent,#fff);font:700 16px/1 var(--font-sans);cursor:pointer;transition:opacity .15s,transform .15s}
 .tk-side-foot button:hover:not([disabled]){transform:scale(1.05)}
 .tk-side-foot button[disabled]{opacity:.45;cursor:default}
 .tk-side-foot button.tk-side-mic{background:transparent;color:var(--text-secondary);border:1px solid var(--border-strong)}
-.tk-side-foot button.tk-side-mic:hover:not([disabled]){border-color:var(--accent-text);color:var(--accent-text)}
-.tk-side-foot button.tk-side-mic.recording{background:#dc2626;border-color:#dc2626;color:#fff;animation:chatMicPulse 1.35s ease-in-out infinite}
-@media (pointer:coarse){.chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),.chrome-dialog .chrome-x{min-height:44px}.chrome-dialog a:not(.btn){display:inline-flex;align-items:center;min-height:44px}}`;
+.tk-side-foot button.tk-side-mic:hover:not([disabled]){border-color:var(--accent);color:var(--accent-text)}
+.tk-side-foot button.tk-side-mic.recording{background:var(--danger);border-color:var(--danger);color:var(--on-accent,#fff);animation:chatMicPulse 1.35s ease-in-out infinite}
+:is(.tk-side-btn,.tk-side-pill,.tk-side-close,.tk-side-acts button,.tk-side-foot button,.cs-dr-tab,.cs-mini-btn,.cs-act,.cs-dr-comp):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:719px){
+.tk-side-btn{left:12px;bottom:calc(122px + var(--sb,env(safe-area-inset-bottom,0px)));min-height:44px;padding:0 15px}
+body.tk-side-open .tk-side-btn{opacity:0;pointer-events:none}
+.tk-side-drawer{left:12px;right:12px;width:auto;max-width:calc(100vw - 24px);bottom:calc(12px + var(--kb,0px) + var(--sb,env(safe-area-inset-bottom,0px)));height:min(560px,calc(var(--vvh,100dvh) - 24px - var(--st,env(safe-area-inset-top,0px)) - var(--sb,env(safe-area-inset-bottom,0px))));max-height:calc(var(--vvh,100dvh) - 24px - var(--st,env(safe-area-inset-top,0px)))}
+.tk-side-foot{padding-bottom:max(10px,env(safe-area-inset-bottom,0px))}
+.tk-side-foot textarea{font-size:16px}
+}
+@media (max-width:719px),(pointer:coarse){
+.chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),.chrome-dialog .chrome-x{min-height:44px}
+.chrome-dialog a:not(.btn){display:inline-flex;align-items:center;min-height:44px}
+.tk-side-close,.tk-side-foot button{width:44px;height:44px;flex:0 0 44px}
+.tk-side-pill,.tk-side-cfg select,.tk-side-cfg .tk-side-clr,.tk-side-acts button,.tk-msug-item,.cs-dr-tab,.cs-mini-btn{min-height:44px;padding-left:11px;padding-right:11px}
+.cs-dr-head .btn{min-width:44px;min-height:44px}
+}`;
 
 /**
  * The thought menu's header, for its owner: which computer runs its Tinks that need one (the owner's runner,
@@ -953,7 +979,7 @@ function runner(close: () => void, needs = true): HTMLElement | null {
   b.addEventListener("click", () => {
     close();
     if (r) askTrust();
-    else hx.toast(title);
+    else openRunnerHelp();
   });
   return b;
 }
@@ -964,11 +990,38 @@ type RunnerShown = { name: string; trust?: string; until?: number | null };
  * "AI Tinks run without asking on …" or "Runs without asking on …" when it trusts this Field.
  */
 function runnerWords(r: RunnerShown | null): [string, string] {
-  if (!r) return ["Needs your computer", "Turn on Run my cloud Tinks in Tinking on your computer (or tinking runner on) to run the /ai and /sh Tinks here."];
+  if (!r) return ["Needs your computer", "AI and command Tinks run on your own computer. Click for setup."];
   const until = typeof r.until === "number" ? ` until ${new Date(r.until).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : "";
-  if (r.trust === "field-all" || r.trust === "all-all") return [`Runs without asking on ${r.name}`, `Your computer runs the /ai and /sh Tinks here without asking${until}. Take it back there: tinking runner trust --off`];
-  if (r.trust === "field-ai" || r.trust === "all-ai") return [`AI Tinks run without asking on ${r.name}`, `Your computer runs the AI Tinks here without asking${until}; each /sh asks you there. Take it back there: tinking runner trust --off`];
-  return [`Runs on ${r.name}`, "Your computer runs the /ai and /sh Tinks here, each after your yes there."];
+  if (r.trust === "field-all" || r.trust === "all-all") return [`Runs without asking on ${r.name}`, `Your computer runs AI and command Tinks here automatically${until}. Turn it off on your computer with: tinking runner trust --off`];
+  if (r.trust === "field-ai" || r.trust === "all-ai") return [`AI Tinks run without asking on ${r.name}`, `Your computer runs AI Tinks here automatically${until}; commands still ask you first. Turn it off on your computer with: tinking runner trust --off`];
+  return [`Runs on ${r.name}`, "Your computer runs AI and command Tinks here, asking your approval each time."];
+}
+
+function openRunnerHelp(): void {
+  const hx = host!;
+  if (document.querySelector("dialog.chrome-runner-help")) return;
+  const { body, close } = dialog("chrome-runner-help", "Connect your computer");
+  const check = btn("Check connection", "btn");
+  check.addEventListener("click", () => {
+    check.disabled = true;
+    check.textContent = "Checking…";
+    void fetchMyRunner().then((r) => {
+      if (r) {
+        hx.toast(`Connected to ${r.name}.`);
+        close();
+      } else {
+        hx.toast("Still not connected. Start Tinking on your computer, then try again.");
+        check.disabled = false;
+        check.textContent = "Check connection";
+      }
+    });
+  });
+  body.append(
+    h("p", { class: "chrome-now", text: "AI and command Tinks run privately on your own computer — never on our servers." }),
+    h("p", { class: "chrome-small", text: "Open Tinking on your computer and turn on Run my cloud Tinks, or run this in a terminal:" }),
+    copyField("tinking runner on", "Command to connect your computer"),
+    h("div", { class: "chrome-acts" }, check),
+  );
 }
 
 /**
@@ -978,11 +1031,11 @@ function runnerWords(r: RunnerShown | null): [string, string] {
 function askTrust(): void {
   const hx = host!;
   void hx.ask({
-    title: "Ask your computer to trust this thought?",
-    message: "Your computer shows the request; there you choose whether its Tinks run without asking, which ones and for how long. Nothing changes until you answer there.",
-    ok: "Ask my computer",
+    title: "Let your computer run Tinks automatically?",
+    message: "This sends a request to your computer. There, you can choose whether AI or command Tinks in this thought run without asking each time, and for how long. Nothing changes until you approve it there.",
+    ok: "Send request",
   }).then((yes) => {
-    if (yes) void post(`${fieldPath()}/trust-ask`, {}).then(() => hx.toast("Asked. Answer it on your computer: tinking runner pending."), (e: Error) => hx.toast(ownWords(e)));
+    if (yes) void post(`${fieldPath()}/trust-ask`, {}).then(() => hx.toast("Request sent. Approve it on your computer in Tinking (or run: tinking runner pending)."), (e: Error) => hx.toast(ownWords(e)));
   });
 }
 
@@ -1559,6 +1612,12 @@ function wireRichMentions(): void {
     e.stopPropagation();
     closeCard();
   }, true);
+  document.addEventListener("pointerdown", (e) => {
+    if (cardEl && !cardEl.contains(e.target as Node)) closeCard();
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && cardEl) closeCard();
+  });
 
   // 2) Rich @handle autocomplete in #studio-textarea and .chat-input
   let sugEl: HTMLElement | null = null;
@@ -1583,9 +1642,9 @@ function wireRichMentions(): void {
   };
   const renderSug = () => {
     if (!sugTarget || !sugItems.length) { closeSug(); return; }
-    if (!sugEl) { sugEl = h("div", { class: "tk-msug", role: "listbox" }); document.body.append(sugEl); }
+    if (!sugEl) { sugEl = h("div", { class: "tk-msug", role: "listbox", "aria-label": "Mention suggestions" }); document.body.append(sugEl); }
     sugEl.replaceChildren(...sugItems.map((p, i) => {
-      const b = h("button", { type: "button", class: `tk-msug-item${i === sugIdx ? " active" : ""}` });
+      const b = h("button", { type: "button", class: `tk-msug-item${i === sugIdx ? " active" : ""}`, role: "option", "aria-selected": String(i === sugIdx) });
       const nm = p.displayName && p.displayName.toLowerCase() !== p.name.toLowerCase() ? p.displayName : `@${p.name}`;
       const sub = p.displayName && p.displayName.toLowerCase() !== p.name.toLowerCase() ? `@${p.name}` : "";
       b.append(avatarEl(p.name, p.avatar), h("span", { class: "tk-mmeta" }, h("b", { text: nm }), ...(sub ? [h("span", { text: sub })] : [])));
@@ -1593,9 +1652,10 @@ function wireRichMentions(): void {
       return b;
     }));
     const r = sugTarget.getBoundingClientRect();
-    const hgt = Math.min(220, sugItems.length * 42 + 12);
+    const w = Math.min(300, window.innerWidth - 20);
+    const hgt = Math.min(220, sugItems.length * 44 + 12);
     const top = r.bottom + hgt + 12 < window.innerHeight ? r.bottom + 6 : Math.max(10, r.top - hgt - 6);
-    sugEl.style.left = `${Math.round(Math.max(10, Math.min(window.innerWidth - 260, r.left)))}px`;
+    sugEl.style.left = `${Math.round(Math.max(10, Math.min(window.innerWidth - w - 10, r.left)))}px`;
     sugEl.style.top = `${Math.round(top)}px`;
   };
   const checkSug = (el: HTMLTextAreaElement | HTMLInputElement) => {
@@ -1734,6 +1794,7 @@ let sideChatWired = false;
 type MyRunnerInfo = { name: string; since: number; ai?: Array<{ id: string; name: string; defaultModel: string; models: Array<{ id: string; label: string }> }> };
 let myRunnerCache: MyRunnerInfo | null = null;
 
+let sideChatSync: (() => void) | null = null;
 async function fetchMyRunner(): Promise<MyRunnerInfo | null> {
   try {
     const r = await fetch("/api/runner/me", { credentials: "same-origin", cache: "no-store" });
@@ -1744,6 +1805,7 @@ async function fetchMyRunner(): Promise<MyRunnerInfo | null> {
       (host.info as ChromeHost["info"] & { myRunner?: MyRunnerInfo | null }).myRunner = myRunnerCache;
       host.socialChanged?.();
     }
+    sideChatSync?.();
     return myRunnerCache;
   } catch {
     return null;
@@ -1763,7 +1825,7 @@ function renderSideMd(raw: string): string {
   for (const part of parts) {
     if (part.startsWith("```") && part.endsWith("```")) {
       const code = part.replace(/^```[^\n]*\n?/, "").replace(/\n?```$/, "");
-      blocks.push(`<pre><code>${esc(code)}</code></pre>`);
+      blocks.push(`<div class="chat-code-block"><pre><code>${esc(code)}</code></pre></div>`);
       continue;
     }
     const lines = part.split("\n");
@@ -1794,7 +1856,7 @@ function renderSideMd(raw: string): string {
           i++;
         }
         i--;
-        blocks.push(`<div class="tk-side-tbl"><table><thead><tr>${head.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+        blocks.push(`<div class="chat-table-wrap"><table><thead><tr>${head.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
         continue;
       }
       const hm = /^(#{1,3})\s+(.+)$/.exec(t);
@@ -1830,29 +1892,44 @@ function wireSideChat(): void {
   const msgs: Array<{ role: "user" | "assistant" | "error"; text: string; model?: string }> = [];
   let busy = false;
   let pinnedBottom = true;
+  let lastPrompt = "";
+  let thinkStart = 0;
+  let thinkStage = "";
+  let thinkTick: number | null = null;
+  let thinkSpan: HTMLElement | null = null;
 
-  const fab = h("button", { type: "button", class: "tk-side-btn", title: "Private AI chat on your own computer", text: "✦ Ask your AI" });
-  const drawer = h("div", { class: "tk-side-drawer", hidden: true });
-  const pill = h("button", { type: "button", class: "tk-side-pill", "aria-expanded": "false", title: "AI settings (remembered automatically)" }) as HTMLButtonElement;
-  const closeB = h("button", { type: "button", class: "tk-rchip-x", "aria-label": "Close", text: "×" });
-  const cfg = h("div", { class: "tk-side-cfg", hidden: true });
-  const hSel = h("select", { "aria-label": "AI harness" }) as HTMLSelectElement;
+  const fabDot = h("span", { class: "cs-act-dot", "aria-hidden": "true" });
+  const fab = h("button", {
+    type: "button",
+    class: "tk-side-btn",
+    title: "Private AI chat on your own computer",
+    "aria-expanded": "false",
+    "aria-controls": "tk-side-drawer",
+  }, fabDot, h("span", { text: "✦ Ask your AI" })) as HTMLButtonElement;
+  const drawer = h("div", { id: "tk-side-drawer", class: "tk-side-drawer", role: "dialog", "aria-label": "Ask your AI", hidden: "" });
+  const pill = h("button", { type: "button", class: "tk-side-pill", "aria-expanded": "false", title: "Choose AI model (saved automatically)" }) as HTMLButtonElement;
+  const closeB = h("button", { type: "button", class: "tk-side-close", "aria-label": "Close Ask your AI", text: "×" }) as HTMLButtonElement;
+  const cfg = h("div", { class: "tk-side-cfg", hidden: "" });
+  const hSel = h("select", { "aria-label": "AI provider" }) as HTMLSelectElement;
   const mSel = h("select", { "aria-label": "Model" }) as HTMLSelectElement;
-  const clrB = h("button", { type: "button", class: "tk-side-clr", text: "Clear" }) as HTMLButtonElement;
+  const clrB = h("button", { type: "button", class: "tk-side-clr", text: "Clear chat" }) as HTMLButtonElement;
   cfg.append(hSel, mSel, clrB);
-  const log = h("div", { class: "tk-side-log" });
-  const ta = h("textarea", { rows: "1", placeholder: "Ask your AI about this thought…" }) as HTMLTextAreaElement;
-  const sendB = h("button", { type: "button", "aria-label": "Send", text: "↑" }) as HTMLButtonElement;
-  const SpeechRec = (globalThis as any).SpeechRecognition || (globalThis as any).webkitSpeechRecognition;
-  let sideRec: any = null;
+  const log = h("div", { class: "tk-side-log", "aria-live": "polite" });
+  const DEFAULT_PH = "Ask your AI about this thought…";
+  const ta = h("textarea", { rows: "1", placeholder: DEFAULT_PH, "aria-label": "Message for your AI" }) as HTMLTextAreaElement;
+  const sendB = h("button", { type: "button", "aria-label": "Send message", text: "↑" }) as HTMLButtonElement;
+  const SpeechRec = (globalThis as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown }).SpeechRecognition
+    || (globalThis as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
+  let sideRec: { stop?: () => void } | null = null;
   let sideMicBtn: HTMLButtonElement | null = null;
   const stopSideMic = () => {
     if (!sideRec) return;
     const r = sideRec;
     sideRec = null;
+    ta.placeholder = DEFAULT_PH;
     sideMicBtn?.classList.remove("recording");
     sideMicBtn?.setAttribute("aria-pressed", "false");
-    try { r.stop(); } catch {}
+    try { r.stop?.(); } catch {}
   };
   const footNodes: Node[] = [ta];
   if (SpeechRec) {
@@ -1861,27 +1938,42 @@ function wireSideChat(): void {
     sideMicBtn.addEventListener("click", () => {
       if (sideRec) { stopSideMic(); ta.focus(); return; }
       try {
-        const rec = new SpeechRec();
+        const rec = new SpeechRec() as {
+          continuous: boolean;
+          interimResults: boolean;
+          lang: string;
+          onresult: ((ev: { results: ArrayLike<{ isFinal: boolean; 0?: { transcript?: string } }> }) => void) | null;
+          onerror: ((ev: { error?: string }) => void) | null;
+          onend: (() => void) | null;
+          start: () => void;
+          stop: () => void;
+        };
         rec.continuous = true;
         rec.interimResults = true;
         rec.lang = navigator.language || "en-US";
         const base = ta.value.trimEnd();
         sideRec = rec;
+        ta.placeholder = "Listening…";
         sideMicBtn!.classList.add("recording");
         sideMicBtn!.setAttribute("aria-pressed", "true");
-        rec.onresult = (ev: any) => {
+        rec.onresult = (ev) => {
           if (sideRec !== rec) return;
           let fin = "", inter = "";
           for (let i = 0; i < ev.results.length; i++) {
             const res = ev.results[i];
             const txt = res?.[0]?.transcript || "";
-            if (res.isFinal) fin += txt + " "; else inter += txt;
+            if (res?.isFinal) fin += txt + " "; else inter += txt;
           }
           const spoken = [fin.trim(), inter.trim()].filter(Boolean).join(" ").trim();
           ta.value = [base, spoken].filter(Boolean).join(" ");
           ta.dispatchEvent(new Event("input"));
         };
-        rec.onerror = () => stopSideMic();
+        rec.onerror = (ev) => {
+          stopSideMic();
+          const code = ev?.error || "";
+          if (code === "not-allowed" || code === "service-not-allowed") host?.toast("Microphone access was blocked.");
+          else if (code === "no-speech") host?.toast("Didn't hear anything — try again.");
+        };
         rec.onend = () => { if (sideRec === rec) { stopSideMic(); ta.focus(); } };
         rec.start();
       } catch { stopSideMic(); }
@@ -1890,10 +1982,6 @@ function wireSideChat(): void {
   }
   footNodes.push(sendB);
   sendB.addEventListener("click", () => stopSideMic(), true);
-  ta.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) stopSideMic();
-    else if (e.key === "Escape" && sideRec) { e.preventDefault(); stopSideMic(); }
-  }, true);
   const titleWrap = h("div", { class: "tk-side-title" }, h("b", { text: "✦ Your AI" }), h("span", { class: "tk-side-badge", text: "private" }));
   drawer.append(h("div", { class: "tk-side-hd" }, titleWrap, pill, closeB), cfg, log, h("div", { class: "tk-side-foot" }, ...footNodes));
 
@@ -1901,17 +1989,35 @@ function wireSideChat(): void {
     pinnedBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
   });
 
+  const modelLabel = (raw?: string): string => {
+    const ai = myRunnerCache?.ai ?? [];
+    const target = raw || pref.model;
+    for (const a of ai) {
+      const found = a.models.find((m) => m.id === target);
+      if (found?.label) return found.label.replace(/\s*\(.*\)\s*$/, "").trim() || found.label;
+    }
+    return target ? target.replace(/^claude-/, "").slice(0, 26) : "your AI";
+  };
+
+  const syncSendState = () => {
+    const online = Boolean(myRunnerCache);
+    fab.classList.toggle("is-online", online);
+    fab.title = online ? `Private AI chat on ${myRunnerCache!.name}` : "Ask your AI (computer offline)";
+    sendB.disabled = busy || !online;
+    sendB.title = online ? "Send (Enter)" : "Connect your computer to chat";
+  };
+
   const syncModels = () => {
     const ai = myRunnerCache?.ai ?? [];
     hSel.replaceChildren();
     mSel.replaceChildren();
+    syncSendState();
     if (!ai.length) {
       pill.textContent = myRunnerCache ? "✦ Default AI ▾" : "Offline ▾";
       hSel.append(h("option", { value: "", text: myRunnerCache ? "Default AI" : "Computer offline" }));
       mSel.append(h("option", { value: "", text: "Default" }));
       return;
     }
-    // Auto-select saved preference, else inherit Field default or first connected harness/model.
     let activeH = ai.find((a) => a.id === pref.harness) ?? ai[0]!;
     let activeM = activeH.models.find((m) => m.id === pref.model) ?? activeH.models.find((m) => m.id === activeH.defaultModel) ?? activeH.models[0];
     pref = { harness: activeH.id, model: activeM?.id || activeH.defaultModel || "" };
@@ -1925,8 +2031,31 @@ function wireSideChat(): void {
       if (m.id === pref.model) opt.selected = true;
       mSel.append(opt);
     }
-    const shortM = (activeM?.label || pref.model || activeH.name).replace(/^claude-/, "").slice(0, 22);
+    const shortM = (activeM?.label || pref.model || activeH.name).replace(/\s*\(.*\)\s*$/, "").replace(/^claude-/, "").slice(0, 22);
     pill.textContent = `✦ ${shortM} ▾`;
+  };
+  sideChatSync = () => {
+    syncModels();
+    if (!drawer.hidden && !msgs.length) renderLog(busy);
+  };
+
+  const setOpen = (open: boolean) => {
+    if (!open) {
+      stopSideMic();
+      cfg.hidden = true;
+      pill.setAttribute("aria-expanded", "false");
+    }
+    drawer.hidden = !open;
+    fab.setAttribute("aria-expanded", String(open));
+    document.body.classList.toggle("tk-side-open", open);
+    if (open) {
+      syncModels();
+      renderLog(busy);
+      void fetchMyRunner().then(() => { syncModels(); renderLog(busy); });
+      ta.focus();
+    } else {
+      fab.focus();
+    }
   };
 
   hSel.addEventListener("change", () => {
@@ -1949,74 +2078,159 @@ function wireSideChat(): void {
   });
   clrB.addEventListener("click", () => {
     msgs.length = 0;
+    lastPrompt = "";
     cfg.hidden = true;
     pill.setAttribute("aria-expanded", "false");
     renderLog(busy);
   });
 
+  const formatThinking = () => {
+    const sec = Math.max(0, Math.floor((Date.now() - thinkStart) / 1000));
+    const t = sec >= 2 ? ` (${sec}s)` : "";
+    if (thinkStage === "queued") return `Waiting for ${myRunnerCache?.name || "your computer"}…${t}`;
+    if (sec >= 10 && myRunnerCache?.name) return `Working on ${myRunnerCache.name} with ${modelLabel()}…${t}`;
+    return `Thinking with ${modelLabel()}…${t}`;
+  };
+
+  const stopThinkTimer = () => {
+    if (thinkTick !== null) { window.clearInterval(thinkTick); thinkTick = null; }
+    thinkSpan = null;
+  };
+
   const renderLog = (thinking = false) => {
     const kids: HTMLElement[] = [];
+    const canAddTink = Boolean(host?.addCard && (host.info.role === "member" || host.info.role === "collab"));
     if (!msgs.length && !thinking) {
       const empty = h("div", { class: "tk-side-empty" });
-      empty.append(
-        h("strong", { text: myRunnerCache ? `Running privately on ${myRunnerCache.name}` : "Your computer is offline" }),
-        h("span", { text: myRunnerCache ? "Ask anything about this thought. Nothing here is shared on the board." : "Start your runner with `tinking runner on` to chat privately with your AI." }),
-      );
+      if (myRunnerCache) {
+        empty.append(
+          h("strong", { text: `Running privately on ${myRunnerCache.name}` }),
+          h("span", { text: "Ask anything about this thought. Only you see this chat — nothing is posted to the board unless you add it." }),
+        );
+      } else {
+        const copyCmd = h("button", { type: "button", class: "cs-mini-btn", text: "Copy command" }) as HTMLButtonElement;
+        copyCmd.addEventListener("click", () => {
+          void host!.copy("tinking runner on").then(
+            () => { copyCmd.textContent = "Copied"; window.setTimeout(() => { copyCmd.textContent = "Copy command"; }, 1400); },
+            () => host!.toast("Could not copy command"),
+          );
+        });
+        const checkBtn = h("button", { type: "button", class: "cs-mini-btn primary", text: "Check again" }) as HTMLButtonElement;
+        checkBtn.addEventListener("click", () => {
+          checkBtn.disabled = true;
+          checkBtn.textContent = "Checking…";
+          void fetchMyRunner().then((r) => {
+            syncModels();
+            renderLog(busy);
+            if (r) host!.toast(`Connected to ${r.name}`);
+            else host!.toast("Your computer is still offline.");
+          });
+        });
+        empty.append(
+          h("strong", { text: "Your computer is offline" }),
+          h("span", {}, "Open Tinking on your computer (or run ", h("code", { text: "tinking runner on" }), ") to chat privately with your AI."),
+          h("div", { class: "tk-side-empty-acts" }, copyCmd, checkBtn),
+        );
+      }
       kids.push(empty);
     }
     for (const m of msgs) {
       if (m.role === "error") {
-        kids.push(h("div", { class: "tk-side-msg e", text: m.text }));
+        const box = h("div", { class: "tk-side-msg e", role: "alert" }, h("span", { text: m.text }));
+        if (lastPrompt && !busy) {
+          const retryB = h("button", { type: "button", class: "cs-mini-btn", text: "Retry" });
+          retryB.addEventListener("click", () => void send(lastPrompt));
+          box.append(retryB);
+        }
+        kids.push(box);
         continue;
       }
       if (m.role === "user") {
-        const turn = h("div", { class: "tk-side-turn u" }, h("div", { class: "tk-side-msg u", text: m.text }));
-        kids.push(turn);
+        kids.push(h("div", { class: "tk-side-turn u" }, h("div", { class: "tk-side-msg u", text: m.text })));
       } else {
         const turn = h("div", { class: "tk-side-turn a" });
-        turn.append(h("div", { class: "tk-side-who", text: `✦ ${m.model || pref.model || "AI"}` }));
-        const body = h("div", { class: "tk-side-msg a" });
+        turn.append(h("div", { class: "tk-side-who", text: `✦ ${modelLabel(m.model)}` }));
+        const body = h("div", { class: "tk-side-msg a chat-md" });
         body.innerHTML = renderSideMd(m.text);
         const copyB = h("button", { type: "button", text: "Copy" }) as HTMLButtonElement;
         copyB.addEventListener("click", () => {
-          void navigator.clipboard?.writeText(m.text).then(() => {
-            copyB.textContent = "Copied";
-            window.setTimeout(() => { copyB.textContent = "Copy"; }, 1400);
-          });
+          void host!.copy(m.text).then(
+            () => {
+              copyB.textContent = "Copied";
+              window.setTimeout(() => { copyB.textContent = "Copy"; }, 1400);
+            },
+            () => host!.toast("Could not copy answer"),
+          );
         });
-        turn.append(body, h("div", { class: "tk-side-acts" }, copyB));
+        const actButtons: HTMLElement[] = [copyB];
+        if (canAddTink) {
+          const addB = h("button", { type: "button", class: "is-add", text: "+ Add as Tink" }) as HTMLButtonElement;
+          addB.addEventListener("click", () => {
+            addB.disabled = true;
+            host!.addCard?.(m.text);
+            addB.textContent = "Added ✓";
+            window.setTimeout(() => { addB.disabled = false; addB.textContent = "+ Add as Tink"; }, 1600);
+          });
+          actButtons.push(addB);
+        }
+        turn.append(body, h("div", { class: "tk-side-acts" }, ...actButtons));
         kids.push(turn);
       }
     }
+    thinkSpan = null;
     if (thinking) {
-      const th = h("div", { class: "tk-side-think" }, h("span", { class: "tk-side-dot" }), h("span", { text: `Thinking with ${pref.model || "your AI"}…` }));
-      kids.push(th);
+      thinkSpan = h("span", { text: formatThinking() });
+      kids.push(h("div", { class: "tk-side-think", role: "status" }, h("span", { class: "tk-side-dot", "aria-hidden": "true" }), thinkSpan));
     }
     log.replaceChildren(...kids);
     if (pinnedBottom) log.scrollTop = log.scrollHeight;
   };
+
   const fieldContext = (): string => {
     const cards = [...document.querySelectorAll<HTMLElement>("#world .field-card[data-card-id]")];
     return cards.map((el) => el.innerText.replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 120).join("\n---\n").slice(0, 30_000);
   };
-  const send = async () => {
-    const text = ta.value.trim();
+
+  const clearErrors = () => {
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (msgs[i]!.role === "error") msgs.splice(i, 1);
+    }
+  };
+
+  const send = async (overrideText?: string) => {
+    const isRetry = typeof overrideText === "string";
+    const text = (overrideText ?? ta.value).trim();
     if (!text || busy || !host) return;
+    stopSideMic();
+    clearErrors();
     if (!myRunnerCache) await fetchMyRunner();
     syncModels();
     if (!myRunnerCache) {
-      msgs.push({ role: "error", text: "Your computer is offline. Start it with: tinking runner on" });
+      lastPrompt = text;
+      msgs.push({ role: "error", text: "Your computer is offline. Start Tinking on your computer (or run tinking runner on), then retry." });
       renderLog(false);
       return;
     }
     busy = true;
-    sendB.disabled = true;
-    ta.value = "";
-    ta.style.height = "auto";
+    lastPrompt = text;
+    thinkStart = Date.now();
+    thinkStage = "queued";
+    syncSendState();
+    if (!isRetry) {
+      ta.value = "";
+      ta.style.height = "auto";
+    }
     pinnedBottom = true;
     const history = msgs.filter((x) => x.role !== "error").slice(-10);
-    msgs.push({ role: "user", text });
+    // Avoid duplicating the user message on immediate retry if the last turn is already this prompt.
+    if (!isRetry || msgs[msgs.length - 1]?.role !== "user" || msgs[msgs.length - 1]?.text !== text) {
+      msgs.push({ role: "user", text });
+    }
     renderLog(true);
+    stopThinkTimer();
+    thinkTick = window.setInterval(() => {
+      if (thinkSpan) thinkSpan.textContent = formatThinking();
+    }, 1000);
     try {
       const asked = await post<{ id: string }>("/api/side-chat/ask", {
         handle: host.live.h,
@@ -2034,64 +2248,97 @@ function wireSideChat(): void {
         const r = await fetch(`/api/side-chat/status?id=${enc(asked.id)}`, { credentials: "same-origin", cache: "no-store" });
         if (!r.ok) break;
         const st = (await r.json()) as { status?: string; reply?: string; error?: string; model?: string };
+        if (st.status === "running" && thinkStage !== "running") {
+          thinkStage = "running";
+          if (thinkSpan) thinkSpan.textContent = formatThinking();
+        }
         if (st.status === "done") {
           msgs.push({ role: "assistant", text: st.reply || "(empty reply)", model: st.model || pref.model });
           done = true;
           break;
         }
         if (st.status === "error") {
-          msgs.push({ role: "error", text: st.error || "Run failed." });
+          msgs.push({ role: "error", text: st.error || "Could not finish the reply." });
           done = true;
           break;
         }
       }
-      if (!done) msgs.push({ role: "error", text: "Timed out waiting for your computer." });
+      if (!done) msgs.push({ role: "error", text: "Timed out waiting for your computer. Check that Tinking is running there and retry." });
     } catch (e) {
       msgs.push({ role: "error", text: ownWords(e) });
     } finally {
       busy = false;
-      sendB.disabled = false;
+      stopThinkTimer();
+      syncSendState();
       renderLog(false);
     }
   };
-  fab.addEventListener("click", () => {
-    const open = drawer.hidden;
-    drawer.hidden = !open;
-    if (open) {
-      void fetchMyRunner().then(() => { syncModels(); renderLog(busy); });
-      syncModels();
-      renderLog(busy);
-      ta.focus();
-    }
-  });
-  closeB.addEventListener("click", () => { drawer.hidden = true; });
+
+  fab.addEventListener("click", () => setOpen(drawer.hidden));
+  closeB.addEventListener("click", () => setOpen(false));
   sendB.addEventListener("click", () => void send());
   ta.addEventListener("input", () => {
     ta.style.height = "auto";
     ta.style.height = `${Math.min(110, ta.scrollHeight)}px`;
   });
   ta.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); }
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      void send();
+    }
   });
+  drawer.addEventListener("keydown", (e) => e.stopPropagation());
+  window.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || drawer.hidden) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (sideRec) { stopSideMic(); ta.focus(); }
+    else if (!cfg.hidden) { cfg.hidden = true; pill.setAttribute("aria-expanded", "false"); pill.focus(); }
+    else setOpen(false);
+  }, true);
+  syncModels();
   document.body.append(fab, drawer);
 }
 
-// ---- Field Status & History slideout drawer ----
+// ---- Thought Activity & History slideout drawer ----
 let statusDrawerBg: HTMLElement | null = null;
 let statusDrawerTab: "status" | "history" = "status";
 let statusDrawerTimer: number | null = null;
+let statusDrawerKeyCleanup: (() => void) | null = null;
+let statusPrevFocus: HTMLElement | null = null;
 let statusHistoryCache: { chapters: Array<{ n: number; who?: string; ai?: string; what?: string; at?: number }>; canRestore?: boolean; canFork?: boolean; line?: string } | null = null;
 
 function relAgo(ms?: number | string | null): string {
   const t = typeof ms === "number" ? ms : typeof ms === "string" ? Date.parse(ms) : NaN;
   if (!Number.isFinite(t)) return "";
   const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  if (s < 5) return "just now";
   if (s < 60) return `${s}s ago`;
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}m ago`;
   const hr = Math.floor(m / 60);
   if (hr < 24) return `${hr}h ago`;
   return `${Math.floor(hr / 24)}d ago`;
+}
+
+function humanStatus(status: string | undefined, lr?: { s: string }): string {
+  if (lr?.s === "waiting") return "Waiting for approval";
+  if (lr?.s === "asked") return "Queued";
+  if (lr?.s === "running") return "Running";
+  switch (status) {
+    case "running": return "Running";
+    case "queued": return "Queued";
+    case "ran": return "Done";
+    case "stale": return "Out of date";
+    case "error": return "Stopped with error";
+    case "blocked_trust": return "Needs adoption";
+    case "blocked_permission": return "Needs permission";
+    case "waiting_dep": return "Waiting";
+    case "waiting_ask": return "Needs your answer";
+    case "canceled": return "Canceled";
+    case "skipped": return "Skipped";
+    default: return "Done";
+  }
 }
 
 function cardLabel(c: { text: string; id: string }): string {
@@ -2117,26 +2364,32 @@ function computeStatusCounts(): { running: number; errors: number; scheduled: nu
 }
 
 function makeStatusBtn(): HTMLButtonElement {
-  const b = btn("", "btn cs-act", { "aria-haspopup": "dialog", title: "Field Status & History" });
+  const b = btn("", "btn cs-act", { "aria-haspopup": "dialog", title: "Activity & History" });
   b.addEventListener("click", () => openStatusDrawer("status"));
   return b;
 }
 
+const ACT_ICON = '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>';
 function syncStatusBtn(): void {
   const b = host?.status.querySelector<HTMLButtonElement>(".cs-act");
   if (!b) return;
   const { running, errors } = computeStatusCounts();
   b.classList.toggle("is-running", running > 0);
   b.classList.toggle("is-error", running === 0 && errors > 0);
-  const label = running > 0 ? `${running} running` : errors > 0 ? `${errors} err` : "Status";
-  b.replaceChildren(h("span", { class: "cs-act-dot" }), h("span", { text: label }));
+  const label = running > 0 ? `${running} running` : errors > 0 ? plural(errors, "issue") : "Activity";
+  b.setAttribute("aria-label", `Activity & History: ${label}`);
+  b.replaceChildren(h("span", { class: "cs-act-dot", "aria-hidden": "true" }), svg(ACT_ICON), h("span", { class: "cs-act-lbl", text: label }));
   if (statusDrawerBg && statusDrawerTab === "status") renderStatusTabBody();
 }
 
 function closeStatusDrawer(): void {
   if (statusDrawerTimer !== null) { window.clearInterval(statusDrawerTimer); statusDrawerTimer = null; }
+  statusDrawerKeyCleanup?.();
+  statusDrawerKeyCleanup = null;
   statusDrawerBg?.remove();
   statusDrawerBg = null;
+  statusPrevFocus?.focus?.();
+  statusPrevFocus = null;
 }
 
 function renderStatusTabBody(): void {
@@ -2160,11 +2413,11 @@ function renderStatusTabBody(): void {
     .sort((a, b) => Date.parse(b.lastRunAt || b.updatedAt || "") - Date.parse(a.lastRunAt || a.updatedAt || ""))
     .slice(0, 18);
 
-  const kpis = h("div", { class: "cs-kpi-grid" },
+  const kpis = h("div", { class: "cs-kpi-grid", "aria-label": "Run summary" },
     h("div", { class: "cs-kpi" }, h("b", { text: String(counts.running) }), h("span", { text: "Running" })),
-    h("div", { class: "cs-kpi" }, h("b", { text: String(counts.errors) }), h("span", { text: "Errors" })),
+    h("div", { class: "cs-kpi" }, h("b", { text: String(counts.errors) }), h("span", { text: "Issues" })),
     h("div", { class: "cs-kpi" }, h("b", { text: String(counts.scheduled) }), h("span", { text: "Scheduled" })),
-    h("div", { class: "cs-kpi" }, h("b", { text: String(counts.ran) }), h("span", { text: "Ran" })),
+    h("div", { class: "cs-kpi" }, h("b", { text: String(counts.ran) }), h("span", { text: "Done" })),
   );
 
   const frag = document.createDocumentFragment();
@@ -2175,11 +2428,9 @@ function renderStatusTabBody(): void {
     const lr = runs[c.id];
     const model = c.meta?.receipt?.model || c.meta?.sourceModel || "";
     const dur = c.meta?.receipt?.durationMs ? `${(c.meta.receipt.durationMs / 1000).toFixed(1)}s` : "";
-    const statusText = mode === "run"
-      ? (lr?.s === "waiting" ? "waiting for yes" : lr?.s === "asked" ? "queued" : "running")
-      : mode === "trig"
-        ? (/\[[^\]]*\bpaused\b[^\]]*\]/i.test(c.text.split("\n")[0] || "") ? "paused" : "active")
-        : (c.status || "ran");
+    const statusText = mode === "trig"
+      ? (/\[[^\]]*\bpaused\b[^\]]*\]/i.test(c.text.split("\n")[0] || "") ? "Paused" : "Active")
+      : humanStatus(c.status, mode === "run" ? lr : undefined);
     item.append(
       h("div", { class: "cs-item-top" },
         h("span", { class: "cs-item-name", title: cardLabel(c), text: cardLabel(c) }),
@@ -2192,12 +2443,12 @@ function renderStatusTabBody(): void {
     } else if (mode === "err" && c.lastError) {
       item.append(h("div", { class: "cs-item-err", text: c.lastError.slice(0, 220) }));
     } else if (mode === "trig" && c.meta?.trigger?.nextFireAt) {
-      item.append(h("div", { class: "cs-item-meta", text: `Next: ${new Date(c.meta.trigger.nextFireAt).toLocaleTimeString()}` }));
+      item.append(h("div", { class: "cs-item-meta", text: `Next run: ${new Date(c.meta.trigger.nextFireAt).toLocaleTimeString()}` }));
     } else if (mode === "ran" && typeof c.lastOutput === "string" && c.lastOutput.trim()) {
       item.append(h("div", { class: "cs-item-snip", text: c.lastOutput.trim().slice(0, 140) }));
     }
     const acts = h("div", { class: "cs-item-acts" });
-    const jump = h("button", { type: "button", class: "cs-mini-btn", text: "Jump" });
+    const jump = h("button", { type: "button", class: "cs-mini-btn", text: "Go to Tink" });
     jump.addEventListener("click", () => { hx.focusCard?.(c.id); if (window.innerWidth < 720) closeStatusDrawer(); });
     acts.append(jump);
     if (mode === "run" && hx.cancelCard) {
@@ -2205,7 +2456,7 @@ function renderStatusTabBody(): void {
       stop.addEventListener("click", () => hx.cancelCard?.(c.id));
       acts.append(stop);
     } else if (hx.runCard && hx.info.role === "owner") {
-      const runBtn = h("button", { type: "button", class: "cs-mini-btn", text: mode === "trig" ? "Fire now" : "Re-run" });
+      const runBtn = h("button", { type: "button", class: "cs-mini-btn", text: mode === "trig" ? "Run now" : "Re-run" });
       runBtn.addEventListener("click", () => hx.runCard?.(c.id));
       acts.append(runBtn);
     }
@@ -2219,12 +2470,12 @@ function renderStatusTabBody(): void {
     frag.append(sec);
   }
   if (errorCards.length) {
-    const sec = h("div", {}, h("div", { class: "cs-sec-h", text: `Errors & blocked (${errorCards.length})` }));
+    const sec = h("div", {}, h("div", { class: "cs-sec-h", text: `Needs attention (${errorCards.length})` }));
     for (const c of errorCards) sec.append(makeCardItem(c, "err"));
     frag.append(sec);
   }
   if (trigCards.length) {
-    const sec = h("div", {}, h("div", { class: "cs-sec-h", text: `Scheduled /every (${trigCards.length})` }));
+    const sec = h("div", {}, h("div", { class: "cs-sec-h", text: `Scheduled (${trigCards.length})` }));
     for (const c of trigCards) sec.append(makeCardItem(c, "trig"));
     frag.append(sec);
   }
@@ -2234,7 +2485,7 @@ function renderStatusTabBody(): void {
     frag.append(sec);
   }
   if (!runningCards.length && !errorCards.length && !trigCards.length && !recentCards.length) {
-    frag.append(h("p", { class: "chrome-small", text: "No runs recorded on this Field yet. Run an /ai, /chat, /sh, or /every Tink to see live status here." }));
+    frag.append(h("p", { class: "chrome-small", text: "No runs on this thought yet. Run an AI, chat, command, or scheduled Tink to see live activity here." }));
   }
   body.replaceChildren(frag);
 }
@@ -2245,13 +2496,18 @@ async function renderHistoryTabBody(force = false): Promise<void> {
   if (!body || !hx) return;
   const base = `/api/live/${encodeURIComponent(hx.live.h)}/${encodeURIComponent(hx.live.s)}/story`;
   if (!statusHistoryCache || force) {
-    body.replaceChildren(h("p", { class: "chrome-small", text: "Loading history…" }));
+    body.replaceChildren(h("p", { class: "chrome-small", role: "status", text: "Loading history…" }));
     try {
       const r = await fetch(`${base}?limit=40`, { credentials: "same-origin" });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       statusHistoryCache = await r.json();
     } catch {
-      body.replaceChildren(h("p", { class: "chrome-small", text: "Could not load History right now." }));
+      const retry = h("button", { type: "button", class: "cs-mini-btn", text: "Try again" });
+      retry.addEventListener("click", () => void renderHistoryTabBody(true));
+      body.replaceChildren(
+        h("p", { class: "chrome-small", role: "alert", text: "Could not load History right now. Check your connection and try again." }),
+        h("div", { class: "cs-item-acts" }, retry),
+      );
       return;
     }
   }
@@ -2260,7 +2516,7 @@ async function renderHistoryTabBody(force = false): Promise<void> {
   const topActs = h("div", { class: "cs-item-acts" });
   const refBtn = h("button", { type: "button", class: "cs-mini-btn", text: "Refresh" });
   refBtn.addEventListener("click", () => void renderHistoryTabBody(true));
-  const scrubBtn = h("button", { type: "button", class: "cs-mini-btn primary", text: "Open visual timeline" });
+  const scrubBtn = h("button", { type: "button", class: "cs-mini-btn primary", text: "Visual timeline" });
   scrubBtn.addEventListener("click", () => {
     closeStatusDrawer();
     void script("/assets/story.js").then(() => {
@@ -2274,20 +2530,20 @@ async function renderHistoryTabBody(force = false): Promise<void> {
 
   const list = [...(data.chapters || [])].reverse();
   if (!list.length) {
-    frag.append(h("p", { class: "chrome-small", text: "No checkpoints yet." }));
+    frag.append(h("p", { class: "chrome-small", text: "No saved history yet. Snapshots appear here automatically as this thought changes." }));
   }
   for (const ch of list) {
     const item = h("div", { class: "cs-item" });
     const who = ch.ai ? `${ch.ai}${ch.who ? ` for @${ch.who}` : ""}` : ch.who ? `@${ch.who}` : "Unknown";
     item.append(
       h("div", { class: "cs-item-top" },
-        h("span", { class: "cs-item-name", text: ch.what || `Checkpoint #${ch.n}` }),
+        h("span", { class: "cs-item-name", text: ch.what || `Snapshot #${ch.n}` }),
         h("span", { class: "cs-item-meta", text: relAgo(ch.at) }),
       ),
       h("div", { class: "cs-item-meta", text: `${who} · #${ch.n}` }),
     );
     const acts = h("div", { class: "cs-item-acts" });
-    const prevBtn = h("button", { type: "button", class: "cs-mini-btn", text: "Preview" });
+    const prevBtn = h("button", { type: "button", class: "cs-mini-btn", text: "Preview", "aria-label": `Preview snapshot #${ch.n}` });
     prevBtn.addEventListener("click", () => {
       closeStatusDrawer();
       void script("/assets/story.js").then(() => {
@@ -2299,10 +2555,22 @@ async function renderHistoryTabBody(force = false): Promise<void> {
     acts.append(prevBtn);
 
     if (data.canRestore) {
-      const restBtn = h("button", { type: "button", class: "cs-mini-btn danger", text: "Restore" });
+      const restBtn = h("button", { type: "button", class: "cs-mini-btn danger", text: "Restore", "aria-label": `Restore snapshot #${ch.n}` }) as HTMLButtonElement;
       let armed = false;
+      let armTimer: number | null = null;
+      const disarm = () => {
+        armed = false;
+        if (armTimer !== null) { window.clearTimeout(armTimer); armTimer = null; }
+        restBtn.textContent = "Restore";
+      };
       restBtn.addEventListener("click", async () => {
-        if (!armed) { armed = true; restBtn.textContent = "Confirm restore"; return; }
+        if (!armed) {
+          armed = true;
+          restBtn.textContent = "Confirm restore";
+          armTimer = window.setTimeout(disarm, 4000);
+          return;
+        }
+        if (armTimer !== null) { window.clearTimeout(armTimer); armTimer = null; }
         restBtn.disabled = true;
         restBtn.textContent = "Restoring…";
         try {
@@ -2313,23 +2581,22 @@ async function renderHistoryTabBody(force = false): Promise<void> {
             body: JSON.stringify({ rid: hx.rid?.() || "" }),
           });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          hx.toast(`Restored to checkpoint #${ch.n} (Undo available).`);
+          hx.toast(`Restored to snapshot #${ch.n} (Undo available).`);
           void renderHistoryTabBody(true);
         } catch {
-          hx.toast("Could not restore checkpoint.");
+          hx.toast("Could not restore that snapshot.");
           restBtn.disabled = false;
-          restBtn.textContent = "Restore";
-          armed = false;
+          disarm();
         }
       });
       acts.append(restBtn);
     }
 
     if (data.canFork) {
-      const forkBtn = h("button", { type: "button", class: "cs-mini-btn", text: "Fork" });
+      const forkBtn = h("button", { type: "button", class: "cs-mini-btn", text: "Make a copy", "aria-label": `Make a personal copy from snapshot #${ch.n}` }) as HTMLButtonElement;
       forkBtn.addEventListener("click", async () => {
         forkBtn.disabled = true;
-        forkBtn.textContent = "Forking…";
+        forkBtn.textContent = "Copying…";
         try {
           const res = await fetch(`${base}/${ch.n}/fork`, {
             method: "POST",
@@ -2338,14 +2605,14 @@ async function renderHistoryTabBody(force = false): Promise<void> {
             body: "{}",
           });
           const out = await res.json().catch(() => null) as { url?: string } | null;
-          if (!res.ok || !out?.url) throw new Error("Fork failed");
-          hx.toast("Forked a new personal copy.");
+          if (!res.ok || !out?.url) throw new Error("Copy failed");
+          hx.toast("Created a new private copy.");
           window.open(out.url, "_blank", "noopener");
         } catch {
-          hx.toast("Could not fork checkpoint.");
+          hx.toast("Could not create a copy from that snapshot.");
         } finally {
           forkBtn.disabled = false;
-          forkBtn.textContent = "Fork";
+          forkBtn.textContent = "Make a copy";
         }
       });
       acts.append(forkBtn);
@@ -2361,43 +2628,79 @@ function openStatusDrawer(tab: "status" | "history" = "status"): void {
   if (!hx) return;
   statusDrawerTab = tab;
   if (!statusDrawerBg) {
+    statusPrevFocus = document.activeElement as HTMLElement | null;
     const bg = h("div", { class: "cs-drawer-bg" });
-    const drawer = h("aside", { class: "cs-drawer", role: "dialog", "aria-label": "Field Status and History" });
+    const drawer = h("aside", { class: "cs-drawer", role: "dialog", "aria-modal": "true", "aria-labelledby": "cs-dr-t" });
     const runnerObj = hx.info.role === "member" ? (hx.info.myRunner || hx.info.runner) : hx.info.runner;
-    const comp = h("span", { class: `cs-dr-comp${runnerObj ? " on" : ""}` }, h("i"), h("span", { text: runnerObj?.name || "Computer offline" }));
-    const closeBtn = btn("✕", "btn", { "aria-label": "Close status drawer" });
+    const comp = h("button", {
+      type: "button",
+      class: `cs-dr-comp${runnerObj ? " on" : ""}`,
+      title: runnerObj ? "Connected computer — click to manage trust" : "Computer offline — click for setup",
+    }, h("i", { "aria-hidden": "true" }), h("span", { text: runnerObj?.name ? `Connected: ${runnerObj.name}` : "Computer offline · Connect" }));
+    comp.addEventListener("click", () => {
+      closeStatusDrawer();
+      if (runnerObj && hx.info.role === "owner") askTrust();
+      else openRunnerHelp();
+    });
+    const closeBtn = btn("✕", "btn", { "aria-label": "Close Activity & History" });
     closeBtn.addEventListener("click", closeStatusDrawer);
-    const head = h("div", { class: "cs-dr-head" }, h("div", {}, h("h2", { class: "cs-dr-title", text: "Field Status" }), comp), closeBtn);
+    const head = h("div", { class: "cs-dr-head" }, h("div", {}, h("h2", { id: "cs-dr-t", class: "cs-dr-title", text: "Activity & History" }), comp), closeBtn);
 
-    const tStatus = h("button", { type: "button", class: "cs-dr-tab", text: "Status" });
-    const tHist = h("button", { type: "button", class: "cs-dr-tab", text: "History" });
+    const tStatus = h("button", { type: "button", id: "cs-tab-status", class: "cs-dr-tab", role: "tab", "aria-selected": "false", text: "Activity" }) as HTMLButtonElement;
+    const tHist = h("button", { type: "button", id: "cs-tab-history", class: "cs-dr-tab", role: "tab", "aria-selected": "false", text: "History" }) as HTMLButtonElement;
+    const body = h("div", { class: "cs-dr-body", role: "tabpanel" });
     const setTab = (next: "status" | "history") => {
       statusDrawerTab = next;
-      tStatus.classList.toggle("active", next === "status");
-      tHist.classList.toggle("active", next === "history");
-      if (next === "status") renderStatusTabBody();
+      const isS = next === "status";
+      tStatus.classList.toggle("active", isS);
+      tHist.classList.toggle("active", !isS);
+      tStatus.setAttribute("aria-selected", String(isS));
+      tHist.setAttribute("aria-selected", String(!isS));
+      tStatus.tabIndex = isS ? 0 : -1;
+      tHist.tabIndex = !isS ? 0 : -1;
+      body.setAttribute("aria-labelledby", isS ? "cs-tab-status" : "cs-tab-history");
+      if (isS) renderStatusTabBody();
       else void renderHistoryTabBody(true);
     };
     tStatus.addEventListener("click", () => setTab("status"));
     tHist.addEventListener("click", () => setTab("history"));
-    const tabs = h("div", { class: "cs-dr-tabs" }, tStatus, tHist);
-    const body = h("div", { class: "cs-dr-body" });
+    const tabs = h("div", { class: "cs-dr-tabs", role: "tablist", "aria-label": "Activity sections" }, tStatus, tHist);
+    tabs.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      const next = statusDrawerTab === "status" ? "history" : "status";
+      setTab(next);
+      (next === "status" ? tStatus : tHist).focus();
+    });
     drawer.append(head, tabs, body);
+    drawer.addEventListener("keydown", (e) => e.stopPropagation());
     bg.append(drawer);
     bg.addEventListener("click", (e) => { if (e.target === bg) closeStatusDrawer(); });
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && statusDrawerBg) { e.stopPropagation(); closeStatusDrawer(); window.removeEventListener("keydown", onKey, true); } };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && statusDrawerBg) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        closeStatusDrawer();
+      }
+    };
     window.addEventListener("keydown", onKey, true);
+    statusDrawerKeyCleanup = () => window.removeEventListener("keydown", onKey, true);
     document.body.append(bg);
     statusDrawerBg = bg;
     statusDrawerTimer = window.setInterval(() => {
       syncStatusBtn();
     }, 1500);
     setTab(tab);
+    (tab === "status" ? tStatus : tHist).focus();
   } else {
-    const tabs = statusDrawerBg.querySelectorAll<HTMLButtonElement>(".cs-dr-tab");
-    tabs[0]?.classList.toggle("active", tab === "status");
-    tabs[1]?.classList.toggle("active", tab === "history");
-    if (tab === "status") renderStatusTabBody();
+    const tStatus = statusDrawerBg.querySelector<HTMLButtonElement>("#cs-tab-status");
+    const tHist = statusDrawerBg.querySelector<HTMLButtonElement>("#cs-tab-history");
+    const isS = tab === "status";
+    tStatus?.classList.toggle("active", isS);
+    tHist?.classList.toggle("active", !isS);
+    tStatus?.setAttribute("aria-selected", String(isS));
+    tHist?.setAttribute("aria-selected", String(!isS));
+    if (isS) renderStatusTabBody();
     else void renderHistoryTabBody(true);
   }
 }
@@ -2406,41 +2709,9 @@ function openStatusDrawer(tab: "status" | "history" = "status"): void {
 export function registerChrome(): void {
   if (window.__tinkingChrome) return;
   const style = document.createElement("style");
-  const FS_CHAT_CSS = `
-body.fs #world{display:block!important;transform:none!important;inset:0;width:100%;height:100%;z-index:220}
-body.fs #card-layer{display:block!important;inset:0;width:100%;height:100%}
-body.fs #macro-canvas,body.fs #box-layer,body.fs #wire-layer,body.fs #wire-ends,body.fs #ink-layer,body.fs #phone-row,body.fs #phone-kinds,body.fs .corner-pill,body.fs #presence-chips,body.fs #focus-banner,body.fs .field-card:not(.focused-card),body.fs .tk-side-btn,body.fs .resize-handle{display:none!important}
-body.fs .kind-chat.focused-card,body.fs .kind-shell.focused-card,body.fs .is-browser-card.focused-card{position:fixed!important;inset:0!important;left:0!important;top:0!important;transform:none!important;width:100%!important;height:100dvh!important;max-width:none!important;max-height:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:var(--bg-canvas)!important;color:var(--text-primary)!important;z-index:225}
-body.fs .chat-card-header,body.fs .kind-shell.focused-card .card-head{padding:calc(10px + env(safe-area-inset-top)) 18px 10px;cursor:default;background:var(--bg-surface);border-bottom:1px solid var(--border-subtle)}
-body.fs .kind-shell.focused-card .term-face{flex:1;max-height:none;padding:16px 20px;font-size:13.5px;background:var(--bg-canvas);color:var(--text-primary);overflow:auto;-webkit-overflow-scrolling:touch}
-body.fs .kind-shell.focused-card .term-focus-bar{padding:10px 16px calc(12px + env(safe-area-inset-bottom));background:var(--bg-surface);border-top:1px solid var(--border-subtle);border-radius:0}
-body.fs .kind-shell.focused-card .term-focus-input{color:var(--text-primary);font-size:14px}
-body.fs .kind-shell.focused-card .term-focus-prompt{color:var(--accent-text)}
-body.fs .kind-shell.focused-card .term-focus-hint{color:var(--text-muted)}
-body.fs .chat-title-btn{font-size:15.5px;max-width:min(520px,62vw)}
-body.fs .chat-settings-drawer{max-width:780px;width:100%;margin:0 auto;border-radius:0 0 12px 12px}
-body.fs .chat-transcript{width:100%;max-width:780px;margin:0 auto;padding:24px 20px 28px;gap:18px;-webkit-overflow-scrolling:touch}
-body.fs .chat-turn-assistant{max-width:100%;font-size:15px;line-height:1.68}
-body.fs .chat-turn-user{font-size:14.5px;padding:10px 15px;border-radius:18px 18px 4px 18px}
-body.fs .chat-composer{width:100%;max-width:780px;margin:0 auto;border-top:0;background:transparent;padding:8px 18px calc(14px + env(safe-area-inset-bottom))}
-body.fs .chat-composer-input{padding:11px 16px;border-radius:22px;font-size:15px;max-height:160px;box-shadow:0 2px 12px rgba(0,0,0,0.08)}
-body.fs .chat-send-btn,body.fs .chat-ai-btn,body.fs .chat-mic-btn{width:40px;height:40px;font-size:16px}
-body.fs .chat-icon-btn{width:34px;height:34px;font-size:15px}
-@media (max-width:719px){
-  body.fs .chat-card-header{padding:calc(8px + env(safe-area-inset-top)) 12px 8px;gap:6px}
-  body.fs .chat-title-btn{font-size:15px;max-width:52vw}
-  body.fs .chat-room-pill{max-width:118px;font-size:11px;padding:4px 8px}
-  body.fs .chat-transcript{padding:14px 12px 20px;gap:14px}
-  body.fs .chat-msg-row{max-width:92%}
-  body.fs .chat-turn-assistant{font-size:15px;line-height:1.62}
-  body.fs .chat-composer{padding:6px 10px calc(10px + env(safe-area-inset-bottom));gap:6px}
-  body.fs .chat-composer-input{font-size:16px;padding:10px 14px;border-radius:20px}
-  body.fs .chat-send-btn,body.fs .chat-ai-btn,body.fs .chat-mic-btn{width:40px;height:40px}
-  body.fs .chat-icon-btn{width:38px;height:38px;font-size:16px}
-}`;
-  style.textContent = (CSS + FS_CHAT_CSS).replace(/\n/g, "");
+  style.textContent = CSS.replace(/\n/g, "");
   document.head.append(style);
-  window.__tinkingChrome = {
+  const api: ChromeApi & { notifyMentions: typeof notifyMentions } = {
     setup(x) {
       host = x;
       void whoAmI().then(() => (drawStatus(), x.socialChanged?.()));
@@ -2482,5 +2753,6 @@ body.fs .chat-icon-btn{width:34px;height:34px;font-size:15px}
     },
     tinkRows,
     notifyMentions,
-  } as typeof window.__tinkingChrome & { notifyMentions: typeof notifyMentions };
+  };
+  window.__tinkingChrome = api;
 }

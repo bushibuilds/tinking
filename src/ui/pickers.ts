@@ -27,15 +27,33 @@ export function pickDialog(title: string, placeholder: string, focus = true): { 
   const x = h("button", { type: "button", class: "btn", "aria-label": "Close", text: "✕" });
   const input = h("input", { class: "dialog-input", type: "search", placeholder, "aria-label": placeholder, autocomplete: "off" });
   const list = h("div", { class: "menu-list tk-pick", role: "list" });
-  const dlg = h("dialog", { class: "fw-dialog", "aria-label": title },
-    h("div", { class: "dialog-head" }, h("span", { text: title }), x),
+  const tid = `tk-pick-t-${Math.random().toString(36).slice(2, 7)}`;
+  const dlg = h("dialog", { class: "fw-dialog", "aria-labelledby": tid },
+    h("div", { class: "dialog-head" }, h("span", { id: tid, text: title }), x),
     h("div", { class: "dialog-body" }, clearable(input as HTMLInputElement), list));
   const close = () => dlg.open && dlg.close();
   x.addEventListener("click", close);
   dlg.addEventListener("keydown", (e) => {
     e.stopPropagation();
-    if (e.key === "ArrowDown" && e.target === input) (e.preventDefault(), list.querySelector<HTMLElement>(".menu-row")?.focus());
-    else arrowNav(list, ".menu-row", e);
+    if (e.target === input) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        list.querySelector<HTMLElement>(".menu-row")?.focus();
+      } else if (e.key === "Enter") {
+        const first = list.querySelector<HTMLButtonElement>(".menu-row");
+        if (first) {
+          e.preventDefault();
+          first.click();
+        }
+      }
+      return;
+    }
+    if (e.key === "ArrowUp" && document.activeElement === list.querySelector(".menu-row")) {
+      e.preventDefault();
+      input.focus();
+      return;
+    }
+    arrowNav(list, ".menu-row", e);
   });
   dlg.addEventListener("click", (e) => e.target === dlg && close());
   dlg.addEventListener("close", () => (dlg.remove(), prev?.focus?.()));
@@ -62,7 +80,8 @@ export function pickThought(a: Here, title: string, onPick: (id: string) => void
       ...(fresh && !q ? [faceRow({ kind: "text", words: "A new thought" }, null, "", () => (close(), fresh()))] : []),
       ...shown.slice(0, 60).map((t) => faceRow(t.face, a.src(t.face), `${t.tinks} Tink${t.tinks === 1 ? "" : "s"}`, () => (close(), onPick(t.id)), faceLabel(t.face, { tinks: t.tinks }))),
     );
-    if (faces && !shown.length && !(fresh && !q)) list.append(h("div", { class: "menu-empty", text: q ? "No thought with those words." : "You have no other thoughts yet." }));
+    if (!faces) list.append(h("div", { class: "menu-empty", text: "Loading thoughts…" }));
+    else if (!shown.length && !(fresh && !q)) list.append(h("div", { class: "menu-empty", text: q ? "No thought with those words." : "You have no other thoughts yet." }));
   };
   input.addEventListener("input", draw);
   draw();
@@ -91,7 +110,8 @@ export function retinkWall(a: Here, land: (it: { handle: string; field: string; 
       }));
     kinds.hidden = kinds.childElementCount < 3;
     list.replaceChildren(...shown.slice(0, 120).map((w) => faceRow(w.face, a.src(w.face), w.field === a.field() ? "In this thought" : w.title, () => (close(), land({ handle: "", field: w.field, cardId: w.card.id })))));
-    if (all && !shown.length) {
+    if (!all) list.append(h("div", { class: "menu-empty", text: "Loading Tinks…" }));
+    else if (!shown.length) {
       const out = h("button", { type: "button", class: "menu-row", text: q ? "Clear the search" : "Show all kinds" });
       out.addEventListener("click", () => ((input.value = ""), (want = ""), draw(), input.focus()));
       list.append(h("div", { class: "menu-empty", text: all.length ? (q ? `Nothing matches “${input.value.trim()}”.` : "None of this kind yet.") : "You have no Tinks yet." }), ...(all.length ? [out] : []));

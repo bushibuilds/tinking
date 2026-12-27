@@ -53,20 +53,16 @@ export {
   type PresentationItem,
 } from "./present.js";
 
-const CSS = `dialog.fw-dialog.shortcuts{width:min(780px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 32px);margin:16px auto auto;overflow:auto;padding:18px 22px}
+const CSS = `dialog.fw-dialog.shortcuts{width:min(780px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 32px);margin:16px auto auto;overflow:auto;padding:18px 22px}
 .keys-top{display:grid;grid-template-columns:1fr 1fr;column-gap:28px;padding:8px 14px;margin:10px 0 14px;border-radius:12px;background:var(--chrome-hover)}
 .keys-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 24px}
 .keys-g h3{grid-column:1/-1;margin:6px 0 4px;font:500 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}
 .keys-r{display:flex;align-items:center;gap:10px;min-height:28px;font:500 12.5px var(--font-mono);color:var(--ink-soft)}
 .keys-top .keys-r{min-height:38px;font-size:14px;color:var(--ink)}
-.keys-r kbd{margin-left:auto;white-space:nowrap;font:500 11px var(--font-mono);color:var(--text-secondary);border:1px solid var(--border-subtle);border-radius:5px;padding:1px 6px}
+.keys-r kbd{margin-left:auto;white-space:nowrap;font:500 11px var(--font-mono);color:var(--text-primary);background:var(--bg-subtle);border:1px solid var(--border-subtle);border-radius:5px;padding:2px 6px}
+@media (max-width:560px){.keys-top{grid-template-columns:1fr}dialog.fw-dialog.shortcuts{padding:14px 16px}}
 .menu-note{font:500 12px var(--font-mono);color:var(--text-muted)}
 .menu-backdrop{display:flex;flex-direction:column;gap:6px;padding:6px 10px 8px}
-.backdrop-swatches{display:grid;grid-template-columns:repeat(7,22px);gap:6px}
-.backdrop-swatch{width:22px;height:22px;padding:0;border-radius:50%;border:1px solid var(--border-strong);cursor:pointer;background:var(--bg-canvas)}
-.backdrop-swatch.is-default{background:var(--field-bg)}
-.backdrop-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-.backdrop-actions .menu-seg{padding:0}
 .fw-anote-picker-status{font-size:11.5px;color:var(--text-muted)}
 /* local app only */
 .fw-anote-picker-list{max-height:190px;overflow-y:auto;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface);display:flex;flex-direction:column}
@@ -81,6 +77,7 @@ const css = () => document.getElementById("rare-css") || document.head.append(h(
 /** The sheet, opened once at a time. `mod` is ⌘ on a Mac and Ctrl elsewhere; `site` is tinking.app. */
 export function openKeys(mod: string, site: boolean): void {
   if (document.querySelector("dialog.shortcuts")) return;
+  const prev = document.activeElement as HTMLElement | null;
   css();
   const r = (what: string, keys: string) => h("div", { class: "keys-r" }, h("span", { text: what }), h("kbd", { text: keys }));
   const g = (title: string, rows: Array<[string, string]>, cls = "keys-g") => h("div", { class: cls }, h("h3", { text: title }), ...rows.map(([a, b]) => r(a, b)));
@@ -112,8 +109,9 @@ export function openKeys(mod: string, site: boolean): void {
       ]),
     ));
   done.addEventListener("click", () => dlg.close());
+  dlg.addEventListener("keydown", (e) => e.stopPropagation());
   dlg.addEventListener("click", (e) => e.target === dlg && dlg.close());
-  dlg.addEventListener("close", () => dlg.remove());
+  dlg.addEventListener("close", () => { dlg.remove(); prev?.focus?.(); });
   document.body.append(dlg);
   dlg.showModal();
   done.focus();
@@ -246,6 +244,7 @@ async function placeImportedAppleNote(
 
 /** Add Apple Notes: the Mac's notes to pick from (the local app), or pasted notes and iCloud links. */
 export function openAppleNotes(a: AppleApi, editCardId: string | null = null, spotOpt?: { x: number; y: number }): void {
+  const prev = document.activeElement as HTMLElement | null;
   a.away();
   css();
   document.getElementById("apple-notes-dialog")?.remove();
@@ -253,14 +252,14 @@ export function openAppleNotes(a: AppleApi, editCardId: string | null = null, sp
   const dlg = document.createElement("dialog");
   dlg.id = "apple-notes-dialog";
   dlg.className = "fw-dialog";
-  dlg.setAttribute("aria-label", "Add Apple Notes");
+  dlg.setAttribute("aria-labelledby", "apple-notes-t");
 
   const selectedIds = new Set<string>();
   let searchTimer: number | null = null;
 
   const closeBtn = h("button", { type: "button", class: "btn", "aria-label": "Close Apple Notes dialog", text: "✕" });
   closeBtn.addEventListener("click", () => dlg.close());
-  const head = h("div", { class: "dialog-head" }, h("span", { text: "📝 Add Apple Notes" }), closeBtn);
+  const head = h("div", { class: "dialog-head" }, h("span", { id: "apple-notes-t", text: "Add Apple Notes" }), closeBtn);
 
   const searchInput = h("input", {
     type: "search",
@@ -320,10 +319,7 @@ export function openAppleNotes(a: AppleApi, editCardId: string | null = null, sp
   const loadList = async (q: string) => {
     // Only the local app can read the Mac's notes; the site build (always "browser") leaves the list out.
     if (!a.local) {
-      statusLine.textContent =
-        "Paste copied Apple Notes content or a shared icloud.com/notes link below (run `npx -y https://tinking.app/tinking.tgz web` on Mac to browse Apple Notes directly).";
-      listWrap.classList.add("hidden");
-      searchInput.classList.add("hidden");
+      localSection.hidden = true;
       return;
     }
     statusLine.textContent = q ? `Searching Apple Notes for "${q}"…` : "Reading Apple Notes…";
@@ -354,6 +350,7 @@ export function openAppleNotes(a: AppleApi, editCardId: string | null = null, sp
       for (const n of notes) {
         const cb = document.createElement("input");
         cb.type = "checkbox";
+        cb.setAttribute("aria-label", `Select ${n.title}`);
         cb.checked = selectedIds.has(n.id);
         cb.addEventListener("change", () => {
           if (cb.checked) selectedIds.add(n.id);
@@ -466,34 +463,46 @@ export function openAppleNotes(a: AppleApi, editCardId: string | null = null, sp
     });
   });
 
+  pasteArea.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      submitPasteBtn.click();
+    }
+  });
+
+  const localSection = h(
+    "div",
+    { class: "dialog-section" },
+    h("div", {
+      style: "display:flex;align-items:center;justify-content:space-between;gap:8px",
+    }, h("span", { class: "dialog-label", text: "From macOS Apple Notes" }), importSelBtn),
+    clearable(searchInput as HTMLInputElement),
+    statusLine,
+    listWrap,
+  );
   const body = h(
     "div",
     { class: "dialog-body" },
+    localSection,
     h(
       "div",
       { class: "dialog-section" },
-      h("div", {
-        style: "display:flex;align-items:center;justify-content:space-between;gap:8px",
-      }, h("span", { class: "dialog-label", text: "From macOS Apple Notes" }), importSelBtn),
-      clearable(searchInput as HTMLInputElement),
-      statusLine,
-      listWrap,
-    ),
-    h(
-      "div",
-      { class: "dialog-section" },
-      h("span", { class: "dialog-label", text: "Or paste from Apple Notes / iCloud Note link" }),
+      h("span", { class: "dialog-label", text: a.local ? "Or paste from Apple Notes / iCloud Note link" : "Paste an Apple Note or shared iCloud Note link" }),
       pasteTitle,
       pasteArea,
+      ...(!a.local ? [h("p", { class: "fw-anote-picker-status", text: "Tip: copy formatted text from Apple Notes or paste a shared icloud.com/notes link." })] : []),
       h("div", { style: "display:flex;justify-content:flex-end;gap:8px" }, submitPasteBtn),
     ),
   );
 
   dlg.append(head, body);
-  dlg.addEventListener("close", () => dlg.remove());
+  dlg.addEventListener("keydown", (e) => e.stopPropagation());
+  dlg.addEventListener("click", (e) => e.target === dlg && dlg.close());
+  dlg.addEventListener("close", () => { dlg.remove(); prev?.focus?.(); });
   document.body.appendChild(dlg);
   dlg.showModal();
   void loadList("");
+  if (!a.local) pasteArea.focus();
 }
 
 /** Local video recorder (camera + mic, live preview, playback with Redo / Keep). */
@@ -503,6 +512,7 @@ export function recordLocalVideo(): Promise<File | null> {
       resolve(null);
       return;
     }
+    const prev = document.activeElement as HTMLElement | null;
     let settled = false;
     const finish = (file: File | null) => {
       if (settled) return;
@@ -512,6 +522,7 @@ export function recordLocalVideo(): Promise<File | null> {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       if (dlg.open) dlg.close();
       dlg.remove();
+      prev?.focus?.();
       resolve(file);
     };
 
@@ -568,6 +579,7 @@ export function recordLocalVideo(): Promise<File | null> {
       recBtn.classList.remove("hidden");
       recBtn.textContent = "Record";
       recBtn.disabled = true;
+      status.style.color = "var(--text-muted)";
       status.textContent = "Starting camera…";
       try {
         try {
@@ -578,10 +590,15 @@ export function recordLocalVideo(): Promise<File | null> {
         video.srcObject = stream;
         void video.play().catch(() => {});
         recBtn.disabled = false;
+        redoBtn.textContent = "Redo";
         status.textContent = "Ready";
       } catch (e) {
         const blocked = /^(NotAllowed|Security)/.test((e as Error)?.name || "");
-        status.textContent = blocked ? "Tinking may not use the camera." : "Could not open the camera.";
+        status.style.color = "var(--danger)";
+        status.textContent = blocked ? "Camera access was blocked. Allow it in your browser, then try again." : "Could not open the camera.";
+        recBtn.classList.add("hidden");
+        redoBtn.textContent = "Try again";
+        redoBtn.classList.remove("hidden");
       }
     };
 
@@ -614,12 +631,14 @@ export function recordLocalVideo(): Promise<File | null> {
         recBtn.classList.add("hidden");
         redoBtn.classList.remove("hidden");
         keepBtn.classList.remove("hidden");
+        status.style.color = "var(--text-muted)";
         status.textContent = `Recorded (${fmt((performance.now() - startedAt) / 1000)})`;
         keepBtn.focus();
       }, { once: true });
       recorder.start(250);
       startedAt = performance.now();
       recBtn.textContent = "Stop";
+      status.style.color = "var(--danger)";
       status.textContent = "● 0:00";
       timer = window.setInterval(() => {
         status.textContent = `● ${fmt((performance.now() - startedAt) / 1000)}`;
@@ -637,6 +656,8 @@ export function recordLocalVideo(): Promise<File | null> {
     redoBtn.addEventListener("click", () => void startCamera());
     keepBtn.addEventListener("click", () => finish(recordedFile));
     closeBtn.addEventListener("click", () => finish(null));
+    dlg.addEventListener("keydown", (e) => e.stopPropagation());
+    dlg.addEventListener("click", (e) => e.target === dlg && finish(null));
     dlg.addEventListener("close", () => finish(null));
 
     document.body.appendChild(dlg);

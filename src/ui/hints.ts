@@ -129,13 +129,14 @@ export function proposalSentence(author: string | undefined, who: string, change
 export function stampInfo(status: CardStatus | "needs_install", author: string, lastError?: string | null): StampInfo {
   switch (status) {
     case "needs_install": return { sentence: NEEDS_INSTALL_SENTENCE, action: { label: "Connect AI to run", id: "install" } };
-    case "ready": return { sentence: "Ready: it runs on the next Run.", action: { label: "Run now", id: "run" } };
+    case "ready": return { sentence: "Ready to run.", action: { label: "Run now", id: "run" } };
     case "queued": return { sentence: "Queued: waiting for its turn to run.", action: { label: "Cancel", id: "cancel" } };
     case "running": return { sentence: "Tinking: working on it now.", action: { label: "Stop", id: "stop" } };
     case "ran": return { sentence: "Ran: the result below is up to date.", action: { label: "Run again", id: "run" } };
     case "stale": return { sentence: "Out of date: something it depends on changed.", action: { label: "Run again", id: "run" } };
     case "blocked_trust": return { sentence: author === "imported" ? IMPORTED_SENTENCE : `${author} wrote this. It will not run until you adopt it.`, action: { label: "Adopt", id: "adopt" } };
-    case "waiting_dep": return { sentence: "Waiting: a Tink wired into it by dep is not done." };
+    case "blocked_permission": return { sentence: "Paused: needs your permission on your computer to run.", action: { label: "Run again", id: "run" } };
+    case "waiting_dep": return { sentence: "Waiting for a Tink it depends on to finish." };
     case "waiting_ask": return { sentence: "Waiting for your answer on this Tink." };
     case "error": return { sentence: `It stopped with a problem${lastError ? `: ${lastError.split("\n")[0].slice(0, 160)}` : "."}`, action: { label: "Run again", id: "run" } };
     case "skipped": return { sentence: "Skipped: the condition before it took the other path." };

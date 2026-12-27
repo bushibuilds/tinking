@@ -301,6 +301,8 @@ function dialog(title: string, body: Node[], actions: HTMLButtonElement[]): HTML
     h("div", { class: "dialog-head" }, h("span", { text: title })),
     h("div", { class: "dialog-body" }, ...body, h("div", { class: "dialog-actions" }, ...actions)),
   );
+  dlg.addEventListener("keydown", (e) => e.stopPropagation());
+  dlg.addEventListener("click", (e) => e.target === dlg && dlg.close());
   dlg.addEventListener("close", () => {
     dlg.remove();
     prev?.focus?.();
@@ -356,6 +358,7 @@ function report(t: ViewTarget, api: ViewApi): void {
   cancel.addEventListener("click", () => dlg.close());
   const go = async () => {
     send.disabled = true;
+    err.hidden = true;
     try {
       const res = await fetch("/api/report", {
         method: "POST",
