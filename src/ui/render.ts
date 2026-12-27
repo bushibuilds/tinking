@@ -2770,7 +2770,10 @@ function renderBrowserCardSegment(
   reloadBtn.setAttribute("aria-label", "Reload page");
 
   const urlInput = document.createElement("input");
-  urlInput.type = "url";
+  urlInput.type = "text";
+  urlInput.inputMode = "url";
+  urlInput.spellcheck = false;
+  urlInput.autocomplete = "off";
   urlInput.className = "fw-browser-url";
   urlInput.placeholder = "Enter a web address or localhost:3000";
   urlInput.value = currentUrl;
@@ -4944,18 +4947,7 @@ export function renderCards(
         !/^\s*(?:\/(?:notes|applenotes|applenote|anote)\s+)?https?:\/\/(?:www\.)?icloud\.com\/notes\//i.test(card.text) &&
         (Boolean(card.meta?.appleNote) || /^\s*\/(?:notes|applenotes|applenote|anote)(?:\s|$)/i.test(card.text));
       const is3dModel = has3dModelMedia(card);
-      if (browserSpec) {
-        el.classList.add("is-browser-card", "no-head");
-        el.style.width = `${cardEffW}px`;
-        el.style.height = `${Math.max(card.h || 460, 320)}px`;
-        const body = document.createElement("div");
-        body.className = "card-body";
-        const stack = document.createElement("div");
-        stack.className = "fw-media-stack";
-        stack.appendChild(renderBrowserCardSegment(card, browserSpec, handlers, isFocused));
-        body.appendChild(stack);
-        el.appendChild(body);
-      } else if (framelessImg) {
+      if (framelessImg && !browserSpec) {
         el.classList.add("is-frameless-image");
         if (is3dModel) el.classList.add("is-frameless-3d");
       }
@@ -4969,6 +4961,7 @@ export function renderCards(
       const isLongRawText =
         kind !== "shell" &&
         kind !== "chat" &&
+        !browserSpec &&
         !framelessImg &&
         !isPurePortal &&
         (rawNonTokenLines.length > 12 || rawVisibleChars > 640);
