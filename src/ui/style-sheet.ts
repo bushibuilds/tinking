@@ -58,7 +58,7 @@ export function drawStyle(a: StyleHere): void {
       return sw;
     }), col);
   };
-  const close = h("button", { type: "button", class: "btn", text: "✕", "aria-label": "Close Style" });
+  const close = h("button", { type: "button", class: "btn", text: "✕", "aria-label": "Close Style", title: "Close (Esc)" });
   close.addEventListener("click", () => a.close(true));
   const rows: Node[] = [h("div", { class: "dialog-head" }, h("span", { text: "Style" }), close)];
   if (!btn) {
