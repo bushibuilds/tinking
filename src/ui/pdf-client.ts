@@ -83,17 +83,14 @@ window.__TINKING_PDF_RENDER__ = async (url: string, maxPages = 24): Promise<Clie
 
     for (let i = 1; i <= limit; i++) {
       const page = await doc.getPage(i);
-      const baseVp = page.getViewport({ scale: 1 });
-      const scale = Math.min(2.0, Math.max(1.0, 900 / Math.max(1, baseVp.width)));
-      const vp = page.getViewport({ scale });
+      const vp = page.getViewport({ scale: 1 });
+      const outputScale = Math.min(2.0, Math.max(1.0, 900 / Math.max(1, vp.width)));
 
       const canvas = document.createElement("canvas");
-      const cw = Math.max(1, Math.round(vp.width));
-      const ch = Math.max(1, Math.round(vp.height));
+      const cw = Math.max(1, Math.round(vp.width * outputScale));
+      const ch = Math.max(1, Math.round(vp.height * outputScale));
       canvas.width = cw;
       canvas.height = ch;
-      canvas.style.width = `${cw}px`;
-      canvas.style.height = `${ch}px`;
       const ctx = canvas.getContext("2d");
       if (!ctx) {
         page.cleanup();
@@ -102,7 +99,12 @@ window.__TINKING_PDF_RENDER__ = async (url: string, maxPages = 24): Promise<Clie
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, cw, ch);
 
-      await page.render({ canvasContext: ctx, viewport: vp, canvas, transform: [1, 0, 0, 1, 0, 0] }).promise;
+      await page.render({
+        canvasContext: ctx,
+        viewport: vp,
+        canvas,
+        transform: outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : undefined,
+      }).promise;
       const imgUrl = await canvasToObjectUrl(canvas);
 
       let text = "";
