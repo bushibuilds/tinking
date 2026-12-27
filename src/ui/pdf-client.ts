@@ -1,0 +1,145 @@
+/**
+ * Lazy-loaded client-side PDF page rasterizer for tinking.app (`__SITE__`).
+ * Bundled as its own classic script (`/app/pdf.js`) with `/app/pdf.worker.js`
+ * so `index.html` carries zero PDF.js bytes until a Field actually has a PDF card.
+ */
+import * as pdfjsLib from "pdfjs-dist/build/pdf.min.mjs";
+
+export interface ClientPdfPage {
+  page: number;
+  url: string;
+  width: number;
+  height: number;
+  text: string;
+}
+
+export interface ClientPdfPreview {
+  pageCount: number;
+  pages: ClientPdfPage[];
+}
+
+declare global {
+  interface Window {
+    __TINKING_PDF_RENDER__?: (url: string, maxPages?: number) => Promise<ClientPdfPreview | null>;
+  }
+}
+
+// Use the self-hosted classic worker next to /app/pdf.js (allowed by worker-src 'self' blob:).
+pdfjsLib.GlobalWorkerOptions.workerSrc = "/app/pdf.worker.js";
+
+function canvasToObjectUrl(canvas: HTMLCanvasElement): Promise<string> {
+  return new Promise((resolve) => {
+    if (typeof canvas.toBlob === "function") {
+      canvas.toBlob(
+        (blob) => {
+          if (blob) {
+            resolve(URL.createObjectURL(blob));
+          } else {
+            resolve(canvas.toDataURL("image/png"));
+          }
+        },
+        "image/webp",
+        0.9,
+      );
+    } else {
+      resolve(canvas.toDataURL("image/png"));
+    }
+  });
+}
+
+async function fetchPdfBytes(url: string): Promise<Uint8Array | null> {
+  const isSameOrigin = (() => {
+    try {
+      return new URL(url, window.location.href).origin === window.location.origin;
+    } catch {
+      return url.startsWith("/") || url.startsWith("blob:");
+    }
+  })();
+  try {
+    const res = await fetch(url, isSameOrigin ? { credentials: "include" } : { mode: "cors" });
+    if (!res.ok) return null;
+    const buf = await res.arrayBuffer();
+    if (!buf || buf.byteLength < 8) return null;
+    return new Uint8Array(buf);
+  } catch {
+    return null;
+  }
+}
+
+window.__TINKING_PDF_RENDER__ = async (url: string, maxPages = 24): Promise<ClientPdfPreview | null> => {
+  const data = await fetchPdfBytes(url);
+  if (!data) return null;
+  let doc: Awaited<ReturnType<typeof pdfjsLib.getDocument>["promise"]> | null = null;
+  try {
+    const task = pdfjsLib.getDocument({
+      data,
+      isEvalSupported: false,
+      useSystemFonts: true,
+    });
+    doc = await task.promise;
+    const total = doc.numPages || 0;
+    if (total <= 0) return null;
+    const limit = Math.min(total, Math.max(1, maxPages));
+    const pages: ClientPdfPage[] = [];
+
+    for (let i = 1; i <= limit; i++) {
+      const page = await doc.getPage(i);
+      const baseVp = page.getViewport({ scale: 1 });
+      const scale = Math.min(2.0, Math.max(1.0, 900 / Math.max(1, baseVp.width)));
+      const vp = page.getViewport({ scale });
+
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(vp.width));
+      canvas.height = Math.max(1, Math.round(vp.height));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        page.cleanup();
+        continue;
+      }
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      await page.render({ canvasContext: ctx, viewport: vp, canvas }).promise;
+      const imgUrl = await canvasToObjectUrl(canvas);
+
+      let text = "";
+      try {
+        const tc = await page.getTextContent();
+        const parts: string[] = [];
+        for (const item of tc.items as Array<{ str?: string; hasEOL?: boolean }>) {
+          if (typeof item.str === "string") {
+            parts.push(item.str);
+            if (item.hasEOL) parts.push("\n");
+          }
+        }
+        text = parts.join(" ").replace(/[ \t]+\n/g, "\n").replace(/\n[ \t]+/g, "\n").trim();
+      } catch {
+        // text extraction is optional
+      }
+
+      pages.push({
+        page: i,
+        url: imgUrl,
+        width: canvas.width,
+        height: canvas.height,
+        text,
+      });
+
+      canvas.width = 0;
+      canvas.height = 0;
+      page.cleanup();
+    }
+
+    return pages.length > 0 ? { pageCount: total, pages } : null;
+  } catch {
+    return null;
+  } finally {
+    if (doc) {
+      try {
+        await doc.destroy();
+      } catch {
+        // ignore
+      }
+    }
+  }
+};

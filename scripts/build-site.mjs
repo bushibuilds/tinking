@@ -275,8 +275,36 @@ const chromeBuild = await esbuild.build({
   define: { __SITE__: "true", __CLOUD__: "false", __SITE_ABOUT__: JSON.stringify(about) },
 });
 const chromeJs = chromeBuild.outputFiles[0].text;
+
+// Client-side PDF.js rasterizer: lazy-loaded only when a Field contains a PDF card.
+const pdfBuild = await esbuild.build({
+  entryPoints: [path.join(root, "src/ui/pdf-client.ts")],
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: ["es2022"],
+  minify: true,
+  write: false,
+  metafile: true,
+  legalComments: "none",
+  charset: "utf8",
+});
+const pdfJs = pdfBuild.outputFiles[0].text;
+const pdfWorkerBuild = await esbuild.build({
+  entryPoints: [path.join(root, "node_modules/pdfjs-dist/build/pdf.worker.min.mjs")],
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: ["es2022"],
+  minify: true,
+  write: false,
+  legalComments: "none",
+  charset: "utf8",
+});
+const pdfWorkerJs = pdfWorkerBuild.outputFiles[0].text;
+
 // The site's bundles keep no licence comments either: what they take from node_modules joins THIRD-PARTY-NOTICES.md.
-writeNotices(root, new Set([...packagesOf(bundle.metafile), ...packagesOf(chromeBuild.metafile)]), { merge: true });
+writeNotices(root, new Set([...packagesOf(bundle.metafile), ...packagesOf(chromeBuild.metafile), ...packagesOf(pdfBuild.metafile)]), { merge: true });
 {
   const o = (chromeJs.match(/\bhttps?:\/\/[a-z0-9.-]+(?::\d+)?/gi) ?? []).filter((x) => !allowed.has(x.toLowerCase()));
   if (o.length) {
@@ -285,9 +313,10 @@ writeNotices(root, new Set([...packagesOf(bundle.metafile), ...packagesOf(chrome
   }
   const b = zlib.brotliCompressSync(Buffer.from(chromeJs), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 } }).length;
   console.log(`  chrome.js: ${kb(Buffer.byteLength(chromeJs))} raw, ${kb(b)} brotli (loaded only on a cloud Field's page)`);
+  console.log(`  pdf.js: ${kb(Buffer.byteLength(pdfJs))} raw, pdf.worker.js: ${kb(Buffer.byteLength(pdfWorkerJs))} raw (lazy-loaded only on PDF cards)`);
 }
 
-const files = { "index.html": html, "sw.js": sw, "chrome.js": chromeJs };
+const files = { "index.html": html, "sw.js": sw, "chrome.js": chromeJs, "pdf.js": pdfJs, "pdf.worker.js": pdfWorkerJs };
 const stamp = {
   build: "site",
   time: Date.now(),

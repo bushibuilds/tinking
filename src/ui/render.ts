@@ -477,7 +477,7 @@ export interface RenderHandlers {
   /** Follows a button Tink's link (a web address opens in a new tab; a Tink or Field is jumped to). */
   onFollowButton?: (cardId: string) => void;
   resolveAssetUrl: (assetId: string) => string | null;
-  resolvePdfPreview?: (assetId: string) => PdfPreviewClientData | "unavailable" | null;
+  resolvePdfPreview?: (assetId: string, pdfSrc?: string | null) => PdfPreviewClientData | "unavailable" | null;
   resolveFieldPreview?: (fieldName: string) => FieldPortalPreview | null;
   /** A Tinking address's face (the service's), or null while it is not known or cannot be shown. */
   resolveTinkFace?: (a: TinkingAddress) => TinkFace | null;
@@ -3085,9 +3085,10 @@ function renderPdfViewerSegment(
   const viewer = document.createElement("div");
   viewer.className = "fw-pdf-viewer";
 
-  // The pages of a PDF are drawn by the local server; the site build has none, so there it is
-  // always the fallback below and the page and quote code is left out.
-  const preview = !__SITE__ && assetId && handlers.resolvePdfPreview ? handlers.resolvePdfPreview(assetId) : "unavailable";
+  // On local desktop, pages are rasterized by the local server; on tinking.app (`__SITE__`),
+  // pages are rasterized lazily in-browser via /app/pdf.js (PDF.js) into crisp scrollable page images.
+  const pdfKey = assetId || pdfSrc || "";
+  const preview = pdfKey && handlers.resolvePdfPreview ? handlers.resolvePdfPreview(pdfKey, pdfSrc) : "unavailable";
   const hasExtractableText =
     preview !== null &&
     preview !== "unavailable" &&
@@ -3111,7 +3112,7 @@ function renderPdfViewerSegment(
   barActions.className = "fw-pdf-bar-actions";
   barActions.addEventListener("pointerdown", (e) => e.stopPropagation());
 
-  if (!__SITE__ && hasExtractableText && handlers.onTogglePdfQuoteMode) {
+  if (hasExtractableText && handlers.onTogglePdfQuoteMode) {
     const quoteToggle = document.createElement("button");
     quoteToggle.type = "button";
     quoteToggle.className = `fw-pdf-quote-toggle${quotesOpen ? " active" : ""}`;
@@ -3142,9 +3143,9 @@ function renderPdfViewerSegment(
   const pagesBox = document.createElement("div");
   pagesBox.className = "fw-pdf-pages";
 
-  if (!__SITE__ && preview === null) {
+  if (preview === null) {
     pagesBox.innerHTML = `<div class="fw-pdf-fallback"><span>Tinking.... rendering ${escapeHtml(title)}</span></div>`;
-  } else if (!__SITE__ && preview !== null && preview !== "unavailable" && preview.pages.length > 0) {
+  } else if (preview !== "unavailable" && preview.pages.length > 0) {
     for (const p of preview.pages) {
       const pageCard = document.createElement("div");
       pageCard.className = "fw-pdf-page-card";
@@ -4366,17 +4367,22 @@ export function renderCards(
       const isEmbedRestricted = Boolean(state.embedRestrictedVideoIds?.has(card.id));
       const isPdfQuotesOpen = Boolean(state.pdfQuoteOpenCardIds?.has(card.id));
       let pdfSig = "";
-      // No PDF pages in the site build (see renderPdfViewerSegment).
-      if (!__SITE__ && handlers.resolvePdfPreview) {
+      if (handlers.resolvePdfPreview) {
         for (const att of card.meta?.attachments ?? []) {
           if (isPdfAttachment(att)) {
-            const pv = handlers.resolvePdfPreview(att.assetId);
+            const pv = handlers.resolvePdfPreview(att.assetId, handlers.resolveAssetUrl?.(att.assetId) ?? null);
             pdfSig += pv === null ? "0" : pv === "unavailable" ? "u" : String(pv.pages.length);
           }
         }
         for (const u of Object.values(card.meta?.unfurls ?? {})) {
           if (isPdfUnfurl(u) && u.previewAssetId) {
-            const pv = handlers.resolvePdfPreview(u.previewAssetId);
+            const pv = handlers.resolvePdfPreview(u.previewAssetId, handlers.resolveAssetUrl?.(u.previewAssetId) ?? null);
+            pdfSig += pv === null ? "0" : pv === "unavailable" ? "u" : String(pv.pages.length);
+          }
+        }
+        if (__SITE__) {
+          for (const pdf of extractDirectPdfUrls(card.text)) {
+            const pv = handlers.resolvePdfPreview(pdf.url, pdf.url);
             pdfSig += pv === null ? "0" : pv === "unavailable" ? "u" : String(pv.pages.length);
           }
         }

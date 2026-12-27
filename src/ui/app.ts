@@ -257,6 +257,28 @@ const pdfQuoteOpenCardIds = new Set<string>();
 const fieldPreviewCache = new Map<string, FieldPortalPreview>();
 /** Tinking links' faces, by address (resolveTinkFace): null while asked or when it cannot be shown. */
 const tinkFaces = new Map<string, TinkFace | null>();
+type ClientPdfRenderFn = (url: string, maxPages?: number) => Promise<PdfPreviewClientData | null>;
+const clientPdfCache = new Map<string, PdfPreviewClientData | "unavailable" | null>();
+let clientPdfLoader: Promise<ClientPdfRenderFn | null> | null = null;
+function loadClientPdfRenderer(): Promise<ClientPdfRenderFn | null> {
+  const existing = (window as unknown as { __TINKING_PDF_RENDER__?: ClientPdfRenderFn }).__TINKING_PDF_RENDER__;
+  if (existing) return Promise.resolve(existing);
+  if (clientPdfLoader) return clientPdfLoader;
+  clientPdfLoader = new Promise((resolve) => {
+    const s = document.createElement("script");
+    s.src = "/app/pdf.js";
+    s.async = true;
+    s.onload = () => {
+      resolve((window as unknown as { __TINKING_PDF_RENDER__?: ClientPdfRenderFn }).__TINKING_PDF_RENDER__ ?? null);
+    };
+    s.onerror = () => {
+      clientPdfLoader = null;
+      resolve(null);
+    };
+    document.head.appendChild(s);
+  });
+  return clientPdfLoader;
+}
 const fieldPreviewPending = new Set<string>();
 /** Made the first time a voice note is recorded (rare.ts). */
 let voiceRecorder: InstanceType<typeof rareMod.VoiceNoteRecorder> | null = null;
@@ -1200,8 +1222,27 @@ const renderHandlers: RenderHandlers = {
   resolveAssetUrl(assetId) {
     return sentHere.get(assetId) ?? transport.getAssetUrl(assetId);
   },
-  resolvePdfPreview(assetId) {
-    return transport.getPdfPreview(assetId);
+  resolvePdfPreview(assetId, pdfSrc) {
+    if (!__SITE__) {
+      if (!assetId || /^(?:https?:|\/|blob:)/i.test(assetId)) return "unavailable";
+      return transport.getPdfPreview(assetId);
+    }
+    const url = pdfSrc || (assetId ? (sentHere.get(assetId) ?? transport.getAssetUrl(assetId)) : null);
+    if (!url) return "unavailable";
+    const key = assetId || url;
+    if (clientPdfCache.has(key)) return clientPdfCache.get(key) ?? null;
+    clientPdfCache.set(key, null);
+    void loadClientPdfRenderer()
+      .then((renderFn) => (renderFn ? renderFn(url) : null))
+      .then((res) => {
+        clientPdfCache.set(key, res && res.pages.length > 0 ? res : "unavailable");
+        renderAll();
+      })
+      .catch(() => {
+        clientPdfCache.set(key, "unavailable");
+        renderAll();
+      });
+    return null;
   },
   resolveTinkFace(a) {
     if (!__SITE__) return null;
@@ -1745,8 +1786,7 @@ const renderHandlers: RenderHandlers = {
     else pdfQuoteOpenCardIds.add(cardId);
     renderAll();
   },
-  // Quotes are pulled from the PDF pages the local server draws; the site build shows none.
-  onCreatePdfQuoteCard: __SITE__ ? undefined : (sourceCard, assetId, pdfTitle, page, quoteText) => {
+  onCreatePdfQuoteCard: (sourceCard, assetId, pdfTitle, page, quoteText) => {
     const cleaned = quoteText.replace(/\s+/g, " ").trim();
     if (!cleaned) return;
     const prevIds = new Set(snapshot.doc.cards.map((c) => c.id));

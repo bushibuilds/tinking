@@ -52,6 +52,7 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "@types/node": "22.20.7",
     "esbuild": "0.25.12",
+    "pdfjs-dist": "^6.5.438",
     "typescript": "5.9.3",
     "zod": "3.25.76"
   }
