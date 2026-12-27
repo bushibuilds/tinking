@@ -124,13 +124,25 @@ export class MacroCanvasRenderer {
     ctx.clearRect(0, 0, cssW, cssH);
     ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, dpr * camera.x, dpr * camera.y);
 
-    // 1. Boxes: no fill, no frame; the title stands on the Field
+    // 1. Boxes: open boxes show title on the Field; collapsed boxes draw a compact card stack
     for (let i = 0; i < visibleBoxes.length; i++) {
       const b = visibleBoxes[i];
-      if (b.w * zoom >= 48) {
+      if (b.collapsed) {
+        ctx.save();
+        ctx.globalAlpha = 0.16;
+        ctx.fillStyle = pal.text;
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.globalAlpha = 0.35;
+        ctx.strokeStyle = pal.text;
+        ctx.lineWidth = Math.max(1 / zoom, 1.5);
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+        ctx.restore();
+      }
+      if (b.w * zoom >= (b.collapsed ? 24 : 48)) {
         ctx.fillStyle = pal.text;
         ctx.font = `600 ${Math.max(11, Math.min(18, 12 / zoom))}px system-ui, -apple-system, sans-serif`;
-        ctx.fillText((b.title || "Box").slice(0, 32), b.x + 10, b.y + 20);
+        const prefix = b.collapsed ? "▸ " : "";
+        ctx.fillText(`${prefix}${(b.title || "Box").slice(0, 30)}`, b.x + 10, b.y + 20);
       }
     }
 

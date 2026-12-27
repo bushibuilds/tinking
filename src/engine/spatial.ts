@@ -11,6 +11,9 @@ import type { Box, Card, FieldDocument, ParsedCard } from "../types.js";
 import { computeCardTrust, sha256 } from "./hash.js";
 import { parseCard } from "./parser.js";
 
+export const COLLAPSED_BOX_W = 280;
+export const COLLAPSED_BOX_H = 88;
+
 function boxContainsPoint(box: Box, cx: number, cy: number): boolean {
   return (
     cx >= box.x &&
@@ -325,10 +328,18 @@ export function syncBoxMembership(doc: FieldDocument): FieldDocument {
     return doc;
   }
 
-  if (doc.boxes.length > 8) {
+  const collapsedBoxIds = new Set<string>();
+  const openBoxes: Box[] = [];
+  for (const box of doc.boxes) {
+    if (box.collapsed) collapsedBoxIds.add(box.id);
+    else openBoxes.push(box);
+  }
+
+  if (openBoxes.length > 8) {
     const boxGrid = new SpatialHashGrid<Box>(512);
-    for (const box of doc.boxes) boxGrid.insert(box);
+    for (const box of openBoxes) boxGrid.insert(box);
     for (const card of doc.cards) {
+      if (card.boxId && collapsedBoxIds.has(card.boxId)) continue;
       const cx = card.x + card.w / 2;
       const cy = card.y + card.h / 2;
       const candidates = boxGrid.queryRect(cx, cy, cx, cy);
@@ -349,12 +360,13 @@ export function syncBoxMembership(doc: FieldDocument): FieldDocument {
   }
 
   for (const card of doc.cards) {
+    if (card.boxId && collapsedBoxIds.has(card.boxId)) continue;
     const cx = card.x + card.w / 2;
     const cy = card.y + card.h / 2;
     let bestBox: Box | null = null;
     let bestArea = Infinity;
 
-    for (const box of doc.boxes) {
+    for (const box of openBoxes) {
       if (boxContainsPoint(box, cx, cy)) {
         const area = box.w * box.h;
         if (area < bestArea) {
@@ -364,6 +376,50 @@ export function syncBoxMembership(doc: FieldDocument): FieldDocument {
       }
     }
     card.boxId = bestBox ? bestBox.id : null;
+  }
+  return doc;
+}
+
+export function recomputeBoxBounds(
+  doc: FieldDocument,
+  boxId?: string,
+): FieldDocument {
+  const padX = 26;
+  const padTop = 50;
+  const padBottom = 28;
+  for (const box of doc.boxes) {
+    if (boxId !== undefined && box.id !== boxId) continue;
+    if (box.locked) continue;
+    if (box.collapsed) {
+      box.w = COLLAPSED_BOX_W;
+      box.h = COLLAPSED_BOX_H;
+      continue;
+    }
+    const members = doc.cards.filter((c) => c.boxId === box.id);
+    if (members.length === 0) continue;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxRight = box.x;
+    let maxBottom = box.y + padTop;
+    for (const m of members) {
+      const sz = estimateVisualCardSize(m);
+      if (m.x < minX) minX = m.x;
+      if (m.y < minY) minY = m.y;
+      if (m.x + sz.w > maxRight) maxRight = m.x + sz.w;
+      if (m.y + sz.h > maxBottom) maxBottom = m.y + sz.h;
+    }
+    if (minX < box.x + padX) {
+      const nx = Math.floor(minX - padX);
+      box.w += box.x - nx;
+      box.x = nx;
+    }
+    if (minY < box.y + padTop) {
+      const ny = Math.floor(minY - padTop);
+      box.h += box.y - ny;
+      box.y = ny;
+    }
+    box.w = Math.max(box.w, Math.ceil(maxRight - box.x + padX));
+    box.h = Math.max(box.h, Math.ceil(maxBottom - box.y + padBottom));
   }
   return doc;
 }
@@ -528,6 +584,11 @@ function packAndFitBoxesRaw(
   doc.cards.forEach((c, idx) => cardOrder.set(c.id, idx));
 
   for (const box of doc.boxes) {
+    if (box.collapsed) {
+      box.w = COLLAPSED_BOX_W;
+      box.h = COLLAPSED_BOX_H;
+      continue;
+    }
     const members = doc.cards.filter((c) => c.boxId === box.id);
     if (members.length === 0) continue;
 
@@ -1179,11 +1240,13 @@ export function findOpenSpot(
   const maxScanX = startX + 16 * stepX + w + 128;
   const maxScanY = startY + 16 * stepY + h + 128;
 
+  const collapsedBoxIds = new Set(doc.boxes.filter((b) => b.collapsed).map((b) => b.id));
   const useGrid = doc.cards.length > 64;
   let grid: SpatialHashGrid<SpatialRectItem> | null = null;
   if (useGrid) {
     grid = new SpatialHashGrid<SpatialRectItem>(512);
     for (const c of doc.cards) {
+      if (c.boxId && collapsedBoxIds.has(c.boxId)) continue;
       if (
         c.x + c.w < startX - 128 ||
         c.x > maxScanX ||
@@ -1219,6 +1282,7 @@ export function findOpenSpot(
       return true;
     }
     for (const c of doc.cards) {
+      if (c.boxId && collapsedBoxIds.has(c.boxId)) continue;
       const sz = estimateVisualCardSize(c);
       if (rectsViolateClearance(x, y, w, h, c.x, c.y, sz.w, sz.h, 32, 32)) {
         return false;
@@ -1267,6 +1331,7 @@ export function findOpenSpot(
  * make the box wider than tall. A box whose cards are wired to each other keeps its own order.
  */
 function reflowBox(doc: FieldDocument, box: Box): void {
+  if (box.collapsed) return;
   const members = doc.cards.filter((c) => c.boxId === box.id).sort((a, b) => a.y - b.y || a.x - b.x);
   const ids = new Set(members.map((m) => m.id));
   if (members.length < 2 || doc.wires.some((w) => ids.has(w.fromId) && ids.has(w.toId))) return;
@@ -1324,6 +1389,11 @@ function autoLayoutFieldRaw(doc: FieldDocument, order: string[] = []): FieldDocu
   // Build top-level DAG nodes (each Box is one node; each unboxed Card is one node)
   const nodes = new Map<string, LayoutObstacle>();
   for (const box of doc.boxes) {
+    if (box.collapsed) {
+      box.w = COLLAPSED_BOX_W;
+      box.h = COLLAPSED_BOX_H;
+      continue;
+    }
     const members = doc.cards.filter((c) => c.boxId === box.id);
     nodes.set(box.id, {
       kind: "box",

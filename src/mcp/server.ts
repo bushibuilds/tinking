@@ -754,6 +754,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         color: z.enum(CARD_COLORS).optional(),
         locked: z.boolean().optional(),
         border: boxBorder,
+        collapsed: z.boolean().optional().describe("True to fold the box into a compact 280x88 summary block on the canvas; false to expand it back."),
       },
     },
     async (args) => {
@@ -768,6 +769,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         color: args.color,
         locked: args.locked,
         ...(args.border !== undefined ? { border: args.border } : {}),
+        ...(args.collapsed !== undefined ? { collapsed: args.collapsed } : {}),
         author: defaultAuthor,
         origin: word(fieldName),
       });
@@ -864,6 +866,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
               color: z.enum(CARD_COLORS).optional(),
               locked: z.boolean().optional(),
               border: boxBorder,
+              collapsed: z.boolean().optional(),
             }),
           )
           .optional(),
@@ -1465,6 +1468,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         title: z.string().optional(),
         color: z.string().optional(),
         border: z.union([z.record(z.unknown()), z.null()]).optional(),
+        collapsed: z.boolean().optional(),
         answer: z.string().optional(),
         card: z.record(z.unknown()).optional(),
         cardId: z.string().optional(),

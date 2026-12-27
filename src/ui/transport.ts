@@ -126,6 +126,7 @@ export interface SyncPayload {
   title?: string;
   color?: string;
   border?: Record<string, unknown> | null;
+  collapsed?: boolean;
   card?: PutCardInput;
   cardId?: string;
   box?: PutBoxInput;

@@ -210,6 +210,9 @@ function boxChanged(a: Box, b: Box): boolean {
     a.color !== b.color ||
     a.locked !== b.locked ||
     a.author !== b.author ||
+    Boolean(a.collapsed) !== Boolean(b.collapsed) ||
+    a.expandedW !== b.expandedW ||
+    a.expandedH !== b.expandedH ||
     JSON.stringify(a.border) !== JSON.stringify(b.border)
   );
 }
@@ -744,20 +747,33 @@ async function handleAppSyncAction(
         } as unknown as EnrichedFieldSnapshot;
       }
       const doc = loadDocFast(store, target);
+      const collapsedIds = new Set(doc.boxes.filter((b) => b.collapsed).map((b) => b.id));
+      const cardBoxById = new Map<string, string>();
       const miniNodes: Array<{ x: number; y: number; w: number; h: number; color: string; isBox?: boolean }> = [];
       for (const b of doc.boxes.slice(0, 16)) {
         miniNodes.push({ x: b.x, y: b.y, w: b.w, h: b.h, color: b.color || "paper", isBox: true });
       }
       const centerById = new Map<string, { x: number; y: number }>();
       for (const b of doc.boxes) centerById.set(b.id, { x: b.x + b.w / 2, y: b.y + b.h / 2 });
-      for (const c of doc.cards) centerById.set(c.id, { x: c.x + (c.w || 260) / 2, y: c.y + (c.h || 100) / 2 });
-      for (const c of doc.cards.slice(0, 56)) {
+      for (const c of doc.cards) {
+        if (c.boxId && collapsedIds.has(c.boxId)) {
+          cardBoxById.set(c.id, c.boxId);
+        } else {
+          centerById.set(c.id, { x: c.x + (c.w || 260) / 2, y: c.y + (c.h || 100) / 2 });
+        }
+      }
+      for (const c of doc.cards) {
+        if (c.boxId && collapsedIds.has(c.boxId)) continue;
+        if (miniNodes.length >= 72) break;
         miniNodes.push({ x: c.x, y: c.y, w: c.w || 260, h: c.h || 100, color: c.color || "paper" });
       }
       const miniWires: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
       for (const w of doc.wires.slice(0, 44)) {
-        const a = centerById.get(w.fromId);
-        const b = centerById.get(w.toId);
+        const effFrom = cardBoxById.get(w.fromId) ?? w.fromId;
+        const effTo = cardBoxById.get(w.toId) ?? w.toId;
+        if (effFrom === effTo && collapsedIds.has(effFrom)) continue;
+        const a = centerById.get(effFrom);
+        const b = centerById.get(effTo);
         if (a && b) miniWires.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
       }
       return {
@@ -789,7 +805,13 @@ async function handleAppSyncAction(
     }
     case "set_box": {
       if (!input.boxId) throw new Error("set_box requires boxId");
-      store.setBox(fieldName, { boxId: input.boxId, title: input.title, color: input.color, border: input.border });
+      store.setBox(fieldName, {
+        boxId: input.boxId,
+        title: input.title,
+        color: input.color,
+        border: input.border,
+        collapsed: input.collapsed,
+      });
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
     }

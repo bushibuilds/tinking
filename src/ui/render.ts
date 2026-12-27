@@ -492,8 +492,10 @@ export interface RenderHandlers {
   onSendAgentCard: (card: Card) => void;
   onToggleResultExpand: (cardId: string) => void;
   onFocusTermSubmit: (card: Card, command: string) => void;
-  /** Renames, recolours or restyles a box (set_box). */
-  onSetBox: (boxId: string, patch: { title?: string; color?: string; border?: Partial<BoxBorder> | null; baseText?: string }) => void;
+  /** Renames, recolours, restyles or folds/unfolds a box (set_box). */
+  onSetBox: (boxId: string, patch: { title?: string; color?: string; border?: Partial<BoxBorder> | null; collapsed?: boolean; baseText?: string }) => void;
+  /** Smoothly pans/zooms the camera to frame a box (expanding it if collapsed). */
+  onFocusBox?: (boxId: string) => void;
   /** Saves a box and its members as a reusable Blueprint. */
   onSaveBoxBlueprint?: (boxId: string) => void;
   /** Opens Present Mode scoped to this box. */
@@ -1305,6 +1307,41 @@ function badgeSizeOf(wire: Wire, isUnarmed: boolean): { text: string; w: number 
   return { text, w: compact ? 30 : Math.max(58, text.length * 6.5 + (isUnarmed ? 20 : 14)) };
 }
 
+function resolveVisibleNodeForDoc(
+  doc: EnrichedFieldSnapshot["doc"],
+  nodeId: string,
+  spatialIndex?: ClientSpatialIndex,
+): string {
+  if (spatialIndex) return spatialIndex.resolveVisibleNodeId(nodeId);
+  const c = doc.cards.find((x) => x.id === nodeId);
+  if (c?.boxId) {
+    const b = doc.boxes.find((x) => x.id === c.boxId);
+    if (b?.collapsed) return b.id;
+  }
+  return nodeId;
+}
+
+function isWireHiddenForDoc(
+  doc: EnrichedFieldSnapshot["doc"],
+  wire: Wire,
+  spatialIndex?: ClientSpatialIndex,
+): boolean {
+  if (spatialIndex) return spatialIndex.isWireHiddenByCollapse(wire);
+  const a = resolveVisibleNodeForDoc(doc, wire.fromId);
+  const b = resolveVisibleNodeForDoc(doc, wire.toId);
+  return a === b && Boolean(doc.boxes.find((x) => x.id === a)?.collapsed);
+}
+
+function isCardHiddenForDoc(
+  doc: EnrichedFieldSnapshot["doc"],
+  card: Card,
+  spatialIndex?: ClientSpatialIndex,
+): boolean {
+  if (!card.boxId) return false;
+  if (spatialIndex) return Boolean(spatialIndex.boxById.get(card.boxId)?.collapsed);
+  return Boolean(doc.boxes.find((x) => x.id === card.boxId)?.collapsed);
+}
+
 export function updateIncidentWireDom(
   svg: SVGSVGElement,
   wires: Wire[],
@@ -1317,8 +1354,17 @@ export function updateIncidentWireDom(
 
   for (const wire of wires) {
     const existing = mountedWires.get(wire.id);
-    const fromRect = getRectForNode(doc, wire.fromId, state.measuredCardHeights, state.spatialIndex);
-    const toRect = getRectForNode(doc, wire.toId, state.measuredCardHeights, state.spatialIndex);
+    if (isWireHiddenForDoc(doc, wire, state.spatialIndex)) {
+      if (existing) {
+        existing.g.remove();
+        mountedWires.delete(wire.id);
+      }
+      continue;
+    }
+    const effFromId = resolveVisibleNodeForDoc(doc, wire.fromId, state.spatialIndex);
+    const effToId = resolveVisibleNodeForDoc(doc, wire.toId, state.spatialIndex);
+    const fromRect = getRectForNode(doc, effFromId, state.measuredCardHeights, state.spatialIndex);
+    const toRect = getRectForNode(doc, effToId, state.measuredCardHeights, state.spatialIndex);
     if (!fromRect || !toRect) continue;
 
     const meta = WIRE_BADGE_MAP[wire.kind] || WIRE_BADGE_MAP.flow;
@@ -1551,8 +1597,18 @@ export function renderWires(
 
   for (let i = 0; i < wiresToRender.length; i++) {
     const wire = wiresToRender[i];
-    const fromRect = getRectForNode(doc, wire.fromId, state.measuredCardHeights, state.spatialIndex);
-    const toRect = getRectForNode(doc, wire.toId, state.measuredCardHeights, state.spatialIndex);
+    if (isWireHiddenForDoc(doc, wire, state.spatialIndex)) {
+      const stale = mountedWires.get(wire.id);
+      if (stale) {
+        stale.g.remove();
+        mountedWires.delete(wire.id);
+      }
+      continue;
+    }
+    const effFromId = resolveVisibleNodeForDoc(doc, wire.fromId, state.spatialIndex);
+    const effToId = resolveVisibleNodeForDoc(doc, wire.toId, state.spatialIndex);
+    const fromRect = getRectForNode(doc, effFromId, state.measuredCardHeights, state.spatialIndex);
+    const toRect = getRectForNode(doc, effToId, state.measuredCardHeights, state.spatialIndex);
     if (!fromRect || !toRect) {
       const stale = mountedWires.get(wire.id);
       if (stale) {
@@ -1795,12 +1851,23 @@ function boxStylePanel(boxId: string, border: BoxBorder, handlers: RenderHandler
   return panel;
 }
 
+const RUNNABLE_CHIP_LABELS: ReadonlyArray<[CardKind, string]> = [
+  ["agent", "AI"],
+  ["chat", "chat"],
+  ["data", "data"],
+  ["compute", "compute"],
+  ["shell", "sh"],
+  ["condition", "check"],
+  ["ask", "ask"],
+  ["trigger", "timer"],
+];
+
 export function renderBoxes(
   container: HTMLElement,
   state: RenderState,
   handlers: RenderHandlers,
 ): void {
-  const { doc } = state.snapshot;
+  const { doc, parsed: parsedMap } = state.snapshot;
   const boxesToRender = state.visibleBoxes ?? doc.boxes;
   const keepBoxIds = new Set<string>();
   for (let i = 0; i < boxesToRender.length; i++) keepBoxIds.add(boxesToRender[i].id);
@@ -1814,15 +1881,71 @@ export function renderBoxes(
 
   for (let i = 0; i < boxesToRender.length; i++) {
     const box = boxesToRender[i];
-    const memberCount = state.spatialIndex
-      ? (state.spatialIndex.membersByBoxId.get(box.id)?.size ?? 0)
-      : doc.cards.filter((c) => c.boxId === box.id).length;
+    const isCollapsed = Boolean(box.collapsed);
+    const members: Card[] = [];
+    if (state.spatialIndex) {
+      const mSet = state.spatialIndex.membersByBoxId.get(box.id);
+      if (mSet) {
+        for (const cid of mSet) {
+          const c = state.spatialIndex.cardById.get(cid);
+          if (c) members.push(c);
+        }
+      }
+    } else {
+      for (let k = 0; k < doc.cards.length; k++) {
+        if (doc.cards[k].boxId === box.id) members.push(doc.cards[k]);
+      }
+    }
+    const memberCount = members.length;
+    let activeCount = 0;
+    let errorCount = 0;
+    for (let k = 0; k < members.length; k++) {
+      const st = members[k].status;
+      if (st === "running" || st === "queued") activeCount++;
+      else if (st === "error") errorCount++;
+    }
+    const statusKind = activeCount > 0 ? "active" : errorCount > 0 ? "error" : "";
+
+    let previewText = "";
+    let chipsHtml = "";
+    let chipsSig = "";
+    if (isCollapsed) {
+      if (members.length === 0) {
+        previewText = "Empty box";
+      } else {
+        const sorted = [...members].sort((a, b) => a.y - b.y || a.x - b.x);
+        const topTitles = sorted.slice(0, 3).map((m) => {
+          const w = faceOf(m).words || parsedMap[m.id]?.title || "Tink";
+          return w.length > 26 ? `${w.slice(0, 25).trimEnd()}…` : w;
+        });
+        previewText = topTitles.join(" · ") + (members.length > 3 ? "…" : "");
+        const kindCounts = new Map<CardKind, number>();
+        for (let k = 0; k < members.length; k++) {
+          const kind = parsedMap[members[k].id]?.kind;
+          if (kind && kind !== "idea" && kind !== "result") {
+            kindCounts.set(kind, (kindCounts.get(kind) ?? 0) + 1);
+          }
+        }
+        if (kindCounts.size > 0) {
+          const parts: string[] = [];
+          for (const [k, label] of RUNNABLE_CHIP_LABELS) {
+            const n = kindCounts.get(k);
+            if (n) parts.push(`${n} ${label}`);
+          }
+          if (parts.length > 0) {
+            chipsSig = parts.join(" · ");
+            chipsHtml = `<span class="box-kind-chips">${escapeHtml(chipsSig)}</span>`;
+          }
+        }
+      }
+    }
+
     const isSelected = state.selectedBoxId === box.id;
     const isDropTarget = state.dropTargetBoxId === box.id;
     const boxSourceSide = state.wireSourceId === box.id ? (state.wireSourceSide ?? null) : null;
     const border = cleanBoxBorder(box.border);
     if (!isSelected && boxStyleOpenId === box.id) boxStyleOpenId = null;
-    const sig = `${box.title}|${box.color}|${JSON.stringify(border ?? null)}|${memberCount}|${isSelected}|${isDropTarget}|${boxSourceSide ?? ""}|${box.locked}`;
+    const sig = `${box.title}|${box.color}|${JSON.stringify(border ?? null)}|${memberCount}|${isSelected}|${isDropTarget}|${boxSourceSide ?? ""}|${box.locked}|${isCollapsed ? 1 : 0}|${statusKind}|${previewText}|${chipsSig}`;
 
     const existing = mountedBoxes.get(box.id);
     // A title being typed is never thrown away by a sync that arrives meanwhile.
@@ -1838,6 +1961,7 @@ export function renderBoxes(
     const el = document.createElement("div");
     el.className = "field-box";
     if (isSelected) el.classList.add("selected");
+    if (isCollapsed) el.classList.add("is-collapsed");
     if (box.locked) el.classList.add("is-locked");
     if (isDropTarget) el.classList.add("drop-target");
     el.dataset.boxId = box.id;
@@ -1849,15 +1973,42 @@ export function renderBoxes(
     el.style.width = `${box.w}px`;
     el.style.height = `${box.h}px`;
 
+    const statusDotHtml = statusKind
+      ? `<i class="box-status-dot is-${statusKind}" title="${statusKind === "active" ? `${activeCount} Tink${activeCount === 1 ? "" : "s"} running` : `${errorCount} Tink${errorCount === 1 ? "" : "s"} with error`}"></i>`
+      : "";
+    const collapseLabel = isCollapsed ? "Expand box" : "Collapse box";
+
     el.innerHTML = `
       <div class="box-header" data-box-drag="${escapeHtml(box.id)}">
+        <button type="button" class="box-ctrl-btn box-collapse-btn" data-box-collapse="${escapeHtml(box.id)}" title="${collapseLabel}" aria-label="${collapseLabel}" aria-expanded="${!isCollapsed}">${isCollapsed ? "▸" : "▾"}</button>
         <span class="box-title">${escapeHtml(box.title || "Box")}</span>
         <span class="box-meta">
+          ${statusDotHtml}
           <span>${memberCount} Tink${memberCount === 1 ? "" : "s"}</span>
+          <button type="button" class="box-ctrl-btn box-focus-btn" data-box-focus="${escapeHtml(box.id)}" title="Focus into box" aria-label="Focus into box">⤢</button>
         </span>
       </div>
+      ${isCollapsed ? `<div class="box-collapsed-body"><span class="box-collapsed-preview">${escapeHtml(previewText)}</span>${chipsHtml}</div>` : ""}
       <div class="resize-handle" data-resize-box="${escapeHtml(box.id)}"></div>
     `;
+    const collapseBtn = el.querySelector<HTMLButtonElement>("[data-box-collapse]");
+    if (collapseBtn) {
+      collapseBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      collapseBtn.addEventListener("dblclick", (e) => e.stopPropagation());
+      collapseBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        handlers.onSetBox(box.id, { collapsed: !isCollapsed });
+      });
+    }
+    const focusBtn = el.querySelector<HTMLButtonElement>("[data-box-focus]");
+    if (focusBtn) {
+      focusBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      focusBtn.addEventListener("dblclick", (e) => e.stopPropagation());
+      focusBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        handlers.onFocusBox?.(box.id);
+      });
+    }
     appendFourSidePorts(el, box.id, null, boxSourceSide, "Wire the box");
 
     if (isSelected) {
@@ -4348,7 +4499,11 @@ export function renderCards(
   handlers: RenderHandlers,
 ): void {
   const { doc, parsed: parsedMap, cardTrust } = state.snapshot;
-  const cardsToRender = state.visibleCards ?? doc.cards;
+  const rawCards = state.visibleCards ?? doc.cards;
+  const cardsToRender: Card[] = [];
+  for (let i = 0; i < rawCards.length; i++) {
+    if (!isCardHiddenForDoc(doc, rawCards[i], state.spatialIndex)) cardsToRender.push(rawCards[i]);
+  }
   const anchorId = anchorIdOf(doc);
   const keepCardIds = new Set<string>();
   for (let i = 0; i < cardsToRender.length; i++) keepCardIds.add(cardsToRender[i].id);
