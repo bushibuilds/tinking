@@ -291,7 +291,7 @@ const pdfBuild = await esbuild.build({
 });
 const pdfJs = pdfBuild.outputFiles[0].text;
 const pdfWorkerBuild = await esbuild.build({
-  entryPoints: [path.join(root, "node_modules/pdfjs-dist/build/pdf.worker.min.mjs")],
+  entryPoints: [path.join(root, "node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs")],
   bundle: true,
   format: "iife",
   platform: "browser",

@@ -3,7 +3,7 @@
  * Bundled as its own classic script (`/app/pdf.js`) with `/app/pdf.worker.js`
  * so `index.html` carries zero PDF.js bytes until a Field actually has a PDF card.
  */
-import * as pdfjsLib from "pdfjs-dist/build/pdf.min.mjs";
+import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.min.mjs";
 
 export interface ClientPdfPage {
   page: number;
@@ -38,8 +38,7 @@ function canvasToObjectUrl(canvas: HTMLCanvasElement): Promise<string> {
             resolve(canvas.toDataURL("image/png"));
           }
         },
-        "image/webp",
-        0.9,
+        "image/png",
       );
     } else {
       resolve(canvas.toDataURL("image/png"));
@@ -89,17 +88,21 @@ window.__TINKING_PDF_RENDER__ = async (url: string, maxPages = 24): Promise<Clie
       const vp = page.getViewport({ scale });
 
       const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(vp.width));
-      canvas.height = Math.max(1, Math.round(vp.height));
+      const cw = Math.max(1, Math.round(vp.width));
+      const ch = Math.max(1, Math.round(vp.height));
+      canvas.width = cw;
+      canvas.height = ch;
+      canvas.style.width = `${cw}px`;
+      canvas.style.height = `${ch}px`;
       const ctx = canvas.getContext("2d");
       if (!ctx) {
         page.cleanup();
         continue;
       }
       ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillRect(0, 0, cw, ch);
 
-      await page.render({ canvasContext: ctx, viewport: vp, canvas }).promise;
+      await page.render({ canvasContext: ctx, viewport: vp, canvas, transform: [1, 0, 0, 1, 0, 0] }).promise;
       const imgUrl = await canvasToObjectUrl(canvas);
 
       let text = "";
