@@ -5043,6 +5043,7 @@ export function renderCards(
           if (fBtn) {
             fBtn.textContent = isFocused ? "×" : "⤢";
             fBtn.title = isFocused ? "Exit fullscreen (Esc)" : "Fullscreen browser";
+            fBtn.setAttribute("aria-label", fBtn.title);
           }
           existing.el.style.height = `${Math.max(card.h || 460, 320)}px`;
         } else if (kind === "shell") {
