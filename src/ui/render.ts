@@ -4236,6 +4236,100 @@ function renderShellCardContent(
 const openChatSettings = new Set<string>();
 const openPromptCards = new Set<string>();
 
+interface ActiveChatDictation {
+  cardId: string;
+  rec: any;
+  baseText: string;
+  textarea: HTMLTextAreaElement;
+  micBtn: HTMLButtonElement;
+  autoGrow: () => void;
+  onDraftChange: (val: string) => void;
+  stopped: boolean;
+}
+let activeChatDictation: ActiveChatDictation | null = null;
+
+function stopChatDictation(cardId?: string): void {
+  const cur = activeChatDictation;
+  if (!cur || (cardId && cur.cardId !== cardId)) return;
+  cur.stopped = true;
+  activeChatDictation = null;
+  cur.micBtn.classList.remove("recording");
+  cur.micBtn.setAttribute("aria-pressed", "false");
+  cur.micBtn.title = "Voice dictation";
+  try {
+    cur.rec.stop();
+  } catch {
+    // ignore already-stopped recognizer
+  }
+}
+
+function startChatDictation(
+  cardId: string,
+  textarea: HTMLTextAreaElement,
+  micBtn: HTMLButtonElement,
+  autoGrow: () => void,
+  onDraftChange: (val: string) => void,
+): void {
+  const SpeechRec =
+    (globalThis as any).SpeechRecognition || (globalThis as any).webkitSpeechRecognition;
+  if (!SpeechRec) return;
+  stopChatDictation();
+  try {
+    const rec = new SpeechRec();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = navigator.language || "en-US";
+    const session: ActiveChatDictation = {
+      cardId,
+      rec,
+      baseText: textarea.value.trimEnd(),
+      textarea,
+      micBtn,
+      autoGrow,
+      onDraftChange,
+      stopped: false,
+    };
+    activeChatDictation = session;
+    micBtn.classList.add("recording");
+    micBtn.setAttribute("aria-pressed", "true");
+    micBtn.title = "Listening… click to stop dictation";
+    rec.onresult = (ev: any) => {
+      if (session.stopped || activeChatDictation !== session) return;
+      let finalParts = "";
+      let interimParts = "";
+      for (let i = 0; i < ev.results.length; i++) {
+        const res = ev.results[i];
+        const txt = res?.[0]?.transcript || "";
+        if (res.isFinal) finalParts += txt + " ";
+        else interimParts += txt;
+      }
+      const spoken = [finalParts.trim(), interimParts.trim()].filter(Boolean).join(" ").trim();
+      const next = [session.baseText, spoken].filter(Boolean).join(" ");
+      session.textarea.value = next;
+      session.autoGrow();
+      session.textarea.scrollTop = session.textarea.scrollHeight;
+      session.onDraftChange(next);
+    };
+    rec.onerror = (ev: any) => {
+      if (activeChatDictation !== session) return;
+      const err = ev?.error;
+      stopChatDictation(cardId);
+      if (err === "not-allowed" || err === "service-not-allowed") {
+        session.micBtn.title = "Microphone access blocked — allow mic in browser settings";
+      }
+    };
+    rec.onend = () => {
+      if (activeChatDictation === session && !session.stopped) {
+        stopChatDictation(cardId);
+        session.textarea.focus();
+      }
+    };
+    rec.start();
+  } catch {
+    stopChatDictation(cardId);
+  }
+}
+
 function renderChatCard(
   el: HTMLElement,
   card: Card,
@@ -4704,6 +4798,7 @@ function renderChatCard(
 
   const triggerSend = (forceAi = false) => {
     if (isProposal) return;
+    stopChatDictation(card.id);
     const text = textarea.value.trim();
     const wantsAi = forceAi || effAiMode === "auto" || /(?:^|\s)@ai\b/i.test(text);
     if (wantsAi && isBusy) return;
@@ -4719,9 +4814,47 @@ function renderChatCard(
       e.preventDefault();
       e.stopPropagation();
       triggerSend();
+    } else if (e.key === "Escape" && activeChatDictation?.cardId === card.id) {
+      e.preventDefault();
+      e.stopPropagation();
+      stopChatDictation(card.id);
     }
   });
   composer.appendChild(textarea);
+
+  const hasSpeechRec = Boolean(
+    (globalThis as any).SpeechRecognition || (globalThis as any).webkitSpeechRecognition,
+  );
+  if (hasSpeechRec) {
+    const micBtn = document.createElement("button");
+    micBtn.type = "button";
+    micBtn.className = "chat-mic-btn";
+    micBtn.disabled = isProposal;
+    micBtn.title = "Voice dictation";
+    micBtn.setAttribute("aria-label", "Voice dictation");
+    micBtn.setAttribute("aria-pressed", "false");
+    micBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/></svg>`;
+    if (activeChatDictation && activeChatDictation.cardId === card.id && !activeChatDictation.stopped) {
+      activeChatDictation.textarea = textarea;
+      activeChatDictation.micBtn = micBtn;
+      activeChatDictation.autoGrow = autoGrow;
+      activeChatDictation.onDraftChange = (val) => handlers.onChatDraftChange(card.id, val);
+      micBtn.classList.add("recording");
+      micBtn.setAttribute("aria-pressed", "true");
+      micBtn.title = "Listening… click to stop dictation";
+    }
+    micBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    micBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (activeChatDictation?.cardId === card.id && !activeChatDictation.stopped) {
+        stopChatDictation(card.id);
+        textarea.focus();
+      } else {
+        startChatDictation(card.id, textarea, micBtn, autoGrow, (val) => handlers.onChatDraftChange(card.id, val));
+      }
+    });
+    composer.appendChild(micBtn);
+  }
 
   if (effAiMode === "mention" && canSummonAi && !isBusy) {
     const aiBtn = document.createElement("button");

@@ -932,6 +932,9 @@ a.card-mention:hover{background:color-mix(in srgb,var(--accent-text) 16%,transpa
 .tk-side-foot button{width:36px;height:36px;flex:0 0 36px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;border:0;background:var(--accent-text);color:#fff;font:700 16px/1 var(--font-sans);cursor:pointer;transition:opacity .15s,transform .15s}
 .tk-side-foot button:hover:not([disabled]){transform:scale(1.05)}
 .tk-side-foot button[disabled]{opacity:.45;cursor:default}
+.tk-side-foot button.tk-side-mic{background:transparent;color:var(--text-secondary);border:1px solid var(--border-strong)}
+.tk-side-foot button.tk-side-mic:hover:not([disabled]){border-color:var(--accent-text);color:var(--accent-text)}
+.tk-side-foot button.tk-side-mic.recording{background:#dc2626;border-color:#dc2626;color:#fff;animation:chatMicPulse 1.35s ease-in-out infinite}
 @media (pointer:coarse){.chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),.chrome-dialog .chrome-x{min-height:44px}.chrome-dialog a:not(.btn){display:inline-flex;align-items:center;min-height:44px}}`;
 
 /**
@@ -1840,8 +1843,59 @@ function wireSideChat(): void {
   const log = h("div", { class: "tk-side-log" });
   const ta = h("textarea", { rows: "1", placeholder: "Ask your AI about this thought…" }) as HTMLTextAreaElement;
   const sendB = h("button", { type: "button", "aria-label": "Send", text: "↑" }) as HTMLButtonElement;
+  const SpeechRec = (globalThis as any).SpeechRecognition || (globalThis as any).webkitSpeechRecognition;
+  let sideRec: any = null;
+  let sideMicBtn: HTMLButtonElement | null = null;
+  const stopSideMic = () => {
+    if (!sideRec) return;
+    const r = sideRec;
+    sideRec = null;
+    sideMicBtn?.classList.remove("recording");
+    sideMicBtn?.setAttribute("aria-pressed", "false");
+    try { r.stop(); } catch {}
+  };
+  const footNodes: Node[] = [ta];
+  if (SpeechRec) {
+    sideMicBtn = h("button", { type: "button", class: "tk-side-mic", title: "Voice dictation", "aria-label": "Voice dictation", "aria-pressed": "false" }) as HTMLButtonElement;
+    sideMicBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/></svg>`;
+    sideMicBtn.addEventListener("click", () => {
+      if (sideRec) { stopSideMic(); ta.focus(); return; }
+      try {
+        const rec = new SpeechRec();
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.lang = navigator.language || "en-US";
+        const base = ta.value.trimEnd();
+        sideRec = rec;
+        sideMicBtn!.classList.add("recording");
+        sideMicBtn!.setAttribute("aria-pressed", "true");
+        rec.onresult = (ev: any) => {
+          if (sideRec !== rec) return;
+          let fin = "", inter = "";
+          for (let i = 0; i < ev.results.length; i++) {
+            const res = ev.results[i];
+            const txt = res?.[0]?.transcript || "";
+            if (res.isFinal) fin += txt + " "; else inter += txt;
+          }
+          const spoken = [fin.trim(), inter.trim()].filter(Boolean).join(" ").trim();
+          ta.value = [base, spoken].filter(Boolean).join(" ");
+          ta.dispatchEvent(new Event("input"));
+        };
+        rec.onerror = () => stopSideMic();
+        rec.onend = () => { if (sideRec === rec) { stopSideMic(); ta.focus(); } };
+        rec.start();
+      } catch { stopSideMic(); }
+    });
+    footNodes.push(sideMicBtn);
+  }
+  footNodes.push(sendB);
+  sendB.addEventListener("click", () => stopSideMic(), true);
+  ta.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) stopSideMic();
+    else if (e.key === "Escape" && sideRec) { e.preventDefault(); stopSideMic(); }
+  }, true);
   const titleWrap = h("div", { class: "tk-side-title" }, h("b", { text: "✦ Your AI" }), h("span", { class: "tk-side-badge", text: "private" }));
-  drawer.append(h("div", { class: "tk-side-hd" }, titleWrap, pill, closeB), cfg, log, h("div", { class: "tk-side-foot" }, ta, sendB));
+  drawer.append(h("div", { class: "tk-side-hd" }, titleWrap, pill, closeB), cfg, log, h("div", { class: "tk-side-foot" }, ...footNodes));
 
   log.addEventListener("scroll", () => {
     pinnedBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
@@ -2370,7 +2424,7 @@ body.fs .chat-turn-assistant{max-width:100%;font-size:15px;line-height:1.68}
 body.fs .chat-turn-user{font-size:14.5px;padding:10px 15px;border-radius:18px 18px 4px 18px}
 body.fs .chat-composer{width:100%;max-width:780px;margin:0 auto;border-top:0;background:transparent;padding:8px 18px calc(14px + env(safe-area-inset-bottom))}
 body.fs .chat-composer-input{padding:11px 16px;border-radius:22px;font-size:15px;max-height:160px;box-shadow:0 2px 12px rgba(0,0,0,0.08)}
-body.fs .chat-send-btn,body.fs .chat-ai-btn{width:40px;height:40px;font-size:16px}
+body.fs .chat-send-btn,body.fs .chat-ai-btn,body.fs .chat-mic-btn{width:40px;height:40px;font-size:16px}
 body.fs .chat-icon-btn{width:34px;height:34px;font-size:15px}
 @media (max-width:719px){
   body.fs .chat-card-header{padding:calc(8px + env(safe-area-inset-top)) 12px 8px;gap:6px}
@@ -2381,7 +2435,7 @@ body.fs .chat-icon-btn{width:34px;height:34px;font-size:15px}
   body.fs .chat-turn-assistant{font-size:15px;line-height:1.62}
   body.fs .chat-composer{padding:6px 10px calc(10px + env(safe-area-inset-bottom));gap:6px}
   body.fs .chat-composer-input{font-size:16px;padding:10px 14px;border-radius:20px}
-  body.fs .chat-send-btn,body.fs .chat-ai-btn{width:40px;height:40px}
+  body.fs .chat-send-btn,body.fs .chat-ai-btn,body.fs .chat-mic-btn{width:40px;height:40px}
   body.fs .chat-icon-btn{width:38px;height:38px;font-size:16px}
 }`;
   style.textContent = (CSS + FS_CHAT_CSS).replace(/\n/g, "");

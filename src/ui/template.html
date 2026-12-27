@@ -500,6 +500,11 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .chat-composer-input:disabled{opacity:0.55;cursor:not-allowed}
 .chat-ai-btn{width:34px;height:34px;padding:0;border-radius:50%;border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-secondary);font-size:13px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 .chat-ai-btn:hover{border-color:var(--accent);color:var(--accent-text);background:var(--accent-soft)}
+.chat-mic-btn{width:34px;height:34px;padding:0;border-radius:50%;border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-secondary);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;transition:background .15s,color .15s,border-color .15s,box-shadow .15s}
+.chat-mic-btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent-text);background:var(--accent-soft)}
+.chat-mic-btn:disabled{opacity:0.4;cursor:not-allowed}
+.chat-mic-btn.recording{background:var(--danger);border-color:var(--danger);color:#fff;animation:chatMicPulse 1.35s ease-in-out infinite}
+@keyframes chatMicPulse{0%,100%{box-shadow:0 0 0 0 rgba(220,38,38,0.45)}50%{box-shadow:0 0 0 6px rgba(220,38,38,0)}}
 .chat-send-btn{width:34px;height:34px;padding:0;border-radius:50%;border:none;background:var(--accent);color:#fff;font-size:15px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 .chat-send-btn:disabled{opacity:0.4;cursor:not-allowed}
 .chat-send-btn.stop{background:var(--danger);font-size:11px}

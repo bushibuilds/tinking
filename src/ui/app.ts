@@ -4484,7 +4484,7 @@ function exitFocusMode(): void {
   if (restore) {
     if (wasFs) {
       camera = { ...restore };
-      applyCamera();
+      applyCameraTransform();
       renderAll();
     } else {
       animateCameraTo(restore, FOCUS_ANIM_MS);
