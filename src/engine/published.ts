@@ -6,7 +6,7 @@
 // from the fields listed here, checked one by one; anything else is dropped. Shapes that cannot
 // be a published Field are refused with one plain sentence (PublishRefusal).
 import { BRAND, CARD_COLORS, DEFAULT_AGENT_H, DEFAULT_CARD_H, DEFAULT_CHAT_H, DEFAULT_TERM_H, WIRE_KINDS } from "../constants.js";
-import { parseCard } from "./parser.js";
+import { collectWiredSubgraph, parseCard } from "./parser.js";
 import { originalFilename } from "./picture-about.js";
 import { fieldHeadline, fieldTitle, headingOf } from "./headline.js";
 import { anchorOf, cleanDeep } from "./anchor.js";
@@ -831,6 +831,9 @@ export function commandReach(p: { cards: ReachCard[]; wires: Array<{ fromId: str
     if (pc.kind !== "agent" && pc.kind !== "chat") return false;
     const opt = pc.agentSpec?.rawAttrs?.sees?.toLowerCase();
     const scope = opt && SCOPES.has(opt) ? opt : wires.some((w) => w.kind === "context") ? "wired" : c.boxId ? "box" : "none";
+    if (scope === "wired") {
+      return collectWiredSubgraph(p, c.id, { kindOf: (x) => parsed.get(x.id)!.kind }).hits.some((h) => tainted(h.card.id));
+    }
     if (scope === "box") return (members.get(c.boxId ?? "") ?? []).some((m) => m.id !== c.id && !ownAnswer(m, c.id) && tainted(m.id));
     if (scope === "field") return p.cards.some((m) => m.id !== c.id && !ownAnswer(m, c.id) && tainted(m.id));
     return false;

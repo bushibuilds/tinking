@@ -659,3 +659,129 @@ export function isOptionsOnlyChange(prev: string, next: string): boolean {
   const sb = splitCommandOptions(next);
   return !!sa && !!sb && sa.word === sb.word && sa.rest === sb.rest;
 }
+
+export interface WiredSubgraphHit<C> {
+  card: C;
+  hop: number;
+  viaBoxId?: string;
+}
+
+export interface WiredSubgraphEdge {
+  fromId: string;
+  toId: string;
+  kind: string;
+}
+
+/**
+ * Walks the wired context subgraph feeding `targetId` (BFS):
+ * - Hop 1: incoming `context` wires into `targetId` (plus `extraDirectFromIds` for unsaved Studio drafts).
+ * - Hop 2+ (when `transitive !== false`): from any non-AI (`agent`/`chat`) card or box reached so far,
+ *   follows all connected wires in either direction, stopping at other `agent`/`chat` cards so sibling
+ *   AI prompts sharing an input never cross-contaminate. Excludes `targetId` and its own answer cards.
+ */
+export function collectWiredSubgraph<
+  C extends { id: string; text: string; boxId?: string | null; x?: number; y?: number; author?: string; meta?: { sourceStepId?: string } },
+>(
+  doc: {
+    cards: readonly C[];
+    wires: readonly { fromId: string; toId: string; kind: string }[];
+    boxes?: readonly { id: string }[];
+  },
+  targetId: string,
+  opts?: {
+    kindOf?: (c: C) => CardKind;
+    extraDirectFromIds?: readonly string[];
+    transitive?: boolean;
+  },
+): { hits: Array<WiredSubgraphHit<C>>; edges: WiredSubgraphEdge[] } {
+  const transitive = opts?.transitive !== false;
+  const getKind = opts?.kindOf ?? ((c: C) => parseCard(c.text).kind);
+  const isAi = (c: C) => {
+    const k = getKind(c);
+    return k === "agent" || k === "chat";
+  };
+  const isOwnAnswer = (c: C) => c.meta?.sourceStepId === targetId && c.author !== "user";
+
+  const cardById = new Map<string, C>();
+  const boxIds = new Set<string>((doc.boxes ?? []).map((b) => b.id));
+  const membersByBox = new Map<string, C[]>();
+  for (const c of doc.cards) {
+    cardById.set(c.id, c);
+    if (c.boxId) {
+      boxIds.add(c.boxId);
+      let arr = membersByBox.get(c.boxId);
+      if (!arr) membersByBox.set(c.boxId, (arr = []));
+      arr.push(c);
+    }
+  }
+  for (const arr of membersByBox.values()) {
+    arr.sort((a, b) => (a.y ?? 0) - (b.y ?? 0) || (a.x ?? 0) - (b.x ?? 0));
+  }
+
+  const hits: Array<WiredSubgraphHit<C>> = [];
+  const seenCards = new Set<string>([targetId]);
+  const seenBoxes = new Set<string>();
+  const queue: Array<{ id: string; isBox: boolean; hop: number }> = [];
+
+  const acceptNode = (nodeId: string, hop: number): void => {
+    if (!nodeId || nodeId === targetId) return;
+    if (boxIds.has(nodeId)) {
+      if (seenBoxes.has(nodeId)) return;
+      seenBoxes.add(nodeId);
+      if (transitive) queue.push({ id: nodeId, isBox: true, hop });
+      for (const m of membersByBox.get(nodeId) ?? []) {
+        if (seenCards.has(m.id) || isOwnAnswer(m)) continue;
+        if (hop > 1 && isAi(m)) continue;
+        seenCards.add(m.id);
+        hits.push({ card: m, hop, viaBoxId: nodeId });
+        if (transitive && !isAi(m)) queue.push({ id: m.id, isBox: false, hop });
+      }
+      return;
+    }
+    const c = cardById.get(nodeId);
+    if (!c || seenCards.has(c.id) || isOwnAnswer(c)) return;
+    if (hop > 1 && isAi(c)) return;
+    seenCards.add(c.id);
+    hits.push({ card: c, hop });
+    if (transitive && !isAi(c)) queue.push({ id: c.id, isBox: false, hop });
+  };
+
+  for (const w of doc.wires) {
+    if (w.toId === targetId && w.kind === "context") acceptNode(w.fromId, 1);
+  }
+  if (opts?.extraDirectFromIds) {
+    for (const fid of opts.extraDirectFromIds) acceptNode(fid, 1);
+  }
+
+  if (transitive && queue.length > 0) {
+    const adj = new Map<string, string[]>();
+    const link = (a: string, b: string) => {
+      let list = adj.get(a);
+      if (!list) adj.set(a, (list = []));
+      list.push(b);
+    };
+    for (const w of doc.wires) {
+      if (w.fromId === w.toId) continue;
+      link(w.fromId, w.toId);
+      link(w.toId, w.fromId);
+    }
+    for (let qi = 0; qi < queue.length; qi++) {
+      const cur = queue[qi]!;
+      for (const nb of adj.get(cur.id) ?? []) {
+        if (nb === targetId) continue;
+        acceptNode(nb, cur.hop + 1);
+      }
+    }
+  }
+
+  const edges: WiredSubgraphEdge[] = [];
+  if (hits.some((h) => h.hop > 1)) {
+    const inSubgraph = (id: string) => id === targetId || (seenCards.has(id) && id !== targetId) || seenBoxes.has(id);
+    for (const w of doc.wires) {
+      if (w.fromId !== w.toId && inSubgraph(w.fromId) && inSubgraph(w.toId)) {
+        edges.push({ fromId: w.fromId, toId: w.toId, kind: w.kind });
+      }
+    }
+  }
+  return { hits, edges };
+}

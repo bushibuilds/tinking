@@ -91,7 +91,7 @@ import {
   type LaterVideo,
 } from "./media.js";
 import { cleanAbout } from "./picture-about.js";
-import { appendAgentFollowUp, isOptionsOnlyChange, parseCard, lastBreak, toggleTodoInText, trimEnds } from "./parser.js";
+import { appendAgentFollowUp, collectWiredSubgraph, isOptionsOnlyChange, parseCard, lastBreak, toggleTodoInText, trimEnds } from "./parser.js";
 import { nextTriggerAt } from "./trigger.js";
 import {
   AI_PICTURE_TYPES,
@@ -1720,7 +1720,10 @@ export class ScopeIndex {
     type Segment = { kind: "cards"; infos: PicInfo[] } | { kind: "box"; boxId: string };
     const segments: Segment[] = [];
     addCard(card);
-    if (mode !== "none") {
+    if (mode === "wired") {
+      const { hits } = collectWiredSubgraph(this.doc, card.id, { kindOf: (c) => parseCard(c.text).kind });
+      for (const h of hits) addCard(h.card);
+    } else if (mode !== "none") {
       for (const w of ctx) {
         if (w.fromId === card.id) continue;
         if (boxIds.has(w.fromId)) {
@@ -1846,17 +1849,9 @@ export class ScopeIndex {
           ? { mode, count: 0 }
           : { mode, boxId: card.boxId, count: Math.max(0, (counts!.get(card.boxId) ?? 1) - 1 - this.ownAnswers(card, card.boxId)) };
     } else {
-      // wired: each context source card, or every member of a context source box
-      let count = 0;
-      for (const w of ctx) {
-        if (w.fromId === card.id) continue;
-        if (this.boxIds!.has(w.fromId)) {
-          count += (counts!.get(w.fromId) ?? 0) - (card.boxId === w.fromId ? 1 : 0);
-        } else {
-          count += 1;
-        }
-      }
-      sc = { mode, count };
+      // wired: transitive connected subgraph from incoming context wires
+      const { hits } = collectWiredSubgraph(this.doc, card.id, { kindOf: (c) => parseCard(c.text).kind });
+      sc = { mode, count: hits.length };
     }
     const { sent, total } = this.pictureCounts(card, parsed, mode, ctx);
     if (total > 0) {
@@ -2269,10 +2264,12 @@ export function compileSubgraph(
   const pushEntry = (
     source: Card,
     viaBox?: string,
+    includeOutputPreview = false,
   ): void => {
     if (usedChars >= MAX_TOTAL_SUBGRAPH_CHARS) return;
     if (source.id === card.id) return;
     if (ownAnswer(source)) return;
+    if (includedIds.has(source.id)) return;
     includedIds.add(source.id);
     const p = parseCard(source.text);
     const trusted = ownText(source);
@@ -2294,7 +2291,17 @@ export function compileSubgraph(
         ? `${source.text}\n\nLatest Chat Output:\n${chatOutput}`
         : source.text;
     const { text, truncatedChars } = truncateText(rawSourceText, limit);
-    usedChars += text.length;
+    let outputPreview: string | undefined;
+    if (
+      includeOutputPreview &&
+      chatOutput === null &&
+      source.lastOutput !== null &&
+      source.lastOutput !== undefined &&
+      p.kind !== "idea"
+    ) {
+      outputPreview = formatOutputPreview(source.lastOutput, 200);
+    }
+    usedChars += text.length + (outputPreview?.length ?? 0);
     if (trusted && chatOutput !== null) {
       const room = Math.min(MAX_NEIGHBOR_CARD_CHARS, Math.max(0, MAX_TOTAL_SUBGRAPH_CHARS - usedChars));
       if (room > 0) {
@@ -2321,13 +2328,27 @@ export function compileSubgraph(
       ...(viaBox ? { viaBox } : {}),
       text,
       truncatedChars,
+      ...(outputPreview ? { outputPreview } : {}),
       ...cardContextMeta(source, p),
     };
 
-    if (trusted) {
-      trustedContext.push(entry);
-    } else {
+    if (!trusted) {
       untrustedNotes.push(entry);
+    } else if (outputPreview && !ownOutput(source)) {
+      delete entry.outputPreview;
+      trustedContext.push(entry);
+      untrustedNotes.push({
+        sourceId: source.id,
+        title: `Output of ${p.title}`,
+        author: outputAuthor(source, p.kind),
+        trusted: false,
+        ...(viaBox ? { viaBox } : {}),
+        text: outputPreview,
+        truncatedChars: 0,
+        outputOnly: true,
+      });
+    } else {
+      trustedContext.push(entry);
     }
     collectMedia(source, trusted, false, p.title);
   };
@@ -2340,22 +2361,17 @@ export function compileSubgraph(
     return n;
   };
 
+  let wiredEdges: Array<{ fromId: string; toId: string; kind: string }> = [];
   if (scopeMode !== "none") {
-    for (const w of contextWires) {
-      const srcCard = doc.cards.find((c) => c.id === w.fromId);
-      if (srcCard) {
-        pushEntry(srcCard);
-        continue;
-      }
-      const srcBox = doc.boxes.find((b) => b.id === w.fromId);
-      if (srcBox) {
-        const members = doc.cards
-          .filter((c) => c.boxId === srcBox.id)
-          .sort((a, b) => a.y - b.y || a.x - b.x);
-        for (const m of members) {
-          pushEntry(m, boxName(srcBox));
-        }
-      }
+    const boxMap = new Map(doc.boxes.map((b) => [b.id, b]));
+    const { hits, edges } = collectWiredSubgraph(doc, cardId, {
+      kindOf: (c) => parseCard(c.text).kind,
+      transitive: scopeMode === "wired",
+    });
+    wiredEdges = edges;
+    for (const h of hits) {
+      const b = h.viaBoxId ? boxMap.get(h.viaBoxId) : h.hop > 1 && h.card.boxId ? boxMap.get(h.card.boxId) : undefined;
+      pushEntry(h.card, b ? boxName(b) : undefined, h.hop > 1);
     }
   }
 
@@ -2605,6 +2621,11 @@ export function compileSubgraph(
   }
 
   // Where the cards it reads are, so its answer can be arranged among them (answer.ts, the @ mark).
+  if (wiredEdges.length > 0) {
+    const safeId = (s: string) => s.replace(/[^A-Za-z0-9_.:-]/g, "");
+    const edgeLines = wiredEdges.slice(0, 120).map((e) => `- ${safeId(e.fromId)} -> ${safeId(e.toId)} (${safeId(e.kind)})`);
+    sections.push(`## Wired Connections\n${edgeLines.join("\n")}`);
+  }
   if (!opts.localPrompt) {
     const layout = layoutSection(doc, card, [...trustedContext, ...untrustedNotes].filter((e) => !e.outputOnly).map((e) => e.sourceId));
     if (layout) sections.push(layout);

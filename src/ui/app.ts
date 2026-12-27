@@ -14,7 +14,7 @@ import {
   WIRE_KINDS,
 } from "../constants.js";
 import { cleanProvenance, cleanTextStyle, isDarkBackdrop, nextBoxBorder, parseButton, parseFieldBackdrop } from "../types.js";
-import { appendAgentFollowUp } from "../engine/parser.js";
+import { appendAgentFollowUp, collectWiredSubgraph } from "../engine/parser.js";
 import type {
   AttachmentItem,
   Box,
@@ -2888,6 +2888,7 @@ function draftScope(text: string): { scope: CardScope; wiredIn: number } {
   const id = studioCardId;
   let wiredIn = 0;
   let contextIn = 0;
+  const extraDirectFromIds: string[] = [];
   const draftKind = matchCommand(text.trimStart().split("\n")[0] || "")?.command?.kind;
   if (id) {
     for (const w of spatialIndex.getIncidentWires(id)) {
@@ -2901,11 +2902,21 @@ function draftScope(text: string): { scope: CardScope; wiredIn: number } {
     const fromKind = !fromBox ? snapshot.parsed[pendingStudioWire.fromId]?.kind : undefined;
     if (fromBox || ((draftKind === "agent" || draftKind === "chat") && (!fromKind || fromKind === "idea"))) {
       contextIn = 1;
+      extraDirectFromIds.push(pendingStudioWire.fromId);
     }
   } else if (studioIsNewDraft && pendingContextIds.length > 0 && draftKind === "agent") {
     wiredIn = pendingContextIds.length;
     contextIn = pendingContextIds.length;
+    extraDirectFromIds.push(...pendingContextIds);
   }
+  const transitiveCount =
+    contextIn > 0
+      ? collectWiredSubgraph(snapshot.doc, id || "__draft__", {
+          kindOf: (c) => snapshot.parsed[c.id]?.kind ?? parseCard(c.text).kind,
+          ...(extraDirectFromIds.length ? { extraDirectFromIds } : {}),
+        }).hits.length
+      : wiredIn;
+  if (transitiveCount > 0) wiredIn = transitiveCount;
   const card = id ? spatialIndex.cardById.get(id) : null;
   const boxId =
     card?.boxId ??
@@ -2951,7 +2962,7 @@ function syncStudioScopeBar(scope: CardScope | undefined, wiredIn: number): void
   const opts: Array<{ mode: ScopeMode; label: string; title: string }> = [
     { mode: "none", label: "Nothing else", title: "AI sees only this prompt" },
     ...(wiredIn > 0 || scope.mode === "wired"
-      ? [{ mode: "wired" as ScopeMode, label: `Wired (${wiredIn})`, title: "AI sees Tinks wired into this one" }]
+      ? [{ mode: "wired" as ScopeMode, label: `Wired (${wiredIn})`, title: "AI sees Tinks wired into this one and their connected chain" }]
       : []),
     ...(boxId
       ? [{ mode: "box" as ScopeMode, label: `This box (${boxCount})`, title: "AI sees other Tinks in this box" }]

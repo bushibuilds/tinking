@@ -215,6 +215,44 @@ describe("2. Scope: what an AI card sees", () => {
     });
   });
 
+  it("transitive wired scope walks the connected chain, handles cycles, and stops at sibling AI cards", async () => {
+    await withTemp((store) => {
+      store.batch("chain", {
+        author: "user",
+        cards: [
+          { id: "s1", text: "Screen 1: Social Ad Landing", x: 100, y: 100 },
+          { id: "s2", text: "Screen 2: ZIP Fallback", x: 500, y: 100 },
+          { id: "s3", text: "Screen 3: Receipt View", x: 900, y: 100 },
+          { id: "n1", text: "Why Screen 1 Converts Cold Clicks", x: 100, y: 400 },
+          { id: "ai_org", text: "/ai [harness=mock-scope] Organize the screenshots", x: 100, y: -200 },
+          { id: "sibling_ai", text: "/ai [harness=mock-scope] Unrelated sibling prompt", x: -400, y: 100 },
+          { id: "sibling_note", text: "Unrelated branch on other side of sibling AI", x: -800, y: 100 },
+          { id: "island", text: "Disconnected island note", x: 2000, y: 900 },
+        ],
+        wires: [
+          { fromId: "s1", toId: "ai_org", kind: "context" },
+          { fromId: "s1", toId: "s2", kind: "context" },
+          { fromId: "s2", toId: "s3", kind: "flow" },
+          { fromId: "s3", toId: "s1", kind: "dep" }, // cycle
+          { fromId: "s1", toId: "n1", kind: "context" },
+          { fromId: "s1", toId: "sibling_ai", kind: "context" },
+          { fromId: "sibling_note", toId: "sibling_ai", kind: "context" },
+        ],
+      });
+      const snap = store.enrich(store.loadReadOnly("chain"));
+      assert.deepEqual(card(snap.doc, "ai_org").meta?.scope, { mode: "wired", count: 4 });
+      const step = compileSubgraph(snap.doc, "ai_org", undefined);
+      assert.equal(step.sawCount, 4);
+      assert.deepEqual(step.trustedContext.map((e) => e.sourceId), ["s1", "s2", "s3", "n1"]);
+      assert.ok(step.promptEnvelope.includes("You can see 4 cards wired into it."));
+      assert.ok(step.promptEnvelope.includes("## Wired Connections"));
+      assert.ok(step.promptEnvelope.includes("- s1 -> s2 (context)"));
+      assert.ok(!step.promptEnvelope.includes("sibling_ai"));
+      assert.ok(!step.promptEnvelope.includes("Unrelated branch"));
+      assert.ok(!step.promptEnvelope.includes("Disconnected island"));
+    });
+  });
+
   it("cards that produced output carry a short output preview", async () => {
     await withTemp(async (store, supervisor, dir) => {
       store.batch("prev", {

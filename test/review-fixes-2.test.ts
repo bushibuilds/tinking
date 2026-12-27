@@ -119,6 +119,14 @@ describe("Review fixes, second round", () => {
         ),
         { cmp: true, a1: true, a2: true, a3: true, calm: false },
       ],
+      [
+        "transitive wired chain: /sh ← context ← note1 → context → note2 → context → /ai",
+        doc(
+          [sh(), card("n1", "note 1", { x: 300 }), card("n2", "note 2", { x: 600 }), card("ai", "/ai summarize chain", { x: 900 }), card("sib", "/ai sibling", { x: 300, y: 400 })],
+          [wire("w1", "n1", "sh", "context"), wire("w2", "n1", "n2", "context"), wire("w3", "n2", "ai", "context"), wire("w4", "n1", "sib", "context")],
+        ),
+        { ai: true, sib: true },
+      ],
     ];
     for (const [name, d, expected] of cases) {
       it(`kernel and runtime agree: ${name}`, () => {
