@@ -9187,10 +9187,21 @@ function loadRare(): Promise<typeof rareMod> {
     if (typeof rareMod.openKeys === "function") return (rareNow = rareMod);
     const g = globalThis as unknown as { __tinkRare?: typeof rareMod };
     if (!g.__tinkRare) {
-      const s = document.createElement("script");
-      s.textContent = await transport.readPageScript("rare.js");
-      document.head.append(s);
-      s.remove();
+      if (__SITE__) {
+        await new Promise<void>((resolve, reject) => {
+          const s = document.createElement("script");
+          s.src = "/app/rare.js";
+          s.async = true;
+          s.onload = () => resolve();
+          s.onerror = () => reject(new Error("rare.js load failed"));
+          document.head.append(s);
+        });
+      } else {
+        const s = document.createElement("script");
+        s.textContent = await transport.readPageScript("rare.js");
+        document.head.append(s);
+        s.remove();
+      }
     }
     if (!g.__tinkRare) throw new Error("not here");
     return (rareNow = g.__tinkRare);

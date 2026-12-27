@@ -91,6 +91,8 @@ export interface AppSyncRequest {
   color?: string;
   /** set_box: the box's edge (keys named change; null puts the default back). */
   border?: Record<string, unknown> | null;
+  /** set_box: fold/unfold the box into a compact summary node on the canvas. */
+  collapsed?: boolean;
   /** answer_ask: a chosen option (`answer`) or a typed answer (`text`). */
   answer?: string;
   card?: PutCardInput;

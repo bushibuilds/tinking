@@ -540,6 +540,11 @@ export interface Box {
   titleOrigin?: "command" | "model";
   /** How its edge looks; absent: a thin solid line in its colour, rounded, no fill. */
   border?: BoxBorder;
+  /** True when folded into a compact summary block on the canvas (members hidden in place, boundary wires routed to box). */
+  collapsed?: boolean;
+  /** Remembered expanded width/height before collapsing so expanding restores the exact spatial footprint. */
+  expandedW?: number;
+  expandedH?: number;
 }
 
 /** A box's edge. Each key is optional; a missing key is the default (solid, thin, rounded, off). */
@@ -594,6 +599,8 @@ export interface Wire {
   armedHash: string | null;
   /** Set when a run or an agent wrote this label, as a Tink's textOrigin is. */
   labelOrigin?: "command" | "model";
+  /** True when upstream edits/completions should automatically trigger a downstream AI/command run (reactive pulse mode). */
+  live?: boolean;
 }
 
 export interface CameraState {
@@ -940,6 +947,7 @@ export interface PutBoxInput {
   author?: Author;
   /** Its edge: the keys named change (unknown values are ignored); null puts the default back. */
   border?: BoxBorder | null;
+  collapsed?: boolean;
   /** As PutCardInput.origin. */
   origin?: "command" | "model";
 }
@@ -952,6 +960,7 @@ export interface PutWireInput {
   toSide?: WireSide;
   kind?: WireKind;
   label?: string;
+  live?: boolean;
   author?: Author;
   /** As PutCardInput.origin. */
   origin?: "command" | "model";
