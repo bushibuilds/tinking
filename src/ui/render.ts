@@ -2843,9 +2843,11 @@ function renderBrowserCardSegment(
     const iframe = document.createElement("iframe");
     iframe.className = "fw-browser-iframe";
     iframe.src = currentUrl;
-    iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox");
+    iframe.setAttribute(
+      "sandbox",
+      "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads",
+    );
     iframe.setAttribute("referrerpolicy", "no-referrer");
-    iframe.loading = "lazy";
     iframe.title = currentUrl;
     const shield = document.createElement("div");
     shield.className = "fw-browser-shield";
@@ -2934,7 +2936,10 @@ function renderBrowserCardSegment(
   if (currentUrl && !blockedStranger) {
     const foot = document.createElement("div");
     foot.className = "fw-browser-foot";
-    foot.innerHTML = `<span>Sites that block iframes appear blank</span><span>Use ↗ to open directly</span>`;
+    const isMixedLocal = typeof window !== "undefined" && window.location.protocol === "https:" && /^http:\/\//i.test(currentUrl);
+    foot.innerHTML = isMixedLocal
+      ? `<span>Safari blocks local http:// frames inside https://</span><span>Use Chrome/Brave or ↗</span>`
+      : `<span>Sites that block iframes appear blank</span><span>Use ↗ to open directly</span>`;
     root.appendChild(foot);
   }
 
@@ -5004,6 +5009,13 @@ export function renderCards(
         stack.appendChild(renderBrowserCardSegment(card, browserSpec, handlers, isFocused));
         body.appendChild(stack);
         el.appendChild(body);
+        appendFourSidePorts(el, card.id, snapSide, sourceSide);
+        appendCardResizeHandles(el, card.id);
+        if (existing) replaceTink(existing.el, el);
+        else container.appendChild(el);
+        mountedCards.set(card.id, { el, sig: contentSig });
+        newlyMounted.push({ id: card.id, el });
+        continue;
       } else if (framelessImg) {
         el.classList.add("no-head");
         const body = document.createElement("div");
