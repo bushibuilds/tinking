@@ -41,7 +41,7 @@ The first line decides what a Tink is: a note, a drawing, or a kind that works.
 | `/ai` `/agent`, `/claude`, `/codex`, `/agy`, `/chat` | [an AI](ai.md) | on your computer |
 | `/sh`, `/term` | [a command](sh.md) | on your computer |
 | `/button` `/btn` | a button | no |
-| `/math`, `/code`, `/portal`, `/map`, `/cite`, `/web`, `/social`, `/music`, `/pdf`, `/slides`, `/notes`, `/voice`, `/video`, `/3d`, `/sketch` | a drawing | no |
+| `/math`, `/code`, `/portal`, `/map`, `/cite`, `/web`, `/browser`, `/social`, `/music`, `/pdf`, `/slides`, `/notes`, `/voice`, `/video`, `/3d`, `/sketch` | a drawing | no |
 
 ## Notes
 
@@ -63,6 +63,7 @@ Each draws something on the Tink and never runs an AI. Saving turns most into th
 | `/map` `/place` `/geo` | `lat, lon (Label)`, a map link, or a place | a `📍` line, the link, or a search link | the place |
 | `/cite` `/arxiv` `/doi` `/pubmed` | an arXiv id, a DOI, `pmid:<id>` | its link | authors, year, abstract |
 | `/web` `/article` | an address (`host.tld/path` gets `https://`) | the address | up to 10,000 characters of the article |
+| `/browser` `/preview` `/site` `/iframe` | an `https://` or `http://localhost:PORT` address (optional `[mobile]` or `[tablet]`) | an in-app browser frame with address bar, reload, Desktop/Mobile/Tablet viewport switcher, and fullscreen focus | the address |
 | `/social` `/post` | a post on X, Bluesky, Reddit, TikTok, Instagram | the link | the post |
 | `/music` `/spotify` `/podcast` | a Spotify, SoundCloud or Podcasts link | the link | the title |
 | `/pdf` `/quote` | a PDF, or its link | the link | the PDF, to a program that reads PDFs |
@@ -77,7 +78,7 @@ At tinking.app a link is drawn from the address alone, a place name is not looke
 
 As the slash menu lists them:
 
-<!-- commands: math code portal map cite web social music pdf slides notes voice video 3d sketch -->
+<!-- commands: math code portal map cite web browser social music pdf slides notes voice video 3d sketch -->
 
 ## Button
 

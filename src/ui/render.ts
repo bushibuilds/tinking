@@ -492,6 +492,8 @@ export interface RenderHandlers {
   onSendAgentCard: (card: Card) => void;
   onToggleResultExpand: (cardId: string) => void;
   onFocusTermSubmit: (card: Card, command: string) => void;
+  onBrowserNavigate?: (card: Card, nextUrl: string, vp?: "desktop" | "mobile" | "tablet") => void;
+  onToggleBrowserFocus?: (card: Card) => void;
   /** Renames, recolours, restyles or folds/unfolds a box (set_box). */
   onSetBox: (boxId: string, patch: { title?: string; color?: string; border?: Partial<BoxBorder> | null; collapsed?: boolean; baseText?: string }) => void;
   /** Smoothly pans/zooms the camera to frame a box (expanding it if collapsed). */
@@ -2672,6 +2674,271 @@ function parseClientRichLinkFallback(rawLine: string): UnfurledLink | null {
 export const isPortalOrMapLine = (t: string): boolean =>
   /^\/(?:portal|board|field|doorway)(?=(\s+))\1(?:@[a-zA-Z0-9][a-zA-Z0-9-]{1,30}\/)?[a-zA-Z0-9_ -]+$/i.test(t) || /^(?:📍|geo:|\/(?:map|location|place|geo)\b)\s*\S.*$/i.test(t);
 
+export type BrowserViewportMode = "desktop" | "mobile" | "tablet";
+export interface BrowserCardSpec {
+  url: string;
+  vp: BrowserViewportMode;
+}
+
+export function normalizeBrowserUrl(raw: string): string {
+  const s = (raw || "").trim();
+  if (!s) return "";
+  if (/^(?:javascript|data|vbscript|file|blob):/i.test(s)) return "";
+  let candidate = s;
+  if (!/^https?:\/\//i.test(candidate)) {
+    if (/^(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?(?:\/|$)/i.test(candidate)) {
+      candidate = `http://${candidate}`;
+    } else if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:[/?#]|$)/i.test(candidate)) {
+      candidate = `https://${candidate}`;
+    } else {
+      return "";
+    }
+  }
+  try {
+    const u = new URL(candidate);
+    if (u.protocol === "https:") return u.toString();
+    if (u.protocol === "http:" && /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0)$/i.test(u.hostname)) return u.toString();
+    if (!__SITE__ && u.protocol === "http:") return u.toString();
+    return "";
+  } catch {
+    return "";
+  }
+}
+
+export function extractBrowserCardSpec(text: string): BrowserCardSpec | null {
+  const first = (text || "").trimStart().split(/\r?\n/)[0]?.trim() || "";
+  const m = first.match(/^\/(?:browser|preview|site|iframe)(?:\s+\[([^\]]*)\])?(?:\s+(.*))?$/i);
+  if (!m) return null;
+  const opts = (m[1] || "").toLowerCase();
+  const vp: BrowserViewportMode = opts.includes("mobile") ? "mobile" : opts.includes("tablet") ? "tablet" : "desktop";
+  const rest = (m[2] || "").trim();
+  const secondLine = (text || "").trimStart().split(/\r?\n/)[1]?.trim() || "";
+  const url = normalizeBrowserUrl(rest) || normalizeBrowserUrl(secondLine);
+  return { url, vp };
+}
+
+const browserHistories = new Map<string, { stack: string[]; idx: number }>();
+
+function renderBrowserCardSegment(
+  card: Card,
+  spec: BrowserCardSpec,
+  handlers: RenderHandlers,
+  isFocused: boolean,
+): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "fw-media is-resizable-doc";
+
+  const root = document.createElement("div");
+  root.className = "fw-browser-card";
+
+  let hist = browserHistories.get(card.id);
+  if (!hist) {
+    hist = { stack: spec.url ? [spec.url] : [], idx: spec.url ? 0 : -1 };
+    browserHistories.set(card.id, hist);
+  } else if (spec.url && hist.stack[hist.idx] !== spec.url) {
+    hist.stack = hist.stack.slice(0, hist.idx + 1);
+    hist.stack.push(spec.url);
+    hist.idx = hist.stack.length - 1;
+  }
+
+  let currentUrl = spec.url;
+  let currentVp: BrowserViewportMode = spec.vp;
+  const blockedStranger = Boolean(__SITE__ && isStrangers(card));
+
+  const bar = document.createElement("div");
+  bar.className = "fw-browser-bar";
+
+  const backBtn = document.createElement("button");
+  backBtn.type = "button";
+  backBtn.className = "fw-browser-btn";
+  backBtn.textContent = "‹";
+  backBtn.title = "Back";
+  backBtn.setAttribute("aria-label", "Back");
+
+  const fwdBtn = document.createElement("button");
+  fwdBtn.type = "button";
+  fwdBtn.className = "fw-browser-btn";
+  fwdBtn.textContent = "›";
+  fwdBtn.title = "Forward";
+  fwdBtn.setAttribute("aria-label", "Forward");
+
+  const reloadBtn = document.createElement("button");
+  reloadBtn.type = "button";
+  reloadBtn.className = "fw-browser-btn";
+  reloadBtn.textContent = "↻";
+  reloadBtn.title = "Reload page";
+  reloadBtn.setAttribute("aria-label", "Reload page");
+
+  const urlInput = document.createElement("input");
+  urlInput.type = "url";
+  urlInput.className = "fw-browser-url";
+  urlInput.placeholder = "Enter a web address or localhost:3000";
+  urlInput.value = currentUrl;
+  urlInput.setAttribute("aria-label", "Browser address");
+
+  const vpBtn = document.createElement("button");
+  vpBtn.type = "button";
+  vpBtn.className = "fw-browser-btn";
+  const vpLabels: Record<BrowserViewportMode, string> = { desktop: "Desktop", mobile: "Mobile 390", tablet: "Tablet" };
+  const updateVpBtn = () => {
+    vpBtn.textContent = vpLabels[currentVp];
+    vpBtn.classList.toggle("active", currentVp !== "desktop");
+    vpBtn.title = "Switch viewport (Desktop / Mobile 390 / Tablet)";
+  };
+  updateVpBtn();
+
+  const focusBtn = document.createElement("button");
+  focusBtn.type = "button";
+  focusBtn.className = "fw-browser-btn fw-browser-focus-btn";
+  focusBtn.textContent = isFocused ? "×" : "⤢";
+  focusBtn.title = isFocused ? "Exit fullscreen (Esc)" : "Fullscreen browser";
+  focusBtn.setAttribute("aria-label", focusBtn.title);
+
+  const openBtn = document.createElement("button");
+  openBtn.type = "button";
+  openBtn.className = "fw-browser-btn";
+  openBtn.textContent = "↗";
+  openBtn.title = "Open in new tab";
+  openBtn.setAttribute("aria-label", "Open in new tab");
+
+  for (const ctrl of [backBtn, fwdBtn, reloadBtn, urlInput, vpBtn, focusBtn, openBtn]) {
+    ctrl.addEventListener("pointerdown", (e) => e.stopPropagation());
+  }
+
+  bar.append(backBtn, fwdBtn, reloadBtn, urlInput, vpBtn, focusBtn, openBtn);
+  root.appendChild(bar);
+
+  const stage = document.createElement("div");
+  stage.className = "fw-browser-stage";
+  stage.dataset.vp = currentVp;
+
+  const syncNavButtons = () => {
+    backBtn.disabled = hist!.idx <= 0;
+    fwdBtn.disabled = hist!.idx < 0 || hist!.idx >= hist!.stack.length - 1;
+    reloadBtn.disabled = !currentUrl || blockedStranger;
+    openBtn.disabled = !currentUrl;
+  };
+
+  let iframeEl: HTMLIFrameElement | null = null;
+  const mountStage = () => {
+    stage.replaceChildren();
+    iframeEl = null;
+    if (blockedStranger) {
+      const msg = document.createElement("div");
+      msg.className = "fw-browser-empty";
+      msg.innerHTML = `<span>Adopt this Tink to load external pages.</span>${currentUrl ? `<code>${escapeHtml(currentUrl)}</code>` : ""}`;
+      stage.appendChild(msg);
+      return;
+    }
+    if (!currentUrl) {
+      const msg = document.createElement("div");
+      msg.className = "fw-browser-empty";
+      msg.innerHTML = `<span>Enter any web address above and press Enter</span><code>localhost:3000</code>`;
+      stage.appendChild(msg);
+      return;
+    }
+    const iframe = document.createElement("iframe");
+    iframe.className = "fw-browser-iframe";
+    iframe.src = currentUrl;
+    iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox");
+    iframe.setAttribute("referrerpolicy", "no-referrer");
+    iframe.loading = "lazy";
+    iframe.title = currentUrl;
+    const shield = document.createElement("div");
+    shield.className = "fw-browser-shield";
+    shield.title = "Click to select & interact";
+    iframeEl = iframe;
+    stage.append(iframe, shield);
+  };
+
+  const navigateTo = (raw: string, persist = true) => {
+    const norm = normalizeBrowserUrl(raw);
+    if (!norm) {
+      urlInput.value = currentUrl;
+      return;
+    }
+    currentUrl = norm;
+    urlInput.value = norm;
+    if (hist!.stack[hist!.idx] !== norm) {
+      hist!.stack = hist!.stack.slice(0, hist!.idx + 1);
+      hist!.stack.push(norm);
+      hist!.idx = hist!.stack.length - 1;
+    }
+    mountStage();
+    syncNavButtons();
+    if (persist) handlers.onBrowserNavigate?.(card, norm, currentVp);
+  };
+
+  urlInput.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") {
+      e.preventDefault();
+      navigateTo(urlInput.value, true);
+      urlInput.blur();
+    } else if (e.key === "Escape") {
+      urlInput.value = currentUrl;
+      urlInput.blur();
+    }
+  });
+  backBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (hist!.idx > 0) {
+      hist!.idx--;
+      currentUrl = hist!.stack[hist!.idx]!;
+      urlInput.value = currentUrl;
+      mountStage();
+      syncNavButtons();
+      handlers.onBrowserNavigate?.(card, currentUrl, currentVp);
+    }
+  });
+  fwdBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (hist!.idx < hist!.stack.length - 1) {
+      hist!.idx++;
+      currentUrl = hist!.stack[hist!.idx]!;
+      urlInput.value = currentUrl;
+      mountStage();
+      syncNavButtons();
+      handlers.onBrowserNavigate?.(card, currentUrl, currentVp);
+    }
+  });
+  reloadBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (iframeEl && currentUrl) {
+      iframeEl.src = currentUrl;
+    }
+  });
+  vpBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    currentVp = currentVp === "desktop" ? "mobile" : currentVp === "mobile" ? "tablet" : "desktop";
+    stage.dataset.vp = currentVp;
+    updateVpBtn();
+    handlers.onBrowserNavigate?.(card, currentUrl, currentVp);
+  });
+  focusBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    handlers.onToggleBrowserFocus?.(card);
+  });
+  openBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (currentUrl) handlers.onOpenLink(currentUrl);
+  });
+
+  mountStage();
+  syncNavButtons();
+  root.appendChild(stage);
+
+  if (currentUrl && !blockedStranger) {
+    const foot = document.createElement("div");
+    foot.className = "fw-browser-foot";
+    foot.innerHTML = `<span>Sites that block iframes appear blank</span><span>Use ↗ to open directly</span>`;
+    root.appendChild(foot);
+  }
+
+  wrap.appendChild(root);
+  return wrap;
+}
+
 export function extractInlineMapLines(text: string): Array<{ url: string; map: NonNullable<UnfurledLink["map"]> }> {
   const out: Array<{ url: string; map: NonNullable<UnfurledLink["map"]> }> = [];
   const proto = (typeof window !== "undefined" ? window.location.protocol : "http:").replace(/^http:$/, "https:");
@@ -4613,18 +4880,30 @@ export function renderCards(
       const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
       const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
       const liveRunSig = __SITE__ && LIVE ? `${liveInfo.role}:${liveInfo.visibility}:${liveInfo.runs[card.id]?.s ?? ""}:${liveInfo.runs[card.id]?.name ?? ""}:${liveInfo.streams[card.id] ?? ""}:${liveInfo.runner?.name ?? ""}:${liveInfo.myRunner?.name ?? ""}:${state.activeHarnesses?.map((h) => h.id).join(",") ?? ""}` : "";
-      contentSig = `${held ?? ""}|${liveRunSig}|${card.meta?.chatAiMode ?? ""}|${card.meta?.conjure ? 1 : 0}|${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${tsSig}|${provSig}|${isEditing ? 1 : 0}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${card.meta?.chatMessages?.at(-1)?.id ?? ""}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
+      const browserSpec = kind === "idea" ? extractBrowserCardSpec(card.text) : null;
+      const cardEffW = browserSpec && !card.meta?.userResized ? Math.max(card.w || 520, 520) : effW;
+      const selFocusSig = browserSpec ? "" : `|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}`;
+      contentSig = `${held ?? ""}|${liveRunSig}|${card.meta?.chatAiMode ?? ""}|${card.meta?.conjure ? 1 : 0}|${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${tsSig}|${provSig}|${isEditing ? 1 : 0}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}${selFocusSig}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${card.meta?.chatMessages?.at(-1)?.id ?? ""}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
       const existing = mountedCards.get(card.id);
       if (existing && existing.sig === contentSig) {
-        // O(1) in-place position + resize update — preserves WebGL2 3D contexts, playing videos/audio, maps & scroll!
+        // O(1) in-place position + resize update — preserves WebGL2 3D contexts, playing videos/audio, maps, browser iframes & scroll!
         existing.el.style.left = `${card.x}px`;
         existing.el.style.top = `${card.y}px`;
-        existing.el.style.width = `${effW}px`;
+        existing.el.style.width = `${cardEffW}px`;
         existing.el.classList.toggle("user-resized", Boolean(card.meta?.userResized));
         existing.el.classList.toggle("is-locked", Boolean(card.locked));
         existing.el.classList.toggle("is-anchor", card.id === anchorId);
-        if (kind === "shell") {
+        if (browserSpec) {
+          existing.el.classList.toggle("selected", isSelected);
+          existing.el.classList.toggle("focused-card", isFocused);
+          const fBtn = existing.el.querySelector<HTMLButtonElement>(".fw-browser-focus-btn");
+          if (fBtn) {
+            fBtn.textContent = isFocused ? "×" : "⤢";
+            fBtn.title = isFocused ? "Exit fullscreen (Esc)" : "Fullscreen browser";
+          }
+          existing.el.style.height = `${Math.max(card.h || 460, 320)}px`;
+        } else if (kind === "shell") {
           existing.el.style.height = `${Math.max(card.h || 240, 140)}px`;
         } else if (kind === "chat") {
           existing.el.style.height = `${Math.max(card.h || 500, 240)}px`;
@@ -4665,7 +4944,18 @@ export function renderCards(
         !/^\s*(?:\/(?:notes|applenotes|applenote|anote)\s+)?https?:\/\/(?:www\.)?icloud\.com\/notes\//i.test(card.text) &&
         (Boolean(card.meta?.appleNote) || /^\s*\/(?:notes|applenotes|applenote|anote)(?:\s|$)/i.test(card.text));
       const is3dModel = has3dModelMedia(card);
-      if (framelessImg) {
+      if (browserSpec) {
+        el.classList.add("is-browser-card", "no-head");
+        el.style.width = `${cardEffW}px`;
+        el.style.height = `${Math.max(card.h || 460, 320)}px`;
+        const body = document.createElement("div");
+        body.className = "card-body";
+        const stack = document.createElement("div");
+        stack.className = "fw-media-stack";
+        stack.appendChild(renderBrowserCardSegment(card, browserSpec, handlers, isFocused));
+        body.appendChild(stack);
+        el.appendChild(body);
+      } else if (framelessImg) {
         el.classList.add("is-frameless-image");
         if (is3dModel) el.classList.add("is-frameless-3d");
       }
@@ -4710,7 +5000,18 @@ export function renderCards(
         el.style.height = "auto";
       }
 
-      if (framelessImg) {
+      if (browserSpec) {
+        el.classList.add("is-browser-card", "no-head");
+        el.style.width = `${cardEffW}px`;
+        el.style.height = `${Math.max(card.h || 460, 320)}px`;
+        const body = document.createElement("div");
+        body.className = "card-body";
+        const stack = document.createElement("div");
+        stack.className = "fw-media-stack";
+        stack.appendChild(renderBrowserCardSegment(card, browserSpec, handlers, isFocused));
+        body.appendChild(stack);
+        el.appendChild(body);
+      } else if (framelessImg) {
         el.classList.add("no-head");
         const body = document.createElement("div");
         body.className = "card-body";

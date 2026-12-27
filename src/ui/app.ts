@@ -57,6 +57,7 @@ import {
   formatHarnessName,
   copyTextToClipboard,
   renderBoxes,
+  extractBrowserCardSpec,
   renderCards,
   renderDetachedCard,
   renderPresence,
@@ -1726,6 +1727,23 @@ const renderHandlers: RenderHandlers = {
     if (expandedResultIds.has(cardId)) expandedResultIds.delete(cardId);
     else expandedResultIds.add(cardId);
     renderAll();
+  },
+  onBrowserNavigate(card, nextUrl, vp) {
+    if (__SITE__ && viewing) return;
+    const lines = card.text.split(/\r?\n/);
+    const vpTag = vp && vp !== "desktop" ? ` [${vp}]` : "";
+    const nextFirst = `/browser${vpTag}${nextUrl ? ` ${nextUrl}` : ""}`;
+    lines[0] = nextFirst;
+    const nextText = lines.join("\n");
+    if (nextText === card.text) return;
+    card.text = nextText;
+    void transport
+      .sync(withClientRev({ action: "put_card", field: currentField, card: { id: card.id, text: nextText } }))
+      .catch((e) => showToast(engineError("update browser Tink", e)));
+  },
+  onToggleBrowserFocus(card) {
+    if (focusedCardId === card.id) exitFocusMode();
+    else enterFocusMode(card);
   },
   onFocusTermSubmit(card, command) {
     if (__SITE__ && !(LIVE && !isMember())) return openInstallDialog();
@@ -4413,7 +4431,8 @@ function enterFocusMode(card: Card): void {
   selectedCardIds.clear();
   selectedCardIds.add(card.id);
   const fk = snapshot.parsed[card.id]?.kind;
-  if (fk === "chat" || fk === "shell") {
+  const isBrowserFs = Boolean(extractBrowserCardSpec(card.text));
+  if (fk === "chat" || fk === "shell" || isBrowserFs) {
     if (!__SITE__ && !document.getElementById("fs-chat-css")) {
       const s = document.createElement("style");
       s.id = "fs-chat-css";
