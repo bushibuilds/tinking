@@ -16,6 +16,28 @@ export { thoughtMenu } from "./thought-menu.js";
 export { receiptPop, scopePop, stampPop } from "./card-pops.js";
 export { drawStyle } from "./style-sheet.js";
 export { sketchBar } from "./sketch-bar.js";
+export {
+  BLUEPRINTS_STORAGE_KEY,
+  STARTER_BLUEPRINTS,
+  blueprintBounds,
+  deleteUserBlueprint,
+  downloadBlueprintJson,
+  extractBlueprintFromSelection,
+  findOpenBlueprintSpot,
+  handleDroppedBlueprintText,
+  instantiateBlueprint,
+  loadSavedBlueprints,
+  openBlueprintsSheet,
+  openSaveBlueprintDialog,
+  parseBlueprintJson,
+  sanitizeBlueprintCardText,
+  saveUserBlueprint,
+  slugifyBlueprintFilename,
+  stampBlueprint,
+  type BlueprintsHost,
+  type InstantiatedBlueprint,
+  type TinkingBlueprintV1,
+} from "./blueprints.js";
 
 const CSS = `dialog.fw-dialog.shortcuts{width:min(780px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 32px);margin:16px auto auto;overflow:auto;padding:18px 22px}
 .keys-top{display:grid;grid-template-columns:1fr 1fr;column-gap:28px;padding:8px 14px;margin:10px 0 14px;border-radius:12px;background:var(--chrome-hover)}
@@ -60,7 +82,7 @@ export function openKeys(mod: string, site: boolean): void {
     h("div", { class: "keys-cols" },
       g("Make", [
         ["New Tink", "N"], ["New Tink there", "Double-click"], ["Re-tink a Tink here", "P"], ["New chat", "C"],
-        ["Draw freehand", "D"], ["New box", "B"], ["Commands in a Tink", "/ on the first line"],
+        ["Draw freehand", "D"], ["New box", "B"], ["Blueprints & recipes", "Shift B"], ["Commands in a Tink", "/ on the first line"],
         ["Save the Tink you are editing", `${mod} Enter`], ["Close without losing the draft", "Esc"],
       ]),
       g("Find and move", [

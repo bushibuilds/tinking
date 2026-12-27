@@ -494,6 +494,8 @@ export interface RenderHandlers {
   onFocusTermSubmit: (card: Card, command: string) => void;
   /** Renames, recolours or restyles a box (set_box). */
   onSetBox: (boxId: string, patch: { title?: string; color?: string; border?: Partial<BoxBorder> | null; baseText?: string }) => void;
+  /** Saves a box and its members as a reusable Blueprint. */
+  onSaveBoxBlueprint?: (boxId: string) => void;
   onSelectWire: (wireId: string, clientX: number, clientY: number) => void;
   onOpenLink: (url: string) => void;
   onOpenLightbox: (src: string, caption: string) => void;
@@ -1892,6 +1894,19 @@ export function renderBoxes(
         open(boxStyleOpenId !== box.id);
       });
       row.appendChild(styleBtn);
+      if (handlers.onSaveBoxBlueprint && !(VIEW && __SITE__)) {
+        const bpBtn = document.createElement("button");
+        bpBtn.type = "button";
+        bpBtn.className = "box-style-btn box-bp-btn";
+        bpBtn.dataset.boxBlueprint = box.id;
+        bpBtn.textContent = "Blueprint";
+        bpBtn.title = "Save this box as a reusable Blueprint";
+        bpBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onSaveBoxBlueprint?.(box.id);
+        });
+        row.appendChild(bpBtn);
+      }
       el.append(row, boxStylePanel(box.id, border ?? {}, handlers));
     }
 
