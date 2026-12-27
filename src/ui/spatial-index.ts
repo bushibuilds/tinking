@@ -33,6 +33,9 @@ import type {
 
 export type { FieldSyncDelta };
 
+export const COLLAPSED_BOX_W = 280;
+export const COLLAPSED_BOX_H = 88;
+
 /** Card id -> the width its longest word needs (render.ts measures it), so a Tink always holds its words. */
 export const wordFit = new Map<string, number>();
 /** A Tink's width: its own, or wider for its longest word (up to 640 px; past that the word breaks). */
@@ -348,6 +351,7 @@ export class ClientSpatialIndex {
   public readonly cardRectById = new Map<string, Rect2D>();
   public readonly wireCurveById = new Map<string, WireCurveResult>();
   public readonly wireBoundsById = new Map<string, Rect2D>();
+  private readonly collapsedBoxIds = new Set<string>();
 
   private readonly cardOrder = new Map<string, number>();
   private readonly cardCells = new Map<number, Set<string>>();
@@ -383,6 +387,7 @@ export class ClientSpatialIndex {
     this.cardRectById.clear();
     this.wireCurveById.clear();
     this.wireBoundsById.clear();
+    this.collapsedBoxIds.clear();
     this.cardOrder.clear();
     this.cardCells.clear();
     this.cardCellKeys.clear();
@@ -410,6 +415,7 @@ export class ClientSpatialIndex {
 
     for (const box of doc.boxes) {
       this.boxById.set(box.id, box);
+      if (box.collapsed) this.collapsedBoxIds.add(box.id);
       this.insertGridItem(this.boxCells, this.boxCellKeys, box.id, box.x, box.y, box.w, box.h);
       if (box.x < minX) minX = box.x;
       if (box.y < minY) minY = box.y;
@@ -435,10 +441,12 @@ export class ClientSpatialIndex {
         members.add(card.id);
       }
 
-      if (rect.x < minX) minX = rect.x;
-      if (rect.y < minY) minY = rect.y;
-      if (rect.x + rect.w > maxX) maxX = rect.x + rect.w;
-      if (rect.y + rect.h > maxY) maxY = rect.y + rect.h;
+      if (!(card.boxId && this.boxById.get(card.boxId)?.collapsed)) {
+        if (rect.x < minX) minX = rect.x;
+        if (rect.y < minY) minY = rect.y;
+        if (rect.x + rect.w > maxX) maxX = rect.x + rect.w;
+        if (rect.y + rect.h > maxY) maxY = rect.y + rect.h;
+      }
     }
 
     for (const wire of doc.wires) {
@@ -529,6 +537,7 @@ export class ClientSpatialIndex {
       doc.boxes = doc.boxes.filter((b) => !delSet.has(b.id));
       for (const id of delta.deletedBoxIds) {
         this.boxById.delete(id);
+        this.collapsedBoxIds.delete(id);
         this.membersByBoxId.delete(id);
         this.removeGridItem(this.boxCells, this.boxCellKeys, id);
         touchedNodeIds.add(id);
@@ -547,17 +556,28 @@ export class ClientSpatialIndex {
     }
 
     // 4. Updated / inserted boxes
+    const collapseToggledBoxes: Box[] = [];
     if (delta.updatedBoxes && delta.updatedBoxes.length > 0) {
       for (const box of delta.updatedBoxes) {
         const existing = this.boxById.get(box.id);
         if (existing) {
+          const prevCollapsed = Boolean(existing.collapsed);
           Object.assign(existing, box);
+          if (box.collapsed === undefined) delete existing.collapsed;
+          if (box.expandedW === undefined) delete existing.expandedW;
+          if (box.expandedH === undefined) delete existing.expandedH;
+          if (box.border === undefined) delete existing.border;
+          if (existing.collapsed) this.collapsedBoxIds.add(existing.id);
+          else this.collapsedBoxIds.delete(existing.id);
           this.removeGridItem(this.boxCells, this.boxCellKeys, box.id);
           this.insertGridItem(this.boxCells, this.boxCellKeys, box.id, existing.x, existing.y, existing.w, existing.h);
+          if (Boolean(existing.collapsed) !== prevCollapsed) collapseToggledBoxes.push(existing);
         } else {
           doc.boxes.push(box);
           this.boxById.set(box.id, box);
+          if (box.collapsed) this.collapsedBoxIds.add(box.id);
           this.insertGridItem(this.boxCells, this.boxCellKeys, box.id, box.x, box.y, box.w, box.h);
+          if (box.collapsed) collapseToggledBoxes.push(box);
         }
         touchedNodeIds.add(box.id);
       }
@@ -620,6 +640,7 @@ export class ClientSpatialIndex {
     }
 
     // Wires on, or near, any moved/resized/added/removed card or box
+    for (const box of collapseToggledBoxes) this.updateBoxCollapse(box);
     for (const nodeId of touchedNodeIds) this.nodeChanged(nodeId);
 
     // 7. Parsed & Trust deltas
@@ -682,6 +703,62 @@ export class ClientSpatialIndex {
     return null;
   }
 
+  public collapsedBoxOfCard(cardId: string): Box | null {
+    if (this.collapsedBoxIds.size === 0) return null;
+    const c = this.cardById.get(cardId);
+    if (!c || !c.boxId || !this.collapsedBoxIds.has(c.boxId)) return null;
+    return this.boxById.get(c.boxId) ?? null;
+  }
+
+  public resolveVisibleNodeId(nodeId: string): string {
+    if (this.collapsedBoxIds.size === 0) return nodeId;
+    const cb = this.collapsedBoxOfCard(nodeId);
+    return cb ? cb.id : nodeId;
+  }
+
+  public isWireHiddenByCollapse(wire: Pick<Wire, "fromId" | "toId">): boolean {
+    if (this.collapsedBoxIds.size === 0) return false;
+    const a = this.resolveVisibleNodeId(wire.fromId);
+    const b = this.resolveVisibleNodeId(wire.toId);
+    return a === b && this.collapsedBoxIds.has(a);
+  }
+
+  public updateBoxCollapse(box: Box): void {
+    this.boxById.set(box.id, box);
+    if (box.collapsed) this.collapsedBoxIds.add(box.id);
+    else this.collapsedBoxIds.delete(box.id);
+    this.removeGridItem(this.boxCells, this.boxCellKeys, box.id);
+    this.insertGridItem(this.boxCells, this.boxCellKeys, box.id, box.x, box.y, box.w, box.h);
+
+    const touched = new Set<string>();
+    const neighbours = new Set<string>();
+    const allNodes = new Set<string>([box.id]);
+    const mems = this.membersByBoxId.get(box.id);
+    if (mems) for (const mId of mems) allNodes.add(mId);
+
+    for (const nid of allNodes) {
+      this.portLayouts.delete(nid);
+      const inc = this.wiresByNodeId.get(nid);
+      if (inc) {
+        for (const wId of inc) {
+          touched.add(wId);
+          const w = this.wireById.get(wId);
+          if (w) {
+            neighbours.add(this.resolveVisibleNodeId(w.fromId));
+            neighbours.add(this.resolveVisibleNodeId(w.toId));
+          }
+        }
+      }
+      const around = this.bentAround.get(nid);
+      if (around) for (const wId of around) this.invalidateRoute(wId);
+      for (const r of this.obstacleRectsOf(nid)) this.invalidateCrossing(nid, pad(r, WIRE_CLEARANCE));
+    }
+    for (const nid of allNodes) neighbours.delete(nid);
+    for (const n of neighbours) this.refreshPorts(n, touched);
+    this.endsMoved(touched);
+    this.boundsDirty = true;
+  }
+
   public getBounds(): { minX: number; minY: number; maxX: number; maxY: number } | null {
     if (!this.boundsDirty) return this.bounds;
     let minX = Infinity;
@@ -689,7 +766,8 @@ export class ClientSpatialIndex {
     let maxX = -Infinity;
     let maxY = -Infinity;
 
-    for (const r of this.cardRectById.values()) {
+    for (const [id, r] of this.cardRectById.entries()) {
+      if (this.collapsedBoxOfCard(id)) continue;
       if (r.x < minX) minX = r.x;
       if (r.y < minY) minY = r.y;
       if (r.x + r.w > maxX) maxX = r.x + r.w;
@@ -732,6 +810,7 @@ export class ClientSpatialIndex {
         }
       }
       for (const [id, r] of this.cardRectById.entries()) {
+        if (this.collapsedBoxOfCard(id)) continue;
         if (r.x + r.w >= minX && r.x <= maxX && r.y + r.h >= minY && r.y <= maxY) {
           const c = this.cardById.get(id);
           if (c) cards.push(c);
@@ -768,6 +847,7 @@ export class ClientSpatialIndex {
         for (const id of cSet) {
           if (seenCards.has(id)) continue;
           seenCards.add(id);
+          if (this.collapsedBoxOfCard(id)) continue;
           const r = this.cardRectById.get(id);
           if (r && r.x + r.w >= minX && r.x <= maxX && r.y + r.h >= minY && r.y <= maxY) {
             const c = this.cardById.get(id);
@@ -818,8 +898,13 @@ export class ClientSpatialIndex {
     };
     // It costs by the Tinks there are, never by the space asked about: the bounds of a wire between
     // two Tinks 20,000,000 px apart hold a billion cells, and looking in each froze the page.
-    if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) > this.cardRectById.size) {
-      for (const r of this.cardRectById.values()) take(r);
+    if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) > this.cardRectById.size + this.boxById.size) {
+      for (const [id, r] of this.cardRectById.entries()) {
+        if (!this.collapsedBoxOfCard(id)) take(r);
+      }
+      for (const b of this.boxById.values()) {
+        if (b.collapsed) take({ x: b.x, y: b.y, w: b.w, h: b.h });
+      }
       return out;
     }
     const takeAll = (ids: Set<string> | undefined): void => {
@@ -827,12 +912,28 @@ export class ClientSpatialIndex {
       for (const id of ids) {
         if (seen.has(id)) continue;
         seen.add(id);
+        if (this.collapsedBoxOfCard(id)) continue;
         take(this.cardRectById.get(id));
       }
     };
+    const seenBoxes = new Set<string>();
+    const takeCollapsedBoxes = (ids: Set<string> | undefined): void => {
+      if (!ids) return;
+      for (const id of ids) {
+        if (seenBoxes.has(id)) continue;
+        seenBoxes.add(id);
+        const b = this.boxById.get(id);
+        if (b?.collapsed) take({ x: b.x, y: b.y, w: b.w, h: b.h });
+      }
+    };
     takeAll(this.cardCells.get(WIDE));
+    takeCollapsedBoxes(this.boxCells.get(WIDE));
     for (let cx = cx0; cx <= cx1; cx++) {
-      for (let cy = cy0; cy <= cy1; cy++) takeAll(this.cardCells.get(makeCellKey(cx, cy)));
+      for (let cy = cy0; cy <= cy1; cy++) {
+        const key = makeCellKey(cx, cy);
+        takeAll(this.cardCells.get(key));
+        takeCollapsedBoxes(this.boxCells.get(key));
+      }
     }
     return out;
   }
@@ -844,6 +945,7 @@ export class ClientSpatialIndex {
     for (const cSet of [this.cardCells.get(key), this.cardCells.get(WIDE)]) {
       if (!cSet) continue;
       for (const id of cSet) {
+        if (this.collapsedBoxOfCard(id)) continue;
         const r = this.cardRectById.get(id);
         if (!r) continue;
         if (wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h) {
@@ -941,8 +1043,10 @@ export class ClientSpatialIndex {
     this.addIncident(wire.fromId, wire.id);
     this.addIncident(wire.toId, wire.id);
     const touched = new Set<string>([wire.id]);
-    this.refreshPorts(wire.fromId, touched);
-    this.refreshPorts(wire.toId, touched);
+    const effFrom = this.resolveVisibleNodeId(wire.fromId);
+    const effTo = this.resolveVisibleNodeId(wire.toId);
+    this.refreshPorts(effFrom, touched);
+    this.refreshPorts(effTo, touched);
     this.endsMoved(touched);
   }
 
@@ -963,8 +1067,8 @@ export class ClientSpatialIndex {
     if (w) {
       // The ends that are left on those sides close up.
       const touched = new Set<string>();
-      this.refreshPorts(w.fromId, touched);
-      this.refreshPorts(w.toId, touched);
+      this.refreshPorts(this.resolveVisibleNodeId(w.fromId), touched);
+      this.refreshPorts(this.resolveVisibleNodeId(w.toId), touched);
       this.endsMoved(touched);
     }
   }
@@ -998,6 +1102,22 @@ export class ClientSpatialIndex {
     this.wireBoundsById.delete(wireId);
   }
 
+  private collectVisibleIncidentWireIds(visibleNodeId: string): Set<string> | undefined {
+    const box = this.boxById.get(visibleNodeId);
+    if (!box?.collapsed) return this.wiresByNodeId.get(visibleNodeId);
+    const out = new Set<string>();
+    const direct = this.wiresByNodeId.get(visibleNodeId);
+    if (direct) for (const wId of direct) out.add(wId);
+    const mems = this.membersByBoxId.get(visibleNodeId);
+    if (mems) {
+      for (const mId of mems) {
+        const mw = this.wiresByNodeId.get(mId);
+        if (mw) for (const wId of mw) out.add(wId);
+      }
+    }
+    return out;
+  }
+
   /**
    * Where each wire meets this node: on the side facing its other end, and when several share a side,
    * spread along it in the order of their other ends (so they do not cross on the way out). Cached.
@@ -1008,13 +1128,16 @@ export class ClientSpatialIndex {
     lay = new Map<string, WirePort>();
     this.portLayouts.set(nodeId, lay);
     const rect = this.getNodeRect(nodeId);
-    const ids = this.wiresByNodeId.get(nodeId);
+    const ids = this.collectVisibleIncidentWireIds(nodeId);
     if (!rect || !ids || ids.size === 0) return lay;
     let groups: Record<WireSide, { id: string; k: number; o: string }[]> | null = null;
     for (const wId of ids) {
       const w = this.wireById.get(wId);
-      if (!w || w.fromId === w.toId) continue;
-      const otherId = w.fromId === nodeId ? w.toId : w.fromId;
+      if (!w || this.isWireHiddenByCollapse(w)) continue;
+      const effFrom = this.resolveVisibleNodeId(w.fromId);
+      const effTo = this.resolveVisibleNodeId(w.toId);
+      if (effFrom === effTo) continue;
+      const otherId = effFrom === nodeId ? effTo : effFrom;
       const other = this.getNodeRect(otherId);
       if (!other) continue;
       const side = chooseWireSides(rect, other).fromSide;
@@ -1050,6 +1173,11 @@ export class ClientSpatialIndex {
 
   /** The plain curve between a wire's ports, drawn until the wire is routed. O(1) with ports cached. */
   private provisional(wire: Wire): void {
+    if (this.isWireHiddenByCollapse(wire)) {
+      this.dropWireGeometry(wire.id);
+      this.validRoutes.add(wire.id);
+      return;
+    }
     if (wire.fromId === wire.toId) {
       const r = this.getNodeRect(wire.fromId);
       if (!r) return this.dropWireGeometry(wire.id);
@@ -1057,8 +1185,10 @@ export class ClientSpatialIndex {
       this.validRoutes.add(wire.id);
       return;
     }
-    const pa = this.getNodeRect(wire.fromId) && this.portLayout(wire.fromId).get(wire.id);
-    const pb = this.getNodeRect(wire.toId) && this.portLayout(wire.toId).get(wire.id);
+    const effFrom = this.resolveVisibleNodeId(wire.fromId);
+    const effTo = this.resolveVisibleNodeId(wire.toId);
+    const pa = this.getNodeRect(effFrom) && this.portLayout(effFrom).get(wire.id);
+    const pb = this.getNodeRect(effTo) && this.portLayout(effTo).get(wire.id);
     if (!pa || !pb) return this.dropWireGeometry(wire.id);
     const n0 = sideNormalOf(pa.side), n1 = sideNormalOf(pb.side);
     const p0 = { x: pa.x, y: pa.y }, p3 = { x: pb.x, y: pb.y };
@@ -1109,22 +1239,29 @@ export class ClientSpatialIndex {
    * now cross it, are routed again when next drawn. Nothing else is touched.
    */
   private nodeChanged(id: string): void {
+    const visId = this.resolveVisibleNodeId(id);
     const touched = new Set<string>();
     const neighbours = new Set<string>();
-    const inc = this.wiresByNodeId.get(id);
+    const inc = this.collectVisibleIncidentWireIds(visId);
     if (inc) {
       for (const wId of inc) {
         touched.add(wId);
         const w = this.wireById.get(wId);
-        if (w) neighbours.add(w.fromId === id ? w.toId : w.fromId);
+        if (w) {
+          const effFrom = this.resolveVisibleNodeId(w.fromId);
+          const effTo = this.resolveVisibleNodeId(w.toId);
+          neighbours.add(effFrom === visId ? effTo : effFrom);
+        }
       }
     }
+    neighbours.delete(visId);
     neighbours.delete(id);
+    this.portLayouts.delete(visId);
     this.portLayouts.delete(id);
     for (const n of neighbours) this.refreshPorts(n, touched);
-    const around = this.bentAround.get(id);
+    const around = this.bentAround.get(visId);
     if (around) for (const wId of around) this.invalidateRoute(wId);
-    for (const r of this.obstacleRectsOf(id)) this.invalidateCrossing(id, pad(r, WIRE_CLEARANCE));
+    for (const r of this.obstacleRectsOf(visId)) this.invalidateCrossing(visId, pad(r, WIRE_CLEARANCE));
     this.endsMoved(touched);
   }
 
@@ -1137,7 +1274,7 @@ export class ClientSpatialIndex {
       for (const wId of ids) {
         if (!this.validRoutes.has(wId)) continue;
         const w = this.wireById.get(wId);
-        if (!w || w.fromId === id || w.toId === id) continue;
+        if (!w || this.resolveVisibleNodeId(w.fromId) === id || this.resolveVisibleNodeId(w.toId) === id) continue;
         const b = this.wireBoundsById.get(wId);
         if (!b || b.x > r.x + r.w || b.x + b.w < r.x || b.y > r.y + r.h || b.y + b.h < r.y) continue;
         const pts = this.wireCurveById.get(wId)?.pts;
@@ -1152,12 +1289,13 @@ export class ClientSpatialIndex {
     for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) check(this.wireCells.get(makeCellKey(cx, cy)));
   }
 
-  /** What of a node a wire must keep clear of: a card's whole rectangle; a box's title and count only. */
+  /** What of a node a wire must keep clear of: a card's whole rectangle; a collapsed box's whole rectangle; an open box's title and count only. */
   private obstacleRectsOf(id: string): Obstacle[] {
     const r = this.cardRectById.get(id);
-    if (r) return [{ id, x: r.x, y: r.y, w: r.w, h: r.h }];
+    if (r) return this.collapsedBoxOfCard(id) ? [] : [{ id, x: r.x, y: r.y, w: r.w, h: r.h }];
     const box = this.boxById.get(id);
-    return box ? boxLabelRects(box) : [];
+    if (!box) return [];
+    return box.collapsed ? [{ id: box.id, x: box.x, y: box.y, w: box.w, h: box.h }] : boxLabelRects(box);
   }
 
   /** Obstacles touching an area, leaving out a wire's own two ends. Costs by the things near it. */
@@ -1170,7 +1308,7 @@ export class ClientSpatialIndex {
     const many = (cx1 - cx0 + 1) * (cy1 - cy0 + 1);
     const seen = new Set<string>();
     const takeCard = (id: string): void => {
-      if (id === skipA || id === skipB || seen.has(id)) return;
+      if (id === skipA || id === skipB || seen.has(id) || this.collapsedBoxOfCard(id)) return;
       seen.add(id);
       const r = this.cardRectById.get(id);
       if (r && hit(r)) out.push({ id, x: r.x, y: r.y, w: r.w, h: r.h });
@@ -1180,7 +1318,11 @@ export class ClientSpatialIndex {
       seen.add(id);
       const b = this.boxById.get(id);
       if (!b) return;
-      for (const l of boxLabelRects(b)) if (hit(l)) out.push(l);
+      if (b.collapsed) {
+        if (hit(b)) out.push({ id: b.id, x: b.x, y: b.y, w: b.w, h: b.h });
+      } else {
+        for (const l of boxLabelRects(b)) if (hit(l)) out.push(l);
+      }
     };
     if (many > this.cardRectById.size + this.boxById.size) {
       for (const id of this.cardRectById.keys()) takeCard(id);
@@ -1214,13 +1356,21 @@ export class ClientSpatialIndex {
   }
 
   private routeOne(w: Wire): void {
+    if (this.isWireHiddenByCollapse(w)) {
+      this.setBlockers(w.id, []);
+      this.dropWireGeometry(w.id);
+      this.validRoutes.add(w.id);
+      return;
+    }
     if (w.fromId === w.toId) return this.provisional(w);
-    const a = this.getNodeRect(w.fromId), b = this.getNodeRect(w.toId);
-    const pa = a && this.portLayout(w.fromId).get(w.id);
-    const pb = b && this.portLayout(w.toId).get(w.id);
+    const effFrom = this.resolveVisibleNodeId(w.fromId);
+    const effTo = this.resolveVisibleNodeId(w.toId);
+    const a = this.getNodeRect(effFrom), b = this.getNodeRect(effTo);
+    const pa = a && this.portLayout(effFrom).get(w.id);
+    const pb = b && this.portLayout(effTo).get(w.id);
     if (!a || !b || !pa || !pb) return this.dropWireGeometry(w.id);
     const ends = `${a.x},${a.y},${a.w},${a.h}|${b.x},${b.y},${b.w},${b.h}|${pa.side}${pa.x},${pa.y}|${pb.side}${pb.x},${pb.y}`;
-    const query = (area: Rect2D): Obstacle[] => this.obstaclesIn(area, w.fromId, w.toId);
+    const query = (area: Rect2D): Obstacle[] => this.obstaclesIn(area, effFrom, effTo);
     const cached = this.routeCache.get(w.id);
     let result: RouteResult;
     if (cached && cached.ends === ends && cached.obs === obstacleKey(query(cached.region))) {

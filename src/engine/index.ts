@@ -106,11 +106,14 @@ export {
 } from "./commands.js";
 export {
   autoLayoutField,
+  COLLAPSED_BOX_H,
+  COLLAPSED_BOX_W,
   estimateCardHeight,
   estimateVisualCardSize,
   findOpenSpot,
   moveBoxWithMembers,
   packAndFitBoxes,
+  recomputeBoxBounds,
   resolveFieldOverlaps,
   resolveSingleCardOverlap,
   SpatialHashGrid,

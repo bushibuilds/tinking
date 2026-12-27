@@ -108,10 +108,13 @@ import {
 import { listActivePresence, touchPresence } from "./presence.js";
 import {
   autoLayoutField,
+  COLLAPSED_BOX_H,
+  COLLAPSED_BOX_W,
   estimateVisualCardSize,
   findOpenSpot,
   moveBoxWithMembers,
   packAndFitBoxes,
+  recomputeBoxBounds,
   resolveFieldOverlaps,
   resolveSingleCardOverlap,
   syncBoxMembership,
@@ -565,16 +568,24 @@ export function parseFieldFile(raw: string, opts: { trusted?: boolean } = {}): F
     if (!isPlainObject(b) || !num(b.x) || !num(b.y) || !num(b.w) || !num(b.h)) throw new FieldRefusal(`${NOT_A_FIELD} A box has no position or size.`);
     const id = fresh(b.id, "box");
     boxIds.add(id);
+    const isCollapsed = b.collapsed === true;
     boxes.push({
       id,
       title: capLine(b.title, L.maxTitleChars),
       x: coord(b.x),
       y: coord(b.y),
-      w: clampNum(b.w, L.minBoxSize, L.maxBoxSize),
-      h: clampNum(b.h, L.minBoxSize, L.maxBoxSize),
+      w: isCollapsed ? COLLAPSED_BOX_W : clampNum(b.w, L.minBoxSize, L.maxBoxSize),
+      h: isCollapsed ? COLLAPSED_BOX_H : clampNum(b.h, L.minBoxSize, L.maxBoxSize),
       color: colorOf(b.color),
       locked: b.locked === true,
       author: authorOf(b.author),
+      ...(isCollapsed
+        ? {
+            collapsed: true,
+            ...(num(b.expandedW) ? { expandedW: clampNum(b.expandedW, L.minBoxSize, L.maxBoxSize) } : {}),
+            ...(num(b.expandedH) ? { expandedH: clampNum(b.expandedH, L.minBoxSize, L.maxBoxSize) } : {}),
+          }
+        : {}),
     });
     const titleOrigin = strongestOrigin(originOf(b.titleOrigin), originOf(oldBox.get(id)?.titleOrigin));
     if (titleOrigin) boxes[boxes.length - 1]!.titleOrigin = titleOrigin;
@@ -710,6 +721,25 @@ function setBoxBorder(box: Box, patch: unknown): void {
   const next = nextBoxBorder(box.border, patch);
   if (next) box.border = next;
   else delete box.border;
+}
+
+function applyBoxCollapse(doc: FieldDocument, box: Box, nextCollapsed: boolean): void {
+  if (nextCollapsed) {
+    if (!box.collapsed) {
+      box.expandedW = box.w;
+      box.expandedH = box.h;
+      box.collapsed = true;
+    }
+    box.w = COLLAPSED_BOX_W;
+    box.h = COLLAPSED_BOX_H;
+  } else if (box.collapsed) {
+    box.w = box.expandedW || 420;
+    box.h = box.expandedH || 300;
+    delete box.collapsed;
+    delete box.expandedW;
+    delete box.expandedH;
+    recomputeBoxBounds(doc, box.id);
+  }
 }
 
 function shapeMarks(jCards: unknown[], jBoxes: unknown[], jWires: unknown[]): FieldDocument {
@@ -4071,11 +4101,17 @@ export class FieldStore {
         existing.title = input.title;
         if (input.x !== undefined) existing.x = input.x;
         if (input.y !== undefined) existing.y = input.y;
-        if (input.w !== undefined) existing.w = input.w;
-        if (input.h !== undefined) existing.h = input.h;
+        if (existing.collapsed && input.collapsed !== false) {
+          if (input.w !== undefined) existing.expandedW = input.w;
+          if (input.h !== undefined) existing.expandedH = input.h;
+        } else {
+          if (input.w !== undefined) existing.w = input.w;
+          if (input.h !== undefined) existing.h = input.h;
+        }
         if (input.color !== undefined) existing.color = input.color;
         if (input.locked !== undefined) existing.locked = input.locked;
         if (input.border !== undefined) setBoxBorder(existing, input.border);
+        if (input.collapsed !== undefined) applyBoxCollapse(doc, existing, Boolean(input.collapsed));
         this.save(doc, true);
         return existing;
       }
@@ -4094,6 +4130,10 @@ export class FieldStore {
       if (input.border !== undefined) setBoxBorder(box, input.border);
 
       doc.boxes.push(box);
+      if (input.collapsed) {
+        syncBoxMembership(doc);
+        applyBoxCollapse(doc, box, true);
+      }
       this.save(doc, true);
       return box;
     }), false, input.author === "user");
@@ -4115,8 +4155,13 @@ export class FieldStore {
       }
       if (box.locked) return box;
       moveBoxWithMembers(doc, boxId, x, y);
-      if (w !== undefined) box.w = w;
-      if (h !== undefined) box.h = h;
+      if (box.collapsed) {
+        box.w = COLLAPSED_BOX_W;
+        box.h = COLLAPSED_BOX_H;
+      } else {
+        if (w !== undefined) box.w = w;
+        if (h !== undefined) box.h = h;
+      }
       // Do NOT run syncBoxMembership here so moving a box does not capture non-member cards it lands over
       this.writeDoc(doc, true, false);
       return box;
@@ -4358,6 +4403,7 @@ export class FieldStore {
     }
 
     // Boxes
+    const newlyCollapsedBoxIds: string[] = [];
     if (ops.boxes?.length) {
       for (const input of ops.boxes) {
         const existing = input.id
@@ -4368,14 +4414,20 @@ export class FieldStore {
           existing.title = input.title;
           if (held.x !== undefined) existing.x = held.x;
           if (held.y !== undefined) existing.y = held.y;
-          if (held.w !== undefined) existing.w = held.w;
-          if (held.h !== undefined) existing.h = held.h;
+          if (existing.collapsed && input.collapsed !== false) {
+            if (held.w !== undefined) existing.expandedW = held.w;
+            if (held.h !== undefined) existing.expandedH = held.h;
+          } else {
+            if (held.w !== undefined) existing.w = held.w;
+            if (held.h !== undefined) existing.h = held.h;
+          }
           if (input.color !== undefined) existing.color = input.color;
           if (input.locked !== undefined) existing.locked = input.locked;
           if (input.border !== undefined) setBoxBorder(existing, input.border);
+          if (input.collapsed !== undefined) applyBoxCollapse(doc, existing, Boolean(input.collapsed));
         } else {
           const border = input.border !== undefined ? nextBoxBorder(undefined, input.border) : undefined;
-          doc.boxes.push({
+          const created: Box = {
             id: input.id || makeId("box"),
             title: input.title,
             x: input.x ?? 80,
@@ -4386,7 +4438,9 @@ export class FieldStore {
             locked: input.locked ?? false,
             author: input.author ?? defaultAuthor,
             ...(border ? { border } : {}),
-          });
+          };
+          doc.boxes.push(created);
+          if (input.collapsed) newlyCollapsedBoxIds.push(created.id);
         }
       }
     }
@@ -4554,6 +4608,7 @@ export class FieldStore {
       let bestBox: Box | null = null;
       let bestArea = Infinity;
       for (const b of doc.boxes) {
+        if (b.collapsed) continue;
         if (cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h) {
           const area = b.w * b.h;
           if (area < bestArea) {
@@ -4563,6 +4618,10 @@ export class FieldStore {
         }
       }
       if (bestBox) c.boxId = bestBox.id;
+    }
+    for (const cid of newlyCollapsedBoxIds) {
+      const cb = doc.boxes.find((b) => b.id === cid);
+      if (cb) applyBoxCollapse(doc, cb, true);
     }
 
     const shouldAutoLayout =
@@ -8138,8 +8197,8 @@ export class FieldStore {
     });
   }
 
-  /** Renames, recolours or restyles a box (its edge: the keys named change; null puts the default back). */
-  setBox(fieldName: string, input: { boxId: string; title?: string; color?: string; border?: unknown }): Box {
+  /** Renames, recolours, restyles or folds/unfolds a box (its edge: the keys named change; null puts the default back). */
+  setBox(fieldName: string, input: { boxId: string; title?: string; color?: string; border?: unknown; collapsed?: boolean }): Box {
     return withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
       const box = doc.boxes.find((b) => b.id === input.boxId);
@@ -8152,6 +8211,7 @@ export class FieldStore {
       }
       if (input.title !== undefined) box.title = input.title.slice(0, 200);
       if (input.border !== undefined) setBoxBorder(box, input.border);
+      if (input.collapsed !== undefined) applyBoxCollapse(doc, box, Boolean(input.collapsed));
       this.writeDoc(doc, true, false);
       return box;
     });

@@ -82,6 +82,8 @@ import {
 } from "./hints.js";
 import { ask, clearable, closePopover, h, openPopover, ownWords, popoverAnchor } from "./kit.js";
 import {
+  COLLAPSED_BOX_H,
+  COLLAPSED_BOX_W,
   ClientSpatialIndex,
   WIRE_SIDES,
   effectiveCardWidth,
@@ -1481,11 +1483,84 @@ const renderHandlers: RenderHandlers = {
       if (patch.title !== undefined) box.title = patch.title;
       if (patch.color !== undefined) box.color = patch.color as Card["color"];
       if (patch.border !== undefined) box.border = nextBoxBorder(box.border, patch.border);
+      if (patch.collapsed !== undefined) {
+        if (patch.collapsed && !box.collapsed) {
+          box.expandedW = box.w;
+          box.expandedH = box.h;
+          box.collapsed = true;
+          box.w = COLLAPSED_BOX_W;
+          box.h = COLLAPSED_BOX_H;
+          const mems = spatialIndex.membersByBoxId.get(boxId);
+          if (mems) {
+            for (const cid of mems) {
+              selectedCardIds.delete(cid);
+              if (studioOpen && studioCardId === cid) closeStudio(false);
+              if (focusedCardId === cid) focusedCardId = null;
+            }
+          }
+          selectedBoxId = boxId;
+        } else if (!patch.collapsed && box.collapsed) {
+          box.w = box.expandedW || 420;
+          box.h = box.expandedH || 300;
+          delete box.collapsed;
+          delete box.expandedW;
+          delete box.expandedH;
+          const mems = spatialIndex.membersByBoxId.get(boxId);
+          if (mems && mems.size > 0 && !box.locked) {
+            let maxR = box.x;
+            let maxB = box.y + 50;
+            for (const cid of mems) {
+              const r = spatialIndex.cardRectById.get(cid);
+              if (!r) continue;
+              if (r.x + r.w > maxR) maxR = r.x + r.w;
+              if (r.y + r.h > maxB) maxB = r.y + r.h;
+            }
+            box.w = Math.max(box.w, Math.ceil(maxR - box.x + 26));
+            box.h = Math.max(box.h, Math.ceil(maxB - box.y + 28));
+          }
+        }
+        const pendingMove = pendingMoveTimers.get(`box:${boxId}`);
+        if (pendingMove) {
+          pendingMove.payload.w = box.w;
+          pendingMove.payload.h = box.h;
+        }
+        spatialIndex.updateBoxCollapse(box);
+        if (selectedWireId) {
+          const sw = spatialIndex.wireById.get(selectedWireId);
+          if (sw && spatialIndex.isWireHiddenByCollapse(sw)) {
+            selectedWireId = null;
+            closeWirePill(false);
+          }
+        }
+      }
       renderAll();
     }
+    if (__SITE__ && viewing) return;
     void transport
       .sync({ action: "set_box", field: currentField, boxId, ...patch })
       .catch((e) => showToast(engineError("change the box", e)));
+  },
+  onFocusBox(boxId) {
+    const box = spatialIndex.boxById.get(boxId);
+    if (!box) return;
+    if (box.collapsed) {
+      renderHandlers.onSetBox(boxId, { collapsed: false });
+    }
+    closeStudio(false);
+    selectedCardIds.clear();
+    selectedWireId = null;
+    selectedBoxId = box.id;
+    renderAll();
+    const v = viewport.getBoundingClientRect();
+    const padX = Math.min(88, v.width * 0.1);
+    const padTop = 76;
+    const padBottom = 104;
+    const availW = Math.max(160, v.width - padX * 2);
+    const availH = Math.max(140, v.height - padTop - padBottom);
+    const zoom = clampZoom(Math.min(1.15, availW / Math.max(120, box.w), availH / Math.max(88, box.h)));
+    const targetX = v.width / 2 - (box.x + box.w / 2) * zoom;
+    const targetY = (padTop + v.height - padBottom) / 2 - (box.y + box.h / 2) * zoom;
+    animateCameraTo({ zoom, x: targetX, y: targetY }, stillQuery.matches ? 0 : 320);
   },
   onSelectWire(wireId, clientX, clientY) {
     // The first press selects (a phone's dock then offers its kind, Reverse and Delete); a press on the wire
@@ -2373,6 +2448,7 @@ function syncViewportDomOrMacro(): void {
     if (focusedCardId) promotedIds.add(focusedCardId);
     const promotedCards: Card[] = [];
     for (const id of promotedIds) {
+      if (spatialIndex.collapsedBoxOfCard(id)) continue;
       const c = spatialIndex.cardById.get(id);
       if (c) promotedCards.push(c);
     }
@@ -2404,15 +2480,17 @@ function syncViewportDomOrMacro(): void {
     const detailCardMap = new Map<string, Card>();
     for (let i = 0; i < q.cards.length; i++) detailCardMap.set(q.cards[i].id, q.cards[i]);
     for (const id of selectedCardIds) {
+      if (spatialIndex.collapsedBoxOfCard(id)) continue;
       const c = spatialIndex.cardById.get(id);
       if (c) detailCardMap.set(id, c);
     }
-    if (focusedCardId) {
+    if (focusedCardId && !spatialIndex.collapsedBoxOfCard(focusedCardId)) {
       const c = spatialIndex.cardById.get(focusedCardId);
       if (c) detailCardMap.set(focusedCardId, c);
     }
     if (snapshot.activeDispatches && snapshot.activeDispatches.length > 0) {
       for (const id of snapshot.activeDispatches) {
+        if (spatialIndex.collapsedBoxOfCard(id)) continue;
         const c = spatialIndex.cardById.get(id);
         if (c && snapshot.parsed[id]?.kind === "chat") detailCardMap.set(id, c);
       }
@@ -4330,12 +4408,22 @@ function inkUp(d: Extract<DragState, { kind: "ink" }>): void {
     if (!d.shift) (selectedInk.clear(), selectedCardIds.clear());
     if (m && d.moved) {
       for (const x of all) if (hitsBox(inkBounds([x])!, m)) for (const id of groupOf(all, x)) selectedInk.add(id);
-      for (const c of spatialIndex.cardById.values()) if (hitsBox({ x: c.x, y: c.y, w: c.w, h: measuredCardHeights.get(c.id) || c.h || DEFAULT_CARD_H }, m)) selectedCardIds.add(c.id);
+      for (const c of spatialIndex.cardById.values()) {
+        if (!spatialIndex.collapsedBoxOfCard(c.id) && hitsBox({ x: c.x, y: c.y, w: c.w, h: measuredCardHeights.get(c.id) || c.h || DEFAULT_CARD_H }, m)) {
+          selectedCardIds.add(c.id);
+        }
+      }
+      const hitCollapsedBoxes: string[] = [];
       for (const b of spatialIndex.boxById.values()) {
         if (hitsBox({ x: b.x, y: b.y, w: b.w, h: b.h }, m)) {
+          if (b.collapsed) hitCollapsedBoxes.push(b.id);
           const mems = spatialIndex.membersByBoxId.get(b.id);
           if (mems) for (const cid of mems) selectedCardIds.add(cid);
         }
+      }
+      if (hitCollapsedBoxes.length === 1 && selectedCardIds.size === (spatialIndex.membersByBoxId.get(hitCollapsedBoxes[0]!)?.size ?? 0)) {
+        selectedCardIds.clear();
+        selectedBoxId = hitCollapsedBoxes[0]!;
       }
     }
   } else if (d.moved) {
@@ -5344,7 +5432,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   if (resizeBox && !spacePressed) {
     const boxId = resizeBox.dataset.resizeBox!;
     const box = spatialIndex.boxById.get(boxId);
-    if (box && !box.locked) {
+    if (box && !box.locked && !box.collapsed) {
       activeDrag = {
         kind: "resize_box",
         boxId,
@@ -5496,14 +5584,17 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     };
   };
 
-  // 5. Box Drag (header always drags; when a box is selected, anywhere inside the box body drags it too)
+  // 5. Box Drag (header always drags; collapsed box body always drags; when a box is selected, anywhere inside the box body drags it too)
   const boxDragEl = target.closest<HTMLElement>("[data-box-drag]");
+  const collapsedBoxEl = !boxDragEl ? target.closest<HTMLElement>(".field-box.is-collapsed") : null;
   const selectedBoxBodyEl =
-    !boxDragEl && selectedBoxId
+    !boxDragEl && !collapsedBoxEl && selectedBoxId
       ? target.closest<HTMLElement>(`.field-box[data-box-id="${CSS.escape(selectedBoxId)}"]`)
       : null;
-  if ((boxDragEl || selectedBoxBodyEl) && !spacePressed && !(__SITE__ && viewing)) {
-    const boxId = boxDragEl ? boxDragEl.dataset.boxDrag! : selectedBoxBodyEl!.dataset.boxId!;
+  if ((boxDragEl || collapsedBoxEl || selectedBoxBodyEl) && !spacePressed && !(__SITE__ && viewing)) {
+    const boxId = boxDragEl
+      ? boxDragEl.dataset.boxDrag!
+      : (collapsedBoxEl ?? selectedBoxBodyEl)!.dataset.boxId!;
     const box = spatialIndex.boxById.get(boxId);
     if (box && boxDragEl && target.closest(".box-title")) {
       const now = performance.now();
@@ -6484,6 +6575,13 @@ function onFieldDouble(target: HTMLElement, clientX: number, clientY: number, fi
     }
     return;
   }
+  const collapsedDblEl = !target.closest("button, input, textarea, .box-title, .box-title-input, [data-port-out]")
+    ? target.closest<HTMLElement>(".field-box.is-collapsed")
+    : null;
+  if (collapsedDblEl?.dataset.boxId) {
+    renderHandlers.onSetBox(collapsedDblEl.dataset.boxId, { collapsed: false });
+    return;
+  }
   if (
     target.closest(
       // A wire's second press is its settings (onSelectWire), never a new Tink.
@@ -6528,6 +6626,12 @@ function onFieldDouble(target: HTMLElement, clientX: number, clientY: number, fi
         openStudioForExistingCard(hitCard);
       }
       return;
+    }
+    for (const b of spatialIndex.boxById.values()) {
+      if (b.collapsed && pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h) {
+        renderHandlers.onSetBox(b.id, { collapsed: false });
+        return;
+      }
     }
   }
   const at = finger ? clearOfTinks(pt.x - DEFAULT_CARD_W / 2, pt.y - 40, pt.x, pt.y) : { x: pt.x - DEFAULT_CARD_W / 2, y: pt.y - 40 };
@@ -8563,6 +8667,8 @@ let pendingCenter: { field: string; cardId?: string; x: number; y: number } | nu
 
 function centerOn(x: number, y: number, cardId?: string): void {
   const card = cardId ? spatialIndex.cardById.get(cardId) : undefined;
+  const cb = card ? spatialIndex.collapsedBoxOfCard(card.id) : null;
+  if (cb) renderHandlers.onSetBox(cb.id, { collapsed: false });
   const cw = card?.w ?? DEFAULT_CARD_W;
   const ch = card ? measuredCardHeights.get(card.id) || card.h : DEFAULT_CARD_H;
   const rect = viewport.getBoundingClientRect();

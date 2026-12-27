@@ -170,6 +170,9 @@ export interface PublishedBox {
   h: number;
   color: CardColor;
   border?: BoxBorder;
+  collapsed?: boolean;
+  expandedW?: number;
+  expandedH?: number;
 }
 
 export interface PublishedWire {
@@ -564,9 +567,23 @@ function cleanMeta(m: unknown): PublishedCardMeta | undefined {
 // made by the very code a whole reading uses. `id` has been checked by the caller (fresh).
 const boxShaped = (b: unknown): b is Obj => isObj(b) && num(b.x) && num(b.y) && num(b.w) && num(b.h);
 function cleanBox(b: Obj, id: string): PublishedBox {
-  const box: PublishedBox = { id, title: oneLine(b.title, L.title), x: coord(b.x as number), y: coord(b.y as number), w: size(b.w as number), h: size(b.h as number), color: colorOf(b.color) };
+  const collapsed = b.collapsed === true;
+  const box: PublishedBox = {
+    id,
+    title: oneLine(b.title, L.title),
+    x: coord(b.x as number),
+    y: coord(b.y as number),
+    w: collapsed ? 280 : size(b.w as number),
+    h: collapsed ? 88 : size(b.h as number),
+    color: colorOf(b.color),
+  };
   const border = cleanBoxBorder(b.border);
   if (border) box.border = border;
+  if (collapsed) {
+    box.collapsed = true;
+    if (num(b.expandedW)) box.expandedW = size(b.expandedW);
+    if (num(b.expandedH)) box.expandedH = size(b.expandedH);
+  }
   return box;
 }
 const cardShaped = (c: unknown): c is Obj & { text: string; x: number; y: number; w: number; h: number } =>
@@ -1076,7 +1093,23 @@ function candidateCard(c: Card, isCommand: boolean, isResult: boolean, isDerived
 
 function candidateBox(b: Box, titleHome: boolean): Obj {
   const border = cleanBoxBorder(b.border);
-  return { id: b.id, title: titleHome ? "" : b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color, ...(border ? { border } : {}) };
+  return {
+    id: b.id,
+    title: titleHome ? "" : b.title,
+    x: b.x,
+    y: b.y,
+    w: b.w,
+    h: b.h,
+    color: b.color,
+    ...(border ? { border } : {}),
+    ...(b.collapsed
+      ? {
+          collapsed: true,
+          ...(num(b.expandedW) ? { expandedW: b.expandedW } : {}),
+          ...(num(b.expandedH) ? { expandedH: b.expandedH } : {}),
+        }
+      : {}),
+  };
 }
 function candidateWire(w: Wire, labelHome: boolean): Obj {
   return { id: w.id, fromId: w.fromId, toId: w.toId, fromSide: w.fromSide, toSide: w.toSide, kind: w.kind, label: labelHome ? "" : w.label };
