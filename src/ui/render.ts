@@ -3339,6 +3339,10 @@ function renderPdfViewerSegment(
       const img = document.createElement("img");
       img.className = "fw-pdf-page-img";
       img.src = p.url;
+      if (p.width && p.height) {
+        img.width = p.width;
+        img.height = p.height;
+      }
       img.alt = `${title} — page ${p.page}`;
       img.loading = "lazy";
       img.decoding = "async";
