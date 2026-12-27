@@ -1243,14 +1243,14 @@ export async function stampBlueprint(
 // ---- Blueprints Drawer & Save Dialog UI ----
 
 const BP_CSS = `
-dialog.fw-dialog.bp-dialog{width:min(700px,calc(100vw - 24px));max-width:none;max-height:min(85vh,calc(100dvh - 28px));display:flex;flex-direction:column;overflow:hidden}
+dialog.fw-dialog.bp-dialog{width:min(720px,calc(100vw - 24px));max-width:none;height:min(740px,85vh,calc(100dvh - 28px));max-height:min(85vh,calc(100dvh - 28px));display:flex;flex-direction:column;overflow:hidden}
 dialog.fw-dialog.bp-save-dialog{width:min(460px,calc(100vw - 24px));max-width:none}
 .bp-head-right{display:flex;align-items:center;gap:8px}
 .bp-kbd{font:500 11px var(--font-mono);color:var(--text-secondary);border:1px solid var(--border-subtle);border-radius:5px;padding:2px 6px}
 .bp-toolbar{padding:12px 16px 10px;border-bottom:1px solid var(--rule);display:flex;flex-direction:column;gap:8px;background:var(--void)}
 .bp-toolbar .srch{display:flex;width:100%}
 .bp-toolbar .dialog-input{padding:8px 30px 8px 11px;font-size:13px}
-.bp-scroll{padding:14px 16px 18px;overflow-y:auto;display:flex;flex-direction:column;gap:18px;flex:1;min-height:0}
+.bp-scroll{padding:14px 16px 20px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:18px;flex:1 1 auto;min-height:0}
 .bp-sec{display:flex;flex-direction:column;gap:10px}
 .bp-sec-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .bp-sec-title{display:flex;align-items:center;gap:7px;font:700 11.5px/1.2 var(--font-mono);letter-spacing:.05em;text-transform:uppercase;color:var(--text-muted)}
@@ -1282,7 +1282,7 @@ dialog.fw-dialog.bp-save-dialog{width:min(460px,calc(100vw - 24px));max-width:no
 #bp-register-offer{position:fixed;bottom:calc(96px + var(--sb,0px));left:50%;transform:translateX(-50%);z-index:92;display:flex;align-items:center;gap:8px;padding:7px 10px 7px 14px;border-radius:999px;background:var(--bg-elevated);color:var(--text-primary);border:1px solid var(--border-strong);box-shadow:var(--shadow-float);font:600 12px/1.3 var(--font-sans);max-width:calc(100vw - 24px)}
 #bp-register-offer span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-width:640px){
-  dialog.fw-dialog.bp-dialog{width:calc(100vw - 12px);max-height:calc(100dvh - 16px)}
+  dialog.fw-dialog.bp-dialog{width:calc(100vw - 12px);height:calc(100dvh - 16px);max-height:calc(100dvh - 16px)}
   .bp-grid{grid-template-columns:1fr}
 }
 `;
