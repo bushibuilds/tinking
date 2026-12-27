@@ -84,6 +84,7 @@ import { ask, clearable, closePopover, h, openPopover, ownWords, popoverAnchor }
 import {
   ClientSpatialIndex,
   WIRE_SIDES,
+  computeDraftWirePath,
   effectiveCardWidth,
   getPortAnchor,
   nearestPortSide,
@@ -178,6 +179,7 @@ const studioSave = document.getElementById("studio-save") as HTMLButtonElement;
 const wirePill = document.getElementById("wire-pill") as HTMLElement;
 const wireRouteLabel = document.getElementById("wire-route-label") as HTMLElement;
 const wireMetaInfo = document.getElementById("wire-meta-info") as HTMLElement;
+const wireLiveBtn = document.getElementById("wire-live-btn") as HTMLButtonElement;
 const wireCloseBtn = document.getElementById("wire-close-btn") as HTMLButtonElement;
 const wireKindRow = document.getElementById("wire-kind-row") as HTMLElement;
 const wireKindDesc = document.getElementById("wire-kind-desc") as HTMLElement;
@@ -466,6 +468,247 @@ function setDropTargetWire(id: string | null): void {
       .querySelector<SVGGElement>(`.wire-group[data-wire-id="${CSS.escape(id)}"]`)
       ?.classList.add("is-splice-target");
   }
+}
+let snapWireTarget: { otherId: string; side: WireSide } | null = null;
+let snapWirePortEl: HTMLElement | null = null;
+let snapWirePreviewEl: SVGPathElement | null = null;
+const oppositeWireSide = (s: WireSide): WireSide =>
+  s === "right" ? "left" : s === "left" ? "right" : s === "bottom" ? "top" : "bottom";
+function setSnapWireTarget(
+  next: { otherId: string; side: WireSide } | null,
+  card?: Card,
+  cardH?: number,
+): void {
+  const changed =
+    snapWireTarget?.otherId !== next?.otherId || snapWireTarget?.side !== next?.side;
+  if (changed) {
+    if (snapWirePortEl) {
+      snapWirePortEl.classList.remove("is-snap-target");
+      snapWirePortEl = null;
+    }
+    snapWireTarget = next;
+    if (next) {
+      const pel = findMountedPortEl(next.otherId, next.side);
+      if (pel) {
+        pel.classList.add("is-snap-target");
+        snapWirePortEl = pel;
+      }
+    }
+  }
+  if (next && card) {
+    const other = spatialIndex.cardById.get(next.otherId);
+    if (other) {
+      const oh = measuredCardHeights.get(other.id) || other.h || DEFAULT_CARD_H;
+      const ch = cardH || measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H;
+      const oRect = { x: other.x, y: other.y, w: other.w, h: oh };
+      const cRect = { x: card.x, y: card.y, w: card.w, h: ch };
+      const opp = oppositeWireSide(next.side);
+      const fromOther = next.side === "right" || next.side === "bottom";
+      const p1 = fromOther ? getPortAnchor(oRect, next.side) : getPortAnchor(cRect, opp);
+      const p2 = fromOther ? getPortAnchor(cRect, opp) : getPortAnchor(oRect, next.side);
+      const fSide = fromOther ? next.side : opp;
+      const tSide = fromOther ? opp : next.side;
+      const d = computeDraftWirePath(p1, p2, fSide, tSide);
+      if (!snapWirePreviewEl) {
+        snapWirePreviewEl = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        snapWirePreviewEl.setAttribute("fill", "none");
+        snapWirePreviewEl.setAttribute("stroke", "var(--accent)");
+        snapWirePreviewEl.setAttribute("stroke-width", "3.2");
+        snapWirePreviewEl.setAttribute("stroke-dasharray", "7 5");
+        snapWirePreviewEl.setAttribute("stroke-linecap", "round");
+        snapWirePreviewEl.setAttribute("opacity", "0.85");
+        snapWirePreviewEl.style.pointerEvents = "none";
+        wireLayer.appendChild(snapWirePreviewEl);
+      } else if (!snapWirePreviewEl.isConnected) {
+        wireLayer.appendChild(snapWirePreviewEl);
+      }
+      snapWirePreviewEl.setAttribute("d", d);
+      return;
+    }
+  }
+  if (snapWirePreviewEl) {
+    snapWirePreviewEl.remove();
+    snapWirePreviewEl = null;
+  }
+}
+
+let sketchBoxPillEl: HTMLElement | null = null;
+let sketchBoxPillTimer: number | null = null;
+function dismissSketchBoxPill(): void {
+  if (sketchBoxPillTimer !== null) {
+    window.clearTimeout(sketchBoxPillTimer);
+    sketchBoxPillTimer = null;
+  }
+  if (sketchBoxPillEl) {
+    sketchBoxPillEl.remove();
+    sketchBoxPillEl = null;
+  }
+}
+function inkHexToCardColor(hex: string): CardColor {
+  const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(hex.trim());
+  if (!m) return "paper";
+  const raw = m[1]!;
+  const r = parseInt(raw.length === 3 ? raw[0]! + raw[0]! : raw.slice(0, 2), 16);
+  const g = parseInt(raw.length === 3 ? raw[1]! + raw[1]! : raw.slice(2, 4), 16);
+  const b = parseInt(raw.length === 3 ? raw[2]! + raw[2]! : raw.slice(4, 6), 16);
+  if (Math.max(r, g, b) - Math.min(r, g, b) < 28) return "paper";
+  const palette: ReadonlyArray<[CardColor, number, number, number]> = [
+    ["sky", 37, 99, 235],
+    ["butter", 217, 119, 6],
+    ["sage", 22, 163, 74],
+    ["peach", 220, 38, 38],
+    ["lavender", 124, 58, 237],
+  ];
+  let best: CardColor = "paper";
+  let bestDist = Infinity;
+  for (const [col, pr, pg, pb] of palette) {
+    const dist = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2;
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = col;
+    }
+  }
+  return best;
+}
+function maybeOfferSketchBoxPill(stroke: FieldStroke): void {
+  if (__SITE__ && viewing) return;
+  const pts = stroke.pts;
+  if (pts.length < 20) return;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  let pathLen = 0;
+  let area2 = 0;
+  for (let i = 0; i + 1 < pts.length; i += 2) {
+    const x = pts[i]!, y = pts[i + 1]!;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+    if (i >= 2) {
+      const px = pts[i - 2]!, py = pts[i - 1]!;
+      pathLen += Math.hypot(x - px, y - py);
+      area2 += px * y - x * py;
+    }
+  }
+  area2 += pts[pts.length - 2]! * pts[1]! - pts[0]! * pts[pts.length - 1]!;
+  const spanW = maxX - minX;
+  const spanH = maxY - minY;
+  if (spanW < 160 || spanH < 110) return;
+  const closeDist = Math.hypot(pts[pts.length - 2]! - pts[0]!, pts[pts.length - 1]! - pts[1]!);
+  if (closeDist > Math.max(95, pathLen * 0.22)) return;
+  if (Math.abs(area2) * 0.5 < spanW * spanH * 0.16) return;
+
+  const capturedIds: string[] = [];
+  for (const c of snapshot.doc.cards) {
+    if (c.boxId) continue;
+    const ch = measuredCardHeights.get(c.id) || c.h || DEFAULT_CARD_H;
+    const cx = c.x + c.w / 2;
+    const cy = c.y + ch / 2;
+    if (cx >= minX - 16 && cx <= maxX + 16 && cy >= minY - 16 && cy <= maxY + 16) {
+      capturedIds.push(c.id);
+    }
+  }
+  const n = capturedIds.length;
+  dismissSketchBoxPill();
+
+  const pill = h("div", { id: "sketch-box-pill", role: "region", "aria-label": "Sketch action" });
+  const convertBtn = h("button", {
+    type: "button",
+    class: "btn",
+    text: `⬚ Turn into Box${n > 0 ? ` (${n} Tink${n === 1 ? "" : "s"})` : ""}`,
+  });
+  const closeBtn = h("button", {
+    type: "button",
+    class: "btn sketch-box-x",
+    text: "×",
+    "aria-label": "Dismiss",
+    title: "Dismiss",
+  });
+  pill.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+  closeBtn.addEventListener("click", () => dismissSketchBoxPill());
+  convertBtn.addEventListener("click", () => {
+    dismissSketchBoxPill();
+    const boxId = `box_${Math.random().toString(36).slice(2, 10)}`;
+    const bx = Math.round(minX - 16);
+    const by = Math.round(minY - 28);
+    const bw = Math.round(spanW + 32);
+    const bh = Math.round(spanH + 44);
+    const color = inkHexToCardColor(stroke.c);
+    snapshot.doc.strokes = (snapshot.doc.strokes ?? []).filter((s) => s.id !== stroke.id);
+    const newBox: Box = {
+      id: boxId,
+      title: "Box",
+      x: bx,
+      y: by,
+      w: bw,
+      h: bh,
+      color,
+      locked: false,
+      author: "user",
+    };
+    const updatedCards: Card[] = [];
+    for (const cid of capturedIds) {
+      const c = spatialIndex.cardById.get(cid);
+      if (c && !c.boxId) {
+        c.boxId = boxId;
+        updatedCards.push(c);
+      }
+    }
+    const rev = snapshot.doc.revision ?? 0;
+    spatialIndex.applyDelta(
+      snapshot,
+      {
+        delta: true,
+        field: currentField,
+        baseRevision: rev,
+        revision: rev,
+        updatedBoxes: [newBox],
+        ...(updatedCards.length ? { updatedCards } : {}),
+      },
+      measuredCardHeights,
+    );
+    saveLocalCache(snapshot);
+    renderFieldInkNow();
+    renderAll();
+    showToast("Created Box from sketch");
+    void (async () => {
+      try {
+        await transport.sync(withClientRev({ action: "delete_strokes", field: currentField, strokeIds: [stroke.id] }));
+        await transport.sync(
+          withClientRev({
+            action: "put_box",
+            field: currentField,
+            box: { id: boxId, title: "Box", x: bx, y: by, w: bw, h: bh, color },
+          }),
+        );
+        for (const c of updatedCards) {
+          const cur = spatialIndex.cardById.get(c.id);
+          if (cur && cur.boxId !== boxId) {
+            await transport.sync(
+              withClientRev({
+                action: "put_card",
+                field: currentField,
+                card: { id: cur.id, text: cur.text, boxId, x: cur.x, y: cur.y, w: cur.w, h: cur.h, color: cur.color },
+                holdRun: true,
+              }),
+            );
+          }
+        }
+      } catch (err) {
+        showToast(String(err));
+      }
+    })();
+  });
+  pill.append(convertBtn, closeBtn);
+  document.body.appendChild(pill);
+  sketchBoxPillEl = pill;
+  const anchor = worldToScreen(maxX, minY);
+  const pw = pill.offsetWidth || 200;
+  const ph = pill.offsetHeight || 36;
+  const left = Math.max(8, Math.min(window.innerWidth - pw - 8, Math.round(anchor.x - pw * 0.5)));
+  const top = Math.max(60, Math.min(window.innerHeight - ph - 76, Math.round(anchor.y - ph - 10)));
+  pill.style.left = `${left}px`;
+  pill.style.top = `${top}px`;
+  sketchBoxPillTimer = window.setTimeout(() => dismissSketchBoxPill(), 6500);
 }
 let wireTargetCardId: string | null = null;
 let wireTargetSide: WireSide | null = null;
@@ -3725,6 +3968,9 @@ function refreshWirePillUI(wire: Wire): void {
       : `Drawn by ${who}.`;
   wireMetaInfo.title = wire.id;
   wireArmBtn.classList.toggle("hidden", !needsArm);
+  const isLive = Boolean(wire.live);
+  wireLiveBtn.setAttribute("aria-pressed", String(isLive));
+  wireLiveBtn.disabled = wirePillKind === "loop";
 
   const fromIsBox = spatialIndex.boxById.has(wire.fromId);
   wireReverseBtn.disabled = fromIsBox;
@@ -3849,6 +4095,7 @@ function reverseSelectedWire(): void {
           toSide: nextToSide,
           kind: wire.kind,
           label: nextLabel,
+          ...(wire.live !== undefined ? { live: wire.live } : {}),
         },
       }),
     )
@@ -4359,7 +4606,10 @@ function setSketchDrawMode(on: boolean): void {
     selectedBoxId = null;
   }
   sketchDrawMode = on;
-  if (!on) sketchEraser = sketchSelect = false;
+  if (!on) {
+    sketchEraser = sketchSelect = false;
+    dismissSketchBoxPill();
+  }
   viewport.classList.toggle("mode-sketch", on);
   const bar = sketchToolbar;
   if (bar) {
@@ -4728,6 +4978,7 @@ function abandonDrag(): void {
   if (!wireConnectMode && !tapWireFromId) viewport.classList.remove("mode-wire");
   dropTargetBoxId = null;
   setDropTargetWire(null);
+  setSnapWireTarget(null);
   wireTargetCardId = null;
   wireTargetSide = null;
   setDown();
@@ -5149,6 +5400,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     }
   }
   if (e.button !== 0 && e.button !== 1) return;
+  dismissSketchBoxPill();
   let target = e.target as HTMLElement;
   // The browser moves a finger that lands just off a Tink onto it: off a Tink, it is on what is under it.
   const under = finger ? document.elementFromPoint(e.clientX, e.clientY) : null;
@@ -5719,6 +5971,34 @@ viewport.addEventListener("pointermove", (e) => {
         }
       }
       setDropTargetWire(nextSpliceWireId);
+      let nextSnapTarget: { otherId: string; side: WireSide } | null = null;
+      if (
+        dropTargetWireId === null &&
+        !(__SITE__ && viewing) &&
+        drag.moved &&
+        !drag.others?.length &&
+        !drag.otherBoxes?.length &&
+        !isMacroMode
+      ) {
+        const ptr = screenToWorld(e.clientX, e.clientY);
+        const halo = Math.max(26, 20 / camera.zoom);
+        const near = spatialIndex.queryViewport(ptr.x - halo - 8, ptr.y - halo - 8, ptr.x + halo + 8, ptr.y + halo + 8);
+        let bestDist = halo;
+        for (const other of near.cards) {
+          if (other.id === card.id || !getMountedCardEl(other.id)) continue;
+          const oh = measuredCardHeights.get(other.id) || other.h || DEFAULT_CARD_H;
+          const oRect = { x: other.x, y: other.y, w: other.w, h: oh };
+          for (const s of WIRE_SIDES) {
+            const anchor = getPortAnchor(oRect, s);
+            const d = Math.hypot(ptr.x - anchor.x, ptr.y - anchor.y);
+            if (d <= bestDist) {
+              bestDist = d;
+              nextSnapTarget = { otherId: other.id, side: s };
+            }
+          }
+        }
+      }
+      setSnapWireTarget(nextSnapTarget, card, h);
     }
     return;
   }
@@ -6024,8 +6304,10 @@ viewport.addEventListener("pointerup", (e) => {
     }
     const card = spatialIndex.cardById.get(drag.cardId);
     const spliceWireId = dropTargetWireId;
+    const snapTarget = spliceWireId ? null : snapWireTarget;
     dropTargetBoxId = null;
     setDropTargetWire(null);
+    setSnapWireTarget(null);
     if (!drag.moved) {
       if (drag.toggleOffOnClick) selectedCardIds.delete(drag.cardId);
       else if (drag.deselectOthersOnClick) {
@@ -6034,6 +6316,45 @@ viewport.addEventListener("pointerup", (e) => {
       }
     }
     if (card && drag.moved) {
+      const snapOther =
+        snapTarget && !drag.others?.length && !drag.otherBoxes?.length
+          ? spatialIndex.cardById.get(snapTarget.otherId)
+          : undefined;
+      if (snapTarget && snapOther && snapOther.id !== card.id) {
+        const otherH = measuredCardHeights.get(snapOther.id) || snapOther.h || DEFAULT_CARD_H;
+        const cardH = measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H;
+        let sx =
+          snapTarget.side === "right"
+            ? snapOther.x + snapOther.w + 72
+            : snapTarget.side === "left"
+              ? snapOther.x - card.w - 72
+              : snapOther.x;
+        let sy =
+          snapTarget.side === "bottom"
+            ? snapOther.y + otherH + 48
+            : snapTarget.side === "top"
+              ? snapOther.y - cardH - 48
+              : snapOther.y;
+        const horizontal = snapTarget.side === "right" || snapTarget.side === "left";
+        for (let pass = 0; pass < 12; pass++) {
+          let hit: { x: number; y: number; w: number; h: number } | null = null;
+          const q = spatialIndex.queryViewport(sx - 8, sy - 8, sx + card.w + 8, sy + cardH + 8);
+          for (const oc of q.cards) {
+            if (oc.id === card.id) continue;
+            const och = measuredCardHeights.get(oc.id) || oc.h || DEFAULT_CARD_H;
+            if (sx < oc.x + oc.w + 12 && sx + card.w + 12 > oc.x && sy < oc.y + och + 12 && sy + cardH + 12 > oc.y) {
+              hit = { x: oc.x, y: oc.y, w: oc.w, h: och };
+              break;
+            }
+          }
+          if (!hit) break;
+          if (horizontal) sy = hit.y + hit.h + 24;
+          else sx = hit.x + hit.w + 24;
+        }
+        card.x = Math.round(sx);
+        card.y = Math.round(sy);
+        spatialIndex.updateCardPosition(card, cardH);
+      }
       const movedCards: Card[] = [card];
       if (drag.others) {
         for (const o of drag.others) {
@@ -6089,7 +6410,7 @@ viewport.addEventListener("pointerup", (e) => {
         });
       }
       if (spliceWireId && !drag.others?.length && !drag.otherBoxes?.length) {
-        const origW = snapshot.wires.find((w) => w.id === spliceWireId);
+        const origW = spatialIndex.wireById.get(spliceWireId) ?? snapshot.doc.wires.find((w) => w.id === spliceWireId);
         if (origW && origW.fromId !== card.id && origW.toId !== card.id && origW.fromId !== origW.toId) {
           const fromId = origW.fromId;
           const toId = origW.toId;
@@ -6097,6 +6418,7 @@ viewport.addEventListener("pointerup", (e) => {
           const label = origW.label;
           const fromSide = origW.fromSide;
           const toSide = origW.toSide;
+          const live = origW.live;
           optimisticRemoveWire(origW.id);
           void (async () => {
             try {
@@ -6110,6 +6432,7 @@ viewport.addEventListener("pointerup", (e) => {
                     toId: card.id,
                     kind,
                     label,
+                    ...(live ? { live: true } : {}),
                     ...(fromSide ? { fromSide } : {}),
                   },
                 }),
@@ -6123,6 +6446,7 @@ viewport.addEventListener("pointerup", (e) => {
                     toId,
                     kind,
                     label: "",
+                    ...(live ? { live: true } : {}),
                     ...(toSide ? { toSide } : {}),
                   },
                 }),
@@ -6133,6 +6457,14 @@ viewport.addEventListener("pointerup", (e) => {
             }
           })();
         }
+      } else if (snapTarget && !drag.others?.length && !drag.otherBoxes?.length && snapTarget.otherId !== card.id) {
+        const opp = oppositeWireSide(snapTarget.side);
+        if (snapTarget.side === "right" || snapTarget.side === "bottom") {
+          createOptimisticWire(snapTarget.otherId, card.id, snapTarget.side, opp);
+        } else {
+          createOptimisticWire(card.id, snapTarget.otherId, opp, snapTarget.side);
+        }
+        showToast("Snapped & wired");
       }
     }
     renderAll();
@@ -6248,6 +6580,7 @@ viewport.addEventListener("pointerup", (e) => {
       void transport
         .sync(withClientRev({ action: "put_stroke", field: currentField, stroke }))
         .catch((e) => showToast(String(e)));
+      maybeOfferSketchBoxPill(stroke);
     }
     return;
   }
@@ -7101,6 +7434,43 @@ wireReverseBtn.addEventListener("click", () => {
   reverseSelectedWire();
 });
 
+wireLiveBtn.addEventListener("click", () => {
+  if (!selectedWireId) return;
+  const wire = spatialIndex.wireById.get(selectedWireId);
+  if (!wire) return;
+  const nextLive = !wire.live;
+  wire.live = nextLive;
+  wire.kind = wirePillKind;
+  wire.label = wireLabelInput.value.trim();
+  const rev = snapshot.doc.revision ?? 0;
+  spatialIndex.applyDelta(
+    snapshot,
+    { delta: true, field: currentField, baseRevision: rev, revision: rev, updatedWires: [wire] },
+    measuredCardHeights,
+  );
+  refreshWirePillUI(wire);
+  renderAll();
+  showToast(nextLive ? "Wire set to Live auto-run" : "Wire set to Static reference");
+  void transport
+    .sync(
+      withClientRev({
+        action: "put_wire",
+        field: currentField,
+        wire: {
+          id: wire.id,
+          fromId: wire.fromId,
+          toId: wire.toId,
+          ...(wire.fromSide ? { fromSide: wire.fromSide } : {}),
+          ...(wire.toSide ? { toSide: wire.toSide } : {}),
+          kind: wire.kind,
+          label: wire.label,
+          live: nextLive,
+        },
+      }),
+    )
+    .catch((e) => showToast(String(e)));
+});
+
 wireAll.addEventListener("change", () => {
   try {
     if (wireAll.checked) localStorage.setItem(labelsKey(), "1");
@@ -7195,6 +7565,7 @@ function syncFieldUrl(): void {
 
 /** Opens another Field: clears per-Field state, shows its cache at once, then asks the engine. */
 function switchField(nextField: string): void {
+  dismissSketchBoxPill();
   closeStudio(false);
   closeWirePill();
   closePopover();

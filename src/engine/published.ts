@@ -180,6 +180,7 @@ export interface PublishedWire {
   toSide?: WireSide;
   kind: WireKind;
   label?: string;
+  live?: boolean;
 }
 
 export interface PublishedStroke {
@@ -597,6 +598,7 @@ function cleanWire(w: Obj, id: string): PublishedWire {
   if (str(w.toSide) && SIDES.has(w.toSide)) wire.toSide = w.toSide as WireSide;
   const label = oneLine(w.label, L.label);
   if (label) wire.label = label;
+  if (w.live === true) wire.live = true;
   return wire;
 }
 /** A stroke's points, or null when it is dropped; refuses one with too many. */
@@ -1079,7 +1081,7 @@ function candidateBox(b: Box, titleHome: boolean): Obj {
   return { id: b.id, title: titleHome ? "" : b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color, ...(border ? { border } : {}) };
 }
 function candidateWire(w: Wire, labelHome: boolean): Obj {
-  return { id: w.id, fromId: w.fromId, toId: w.toId, fromSide: w.fromSide, toSide: w.toSide, kind: w.kind, label: labelHome ? "" : w.label };
+  return { id: w.id, fromId: w.fromId, toId: w.toId, fromSide: w.fromSide, toSide: w.toSide, kind: w.kind, label: labelHome ? "" : w.label, ...(w.live ? { live: true } : {}) };
 }
 function candidateStroke(s: FieldStroke): Obj {
   const thin = (pts: number[]): number[] => {
@@ -1471,6 +1473,7 @@ export function publishedToDocument(p: PublishedField): FieldDocument {
       ...(w.toSide ? { toSide: w.toSide } : {}),
       kind: w.kind,
       label: w.label ?? "",
+      ...(w.live ? { live: true } : {}),
       author: "imported",
       armedHash: null,
     })),

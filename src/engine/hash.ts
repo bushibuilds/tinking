@@ -158,7 +158,7 @@ export function computeWireTrust(
   if (wire.author === "user") {
     return "armed";
   }
-  if (wire.kind === "context") {
+  if (wire.kind === "context" && !wire.live) {
     return "armed";
   }
   // A wire from a file or a link into one of its own page steps carries data on the page, and nothing further:
