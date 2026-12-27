@@ -1273,17 +1273,20 @@ dialog.fw-dialog.bp-save-dialog{width:min(460px,calc(100vw - 24px));max-width:no
 .bp-pills{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:2px}
 .bp-pill{font:600 10.5px/1.2 var(--font-mono);padding:2px 6.5px;border-radius:6px;background:var(--bg-subtle);color:var(--text-secondary)}
 .bp-pill.cmd{background:var(--accent-soft);color:var(--accent-text)}
-.bp-card-acts{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:4px;border-top:1px solid var(--border-subtle)}
-.bp-card-acts-sub{display:flex;align-items:center;gap:5px}
+.bp-card-acts{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--border-subtle)}
+.bp-card-acts-sub{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .bp-empty{padding:14px 16px;border-radius:12px;border:1px dashed var(--border-strong);background:var(--bg-subtle);color:var(--text-secondary);font-size:12.5px;line-height:1.45;display:flex;flex-direction:column;gap:8px}
 .bp-save-meta{padding:8px 10px;border-radius:9px;background:var(--bg-subtle);color:var(--text-secondary);font:500 11.5px/1.4 var(--font-mono)}
 .bp-save-acts{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:4px}
-.bp-save-acts-right{display:flex;align-items:center;gap:8px;margin-left:auto}
+.bp-save-acts-right{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap}
 #bp-register-offer{position:fixed;bottom:calc(96px + var(--sb,0px));left:50%;transform:translateX(-50%);z-index:92;display:flex;align-items:center;gap:8px;padding:7px 10px 7px 14px;border-radius:999px;background:var(--bg-elevated);color:var(--text-primary);border:1px solid var(--border-strong);box-shadow:var(--shadow-float);font:600 12px/1.3 var(--font-sans);max-width:calc(100vw - 24px)}
 #bp-register-offer span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-width:640px){
-  dialog.fw-dialog.bp-dialog{width:calc(100vw - 12px);height:calc(100dvh - 16px);max-height:calc(100dvh - 16px)}
+  dialog.fw-dialog.bp-dialog{width:calc(100vw - 12px);max-width:calc(100vw - 12px);height:calc(100dvh - 16px - var(--st,0px) - var(--sb,0px));max-height:calc(100dvh - 16px - var(--st,0px) - var(--sb,0px))}
+  dialog.fw-dialog.bp-save-dialog{width:calc(100vw - 16px);max-width:calc(100vw - 16px)}
+  .bp-kbd{display:none}
   .bp-grid{grid-template-columns:1fr}
+  .bp-card-acts .btn,.bp-sec-acts .btn{min-height:40px}
 }
 `;
 
@@ -1316,6 +1319,7 @@ function blueprintCommandTags(bp: TinkingBlueprintV1): string[] {
     else if (/^\/(?:every|trigger|cron)(?:\s|$)/i.test(first)) add("/every");
     else if (/^\/(?:sh|term)(?:\s|\[|$)/i.test(first)) add("/sh");
     else if (/^\/chat(?:\s|\[|$)/i.test(first)) add("/chat");
+    else if (/^\/(?:browser|preview|site|iframe)(?:\s|\[|$)/i.test(first)) add("/browser");
     else if (/^\/ask(?:\s|$)/i.test(first)) add("/ask");
     else if (
       /^\/(?:ai|agent|claude|claude-code|codex|openai-codex|agy|antigravity|gemini|gemini-cli)(?:\s|\[|$)/i.test(first)
@@ -1400,6 +1404,7 @@ export function openSaveBlueprintDialog(
     return;
   }
 
+  const prevFocus = document.activeElement as HTMLElement | null;
   const dlg = h("dialog", {
     id: "bp-save-dialog",
     class: "fw-dialog bp-save-dialog",
@@ -1527,7 +1532,10 @@ export function openSaveBlueprintDialog(
   dlg.append(form);
   dlg.addEventListener("click", (e) => e.target === dlg && dlg.close());
   dlg.addEventListener("keydown", (e) => e.stopPropagation());
-  dlg.addEventListener("close", () => dlg.remove());
+  dlg.addEventListener("close", () => {
+    dlg.remove();
+    prevFocus?.focus?.();
+  });
   document.body.append(dlg);
   dlg.showModal();
   nameInput.focus();
@@ -1571,9 +1579,49 @@ function buildBlueprintCardEl(
     text: "Export",
     title: `Download ${slugifyBlueprintFilename(bp.name)}`,
   });
-  exportBtn.addEventListener("click", () => opts.onExport(bp));
+  let exportTimer: number | null = null;
+  exportBtn.addEventListener("click", () => {
+    opts.onExport(bp);
+    exportBtn.textContent = "Exported ✓";
+    if (exportTimer !== null) window.clearTimeout(exportTimer);
+    exportTimer = window.setTimeout(() => {
+      exportTimer = null;
+      exportBtn.textContent = "Export";
+    }, 1400);
+  });
 
-  const subActs = h("div", { class: "bp-card-acts-sub" }, exportBtn);
+  const copyBtn = h("button", {
+    type: "button",
+    class: "btn",
+    text: "Copy",
+    title: "Copy Blueprint JSON to clipboard",
+  });
+  let copyTimer: number | null = null;
+  copyBtn.addEventListener("click", () => {
+    const json = JSON.stringify(bp, null, 2) + "\n";
+    const done = () => {
+      copyBtn.textContent = "Copied ✓";
+      if (copyTimer !== null) window.clearTimeout(copyTimer);
+      copyTimer = window.setTimeout(() => {
+        copyTimer = null;
+        copyBtn.textContent = "Copy";
+      }, 1400);
+    };
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(json).then(done, () => {});
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = json;
+      ta.style.cssText = "position:fixed;opacity:0";
+      document.body.append(ta);
+      ta.select();
+      try { document.execCommand("copy"); } catch {}
+      ta.remove();
+      done();
+    }
+  });
+
+  const subActs = h("div", { class: "bp-card-acts-sub" }, copyBtn, exportBtn);
   if (opts.onDelete) {
     const delBtn = h("button", {
       type: "button",
@@ -1616,6 +1664,7 @@ export function openBlueprintsSheet(host: BlueprintsHost): void {
   existing?.remove();
   ensureBpCss();
 
+  const prevFocus = document.activeElement as HTMLElement | null;
   const dlg = h("dialog", {
     id: "blueprints-dialog",
     class: "fw-dialog bp-dialog",
@@ -1635,7 +1684,7 @@ export function openBlueprintsSheet(host: BlueprintsHost): void {
   const searchInput = h("input", {
     type: "search",
     class: "dialog-input",
-    placeholder: "Filter blueprints, starter recipes, or commands (/data, /ai, /sh)…",
+    placeholder: "Filter blueprints, starter recipes, or commands (/data, /ai, /browser, /sh)…",
     "aria-label": "Filter blueprints and starter recipes",
   }) as HTMLInputElement;
 
@@ -1788,7 +1837,10 @@ export function openBlueprintsSheet(host: BlueprintsHost): void {
   dlg.append(head, toolbar, scrollWrap);
   dlg.addEventListener("click", (e) => e.target === dlg && dlg.close());
   dlg.addEventListener("keydown", (e) => e.stopPropagation());
-  dlg.addEventListener("close", () => dlg.remove());
+  dlg.addEventListener("close", () => {
+    dlg.remove();
+    prevFocus?.focus?.();
+  });
   document.body.append(dlg);
   dlg.showModal();
   searchInput.focus();

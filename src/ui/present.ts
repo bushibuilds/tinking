@@ -131,7 +131,7 @@ export function presentKindPill(parsed: ParsedCard | undefined, text: string): s
     case "result":
       return "∴ result";
     default:
-      return "";
+      return /^\s*\/(?:browser|preview|site|iframe)(?:\s|\[|$)/i.test(first) ? "/browser" : "";
   }
 }
 
@@ -1001,6 +1001,21 @@ const PRESENT_CSS = `
   user-select: text;
   -webkit-user-select: text;
 }
+.tk-pres-seg-btn:focus-visible,
+.tk-pres-action:focus-visible,
+.tk-pres-nav-btn:focus-visible,
+.tk-pres-wire-chip:focus-visible,
+.tk-pres-toc-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.tk-pres-body .field-card.is-browser-card {
+  height: min(56vh, 520px) !important;
+  min-height: 320px !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: 10px;
+  overflow: hidden;
+}
 .tk-pres-body .field-card {
   position: static !important;
   width: 100% !important;
@@ -1364,23 +1379,27 @@ const PRESENT_CSS = `
 }
 @media (max-width: 720px) {
   .tk-pres-top {
-    padding: calc(8px + var(--st, 0px)) 12px 8px;
+    padding: calc(8px + var(--st, 0px)) calc(12px + var(--sr, 0px)) 8px calc(12px + var(--sl, 0px));
     gap: 8px;
   }
-  .tk-pres-top-left { flex: 1 1 auto; }
-  .tk-pres-top-right { flex: 0 0 auto; }
+  .tk-pres-top-left { flex: 1 1 auto; max-width: 100%; }
+  .tk-pres-top-right { flex: 0 0 auto; max-width: 100%; }
   .tk-pres-doc-title { max-width: 150px; font-size: 12.5px; }
+  .tk-pres-action { min-height: 40px; padding: 6px 12px; }
+  .tk-pres-close { width: 40px; height: 40px; }
+  .tk-pres-seg-btn { min-height: 36px; padding: 6px 12px; }
   .tk-pres-action span.tk-pres-hide-sm { display: none; }
   .tk-pres-deck-wrap { padding: 14px 12px calc(16px + var(--sb, 0px)); gap: 14px; }
   .tk-pres-slide-card { padding: 20px 18px 22px; border-radius: 14px; }
   .tk-pres-body, .tk-pres-body .card-line { font-size: 15.5px; }
   .tk-pres-body .card-line.is-heading.h1, .tk-pres-body .chat-md h1 { font-size: 22px; }
+  .tk-pres-wire-chip { max-width: 100%; min-height: 38px; }
   .tk-pres-nav-hint { display: none; }
-  .tk-pres-nav-btn { min-width: 100px; padding: 9px 15px; }
+  .tk-pres-nav-btn { min-width: 108px; min-height: 44px; padding: 9px 15px; }
   .tk-pres-brief-wrap { padding: 24px 14px calc(56px + var(--sb, 0px)); }
   .tk-pres-brief-item { padding: 18px 16px; }
   .tk-pres-brief-h1 { font-size: 25px; }
-  .tk-pres-brief-jump { opacity: 0.85; }
+  .tk-pres-brief-jump { opacity: 0.85; min-height: 32px; }
 }
 @media print {
   body > *:not(#tk-present-overlay) { display: none !important; }
@@ -1960,6 +1979,7 @@ export function openPresentMode(opts: PresentModeOptions): { close: () => void }
     renderView(true);
   });
 
+  let copyResetTimer: number | null = null;
   copyMdBtn.addEventListener("click", () => {
     const md = formatPresentationMarkdown(opts.getDoc(), items, {
       scope: activeScope,
@@ -1972,9 +1992,12 @@ export function openPresentMode(opts: PresentModeOptions): { close: () => void }
         opts.toast?.("Copied Markdown brief");
         const firstSpan = copyMdBtn.querySelector("span");
         if (firstSpan) {
-          const prev = firstSpan.textContent;
           firstSpan.textContent = "Copied ✓";
-          window.setTimeout(() => (firstSpan.textContent = prev), 1400);
+          if (copyResetTimer !== null) window.clearTimeout(copyResetTimer);
+          copyResetTimer = window.setTimeout(() => {
+            copyResetTimer = null;
+            firstSpan.textContent = "Copy";
+          }, 1400);
         }
       },
       () => opts.toast?.("Could not copy Markdown brief"),
@@ -2082,13 +2105,13 @@ export function openPresentMode(opts: PresentModeOptions): { close: () => void }
       return;
     }
     if (viewMode === "deck" && plain) {
-      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+      if (e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === "PageDown") {
         e.preventDefault();
         e.stopPropagation();
         goToSlide(slideIdx + 1);
         return;
       }
-      if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+      if (e.key === "ArrowLeft" || e.key === "ArrowUp" || e.key === "PageUp") {
         e.preventDefault();
         e.stopPropagation();
         goToSlide(slideIdx - 1);

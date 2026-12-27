@@ -95,6 +95,9 @@ function baseWidth(card: Card, kind?: string): number {
         }
       }
       const t = card.text;
+      if (t && /^\s*\/(?:browser|preview|site|iframe)(?:\s|\[|$)/i.test(t)) {
+        return Math.max(rawW, 520);
+      }
       if (t && PURE_PORTAL_RE.test(t.trim())) {
         return Math.max(rawW, 260);
       }
