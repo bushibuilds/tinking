@@ -33,6 +33,7 @@ export interface MenuHere extends Here {
   duplicate(): void;
   openFile(): void;
   publishRows(): HTMLElement[];
+  present?: () => void;
   del(): void;
 }
 
@@ -160,6 +161,12 @@ export function thoughtMenu(a: MenuHere): void {
     h("div", { class: "menu-head" }, faceEl(face, a.src(face), "tk-face menu-head-f"), meta),
     ...(chrome?.storyRow?.(a.close) ?? []),
     ...(owns ? [bg] : []),
+    ...(a.present ? [(() => {
+      const b = a.row("Present", a.present!);
+      b.dataset.key = "Shift P";
+      b.setAttribute("aria-keyshortcuts", "Shift+P");
+      return b;
+    })()] : []),
     a.row("Download", () => downloadField(a)),
     // Hands (CONTRACT 68): one switch; off, this person's hand is not sent and no hand is seen.
     ...(__SITE__ && LIVE && liveInfo.hands ? [a.row(liveInfo.hands.on ? "Hide my hand" : "Show my hand", () => (liveInfo.hands!.set(!liveInfo.hands!.on), a.close()))] : []),
