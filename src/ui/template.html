@@ -193,7 +193,9 @@ button.btn:disabled{opacity:0.48;cursor:default}
 #card-layer{z-index:15}
 /* Lines are sleek and architectural; labels appear on hover or selection, and selecting a Tink spotlights its lines. */
 #wire-layer .wire-path{fill:none;stroke-width:2.75;stroke-linecap:round;opacity:0.78;pointer-events:none}
+#wire-layer .wire-group.is-live .wire-path{stroke-width:3.4;opacity:0.96}
 #wire-layer .wire-group:hover .wire-path,#wire-layer .wire-group.selected .wire-path,#wire-layer .wire-group.is-linked .wire-path{stroke-width:4.25;opacity:1}
+#wire-layer .wire-group.is-live:is(:hover,.selected,.is-linked) .wire-path{stroke-width:4.6}
 #wire-layer.has-focus .wire-group:not(.is-linked):not(.selected):not(:hover){opacity:0.22}
 /* The colour of a line, worn by the things it joins. */
 #wire-ends{position:absolute;top:0;left:0;z-index:21;pointer-events:none}
@@ -884,7 +886,12 @@ input[type=search]::-webkit-search-cancel-button{display:none}
 .wire-pill-actions{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:2px}
 .wire-all{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-primary);cursor:pointer}
 .wire-all input{width:16px;height:16px;margin:0;accent-color:var(--ink)}
-#wire-pill.ro>:not(.wire-pill-head,.wire-all){display:none}
+.wire-live-btn{font-size:11px;padding:4px 9px;min-height:26px;border-color:var(--border-strong);color:var(--text-secondary)}
+.wire-live-btn[aria-pressed="true"]{background:var(--warning-soft);color:var(--warning-text);border-color:var(--warning);font-weight:700}
+#wire-pill.ro>:not(.wire-pill-head,.wire-all),#wire-pill.ro .wire-live-btn{display:none}
+#sketch-box-pill{position:fixed;z-index:65;display:inline-flex;align-items:center;gap:2px;padding:3px 4px 3px 6px;border-radius:999px;background:var(--void);border:1.5px solid var(--border-strong);box-shadow:var(--shadow-float)}
+#sketch-box-pill button{min-height:28px;padding:4px 10px;font-size:11.5px}
+#sketch-box-pill .sketch-box-x{padding:4px 8px;color:var(--text-muted)}
 dialog.fw-dialog{margin:auto;padding:0;border:1px solid var(--chrome-border);border-radius:18px;background:var(--void);color:var(--ink);box-shadow:0 24px 60px rgba(0,0,0,0.55);max-width:min(520px, calc(100vw - 24px));width:100%;overflow:hidden auto}
 dialog.fw-dialog::backdrop{background:rgba(0,0,0,0.64);backdrop-filter:blur(5px)}
 .dialog-head{display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-bottom:1px solid var(--rule);font:700 13px/1.2 var(--font-mono);position:sticky;top:0;z-index:2;background:inherit}
@@ -1302,6 +1309,7 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <span id="wire-route-label" class="wire-route-title">Tink → Tink</span>
 <span id="wire-meta-info" class="wire-meta-line">Wire settings</span>
 </div>
+<button id="wire-live-btn" class="btn wire-live-btn" type="button" aria-pressed="false" title="Static reference by default. Turn on Live to auto-run the target Tink whenever upstream updates.">⚡ Live</button>
 <button id="wire-close-btn" class="mini-btn" type="button" aria-label="Close wire settings" title="Close (Esc)">✕</button>
 </div>
 <span class="wire-section-label">Wire type</span>

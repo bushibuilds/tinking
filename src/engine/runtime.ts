@@ -651,6 +651,7 @@ export function parseFieldFile(raw: string, opts: { trusted?: boolean } = {}): F
       label: capLine(w.label, L.maxLabelChars),
       author: authorOf(w.author),
       armedHash: hashOf(w.armedHash),
+      ...(w.live === true ? { live: true } : {}),
       ...(labelOrigin ? { labelOrigin } : {}),
     });
   }
@@ -3276,6 +3277,11 @@ export class FieldStore {
 
   /** Ends the video downloads this store is waiting on; no write follows. */
   private readonly closing = new AbortController();
+  /** Tracks live-wire auto-run roots, triggered cards, and hop depth per reaction epoch. */
+  private readonly liveEpochState = new Map<
+    string,
+    { roots: Set<string>; triggered: Set<string>; depthByCard: Map<string, number> }
+  >();
 
   constructor(dataDir: string) {
     this.dataDir = path.resolve(dataDir);
@@ -4235,11 +4241,13 @@ export class FieldStore {
           existing.fromId !== input.fromId || existing.toId !== input.toId;
         const kindChanged = existing.kind !== kind;
         const labelChanged = input.label !== undefined && input.label !== existing.label;
+        const liveChanged = input.live !== undefined && Boolean(input.live) !== Boolean(existing.live);
 
         existing.fromId = input.fromId;
         existing.toId = input.toId;
         existing.kind = kind;
         if (input.label !== undefined) existing.label = input.label;
+        if (input.live !== undefined) existing.live = Boolean(input.live);
         if (input.fromSide !== undefined) {
           existing.fromSide = input.fromSide;
         } else if (endpointsChanged) {
@@ -4261,7 +4269,7 @@ export class FieldStore {
         if (input.author === "user") {
           existing.author = "user";
         } else if (
-          (endpointsChanged || kindChanged || labelChanged) &&
+          (endpointsChanged || kindChanged || labelChanged || liveChanged) &&
           input.author &&
           (existing.author === "user" || existing.armedHash !== null)
         ) {
@@ -4278,6 +4286,7 @@ export class FieldStore {
         toId: input.toId,
         kind,
         label: input.label ?? "",
+        ...(input.live !== undefined ? { live: Boolean(input.live) } : {}),
         ...(input.fromSide ? { fromSide: input.fromSide } : {}),
         ...(input.toSide ? { toSide: input.toSide } : {}),
         author: input.author ?? "user",
@@ -4519,10 +4528,12 @@ export class FieldStore {
         if (existing) {
           const effAuthor = input.author ?? ops.author;
           const labelChanged = input.label !== undefined && input.label !== existing.label;
+          const liveChanged = input.live !== undefined && Boolean(input.live) !== Boolean(existing.live);
           if (input.label !== undefined) existing.label = input.label;
+          if (input.live !== undefined) existing.live = Boolean(input.live);
           if (effAuthor === "user") {
             existing.author = "user";
-          } else if (labelChanged && effAuthor && existing.author === "user") {
+          } else if ((labelChanged || liveChanged) && effAuthor && (existing.author === "user" || existing.armedHash !== null)) {
             existing.author = effAuthor;
             existing.armedHash = null;
           }
@@ -4533,6 +4544,7 @@ export class FieldStore {
             toId: input.toId,
             kind,
             label: input.label ?? "",
+            ...(input.live !== undefined ? { live: Boolean(input.live) } : {}),
             ...(input.fromSide ? { fromSide: input.fromSide } : {}),
             ...(input.toSide ? { toSide: input.toSide } : {}),
             author: input.author ?? defaultAuthor,
@@ -6133,8 +6145,8 @@ export class FieldStore {
       const isWireArmed = (w: Wire): boolean => {
         if (w.kind === "loop") return false;
         if (w.author === "user") return true;
-        // A context wire is live as soon as it is made, except that a pure run does not spread along an agent's.
-        if (w.kind === "context" && !opts.pure) return true;
+        // A context wire is live as soon as it is made, except that a pure run (or an untrusted live trigger) does not spread along an agent's.
+        if (w.kind === "context" && !w.live && !opts.pure) return true;
         if (!w.armedHash && w.author !== "imported") return false;
         const cached = wireArmedCache.get(w.id);
         if (cached !== undefined) return cached;
@@ -6308,6 +6320,13 @@ export class FieldStore {
         if (dirtyCone.has(w.fromId) && w.fromId !== w.toId) {
           outMap.get(w.fromId)!.push(w.toId);
           inDeg.set(w.toId, (inDeg.get(w.toId) ?? 0) + 1);
+        } else if (boxIdSet.has(w.fromId)) {
+          for (const cid of dirtyCone) {
+            if (cid !== w.toId && cardMap.get(cid)?.boxId === w.fromId) {
+              outMap.get(cid)!.push(w.toId);
+              inDeg.set(w.toId, (inDeg.get(w.toId) ?? 0) + 1);
+            }
+          }
         }
       }
       for (const id of dirtyCone) {
@@ -6345,6 +6364,86 @@ export class FieldStore {
 
       const disabledWireIds = new Set<string>();
       let mutated = false;
+      const canFireLive = opts.origin !== "edit";
+      let epochLive = this.liveEpochState.get(epochId);
+      if (!epochLive) {
+        epochLive = {
+          roots: new Set<string>(),
+          triggered: new Set<string>(),
+          depthByCard: new Map<string, number>(),
+        };
+        this.liveEpochState.set(epochId, epochLive);
+        if (this.liveEpochState.size > 256) {
+          const firstKey = this.liveEpochState.keys().next().value;
+          if (firstKey) this.liveEpochState.delete(firstKey);
+        }
+        for (const rid of rootSet) {
+          epochLive.roots.add(rid);
+          epochLive.depthByCard.set(rid, 0);
+        }
+        for (const rawId of opts.changedCardIds) {
+          if (boxIdSet.has(rawId)) epochLive.depthByCard.set(rawId, 0);
+        }
+      } else {
+        for (const rid of rootSet) {
+          if (!epochLive.depthByCard.has(rid)) epochLive.depthByCard.set(rid, 0);
+        }
+      }
+      const liveSourceChanged = new Set<string>();
+      const noteLiveSource = (cid: string, depth: number) => {
+        liveSourceChanged.add(cid);
+        const prevD = epochLive!.depthByCard.get(cid);
+        if (prevD === undefined || depth < prevD) {
+          epochLive!.depthByCard.set(cid, depth);
+        }
+        const bx = cardMap.get(cid)?.boxId;
+        if (bx && boxIdSet.has(bx)) {
+          liveSourceChanged.add(bx);
+          const prevBoxD = epochLive!.depthByCard.get(bx);
+          if (prevBoxD === undefined || depth < prevBoxD) {
+            epochLive!.depthByCard.set(bx, depth);
+          }
+        }
+      };
+      for (const rawId of opts.changedCardIds) {
+        if (boxIdSet.has(rawId)) {
+          liveSourceChanged.add(rawId);
+          if (!epochLive.depthByCard.has(rawId)) epochLive.depthByCard.set(rawId, 0);
+        }
+      }
+      if (opts.excludeRootFromReRun) {
+        for (const rid of rootSet) {
+          const rc = cardMap.get(rid);
+          if (rc && rc.status === "ran") {
+            noteLiveSource(rid, epochLive.depthByCard.get(rid) ?? 0);
+          }
+        }
+      }
+      const isStrictlyArmedLiveWire = (w: Wire): boolean => {
+        if (!w.live || w.kind === "loop" || disabledWireIds.has(w.id)) return false;
+        if (w.author === "user") return true;
+        if (!w.armedHash) return false;
+        wireIndex ??= buildDocLookupIndex(ro);
+        return computeWireTrust(ro, w, wireIndex) === "armed";
+      };
+      const consumeLiveTrigger = (targetId: string): boolean => {
+        if (!canFireLive) return false;
+        let minSrcDepth = Infinity;
+        for (const w of rawInByTo.get(targetId) ?? []) {
+          if (!isStrictlyArmedLiveWire(w)) continue;
+          if (!liveSourceChanged.has(w.fromId)) continue;
+          const d = epochLive!.depthByCard.get(w.fromId) ?? 0;
+          if (d < minSrcDepth) minSrcDepth = d;
+        }
+        if (!Number.isFinite(minSrcDepth)) return false;
+        const nextDepth = minSrcDepth + 1;
+        if (nextDepth > 1 || epochLive!.roots.has(targetId) || epochLive!.triggered.has(targetId)) {
+          return false;
+        }
+        epochLive!.triggered.add(targetId);
+        epochLive!.depthByCard.set(targetId, nextDepth);
+        return true;
+      };
       const foreign: { g?: WorkGuard } = {};
       const spentOn = new Set<string>();
       // Pure steps only: the Tinks left as they are (they need a computer, or follow one), and the count.
@@ -6716,6 +6815,23 @@ export class FieldStore {
             }
 
             case "shell": {
+              if (!rootSet.has(id) && (card.status === "running" || card.status === "queued")) {
+                break;
+              }
+              const hasLiveTrigger = !rootSet.has(id) && consumeLiveTrigger(id);
+              const shouldRunShell =
+                rootSet.has(id) ||
+                hasLiveTrigger ||
+                reachedViaWatch.has(id) ||
+                activeFlowIn.length > 0;
+              if (!shouldRunShell) {
+                if (card.lastRunAt !== null || card.status === "ran") {
+                  card.status = "stale";
+                  updatedCardIds.push(card.id);
+                  mutated = true;
+                }
+                break;
+              }
               if (!LOCAL_MACHINE) {
                 card.status = waitsForComputer(card);
                 updatedCardIds.push(card.id);
@@ -6739,6 +6855,7 @@ export class FieldStore {
               );
               if (
                 !rootSet.has(id) &&
+                !hasLiveTrigger &&
                 card.status === "ran" &&
                 card.meta?.lastInputSignature === inputSig
               ) {
@@ -6826,9 +6943,13 @@ export class FieldStore {
                   opts.origin === "adopt" ||
                   opts.origin === "manual" ||
                   opts.origin === "cron");
+              if (!isDirectTrigger && (card.status === "running" || card.status === "queued")) {
+                break;
+              }
               const isWatchTrigger = reachedViaWatch.has(id);
+              const isLiveTrigger = !isDirectTrigger && consumeLiveTrigger(id);
 
-              if (isDirectTrigger || isWatchTrigger) {
+              if (isDirectTrigger || isWatchTrigger || isLiveTrigger) {
                 const effOrigin: TriggerOrigin = isDirectTrigger
                   ? opts.origin
                   : "watch";
@@ -6936,14 +7057,22 @@ export class FieldStore {
               }
 
               // Upstream changed (!rootSet.has(id))
+              if (card.status === "running" || card.status === "queued") {
+                break;
+              }
               const hasWatchTrigger = reachedViaWatch.has(id);
+              const hasLiveTrigger = consumeLiveTrigger(id);
               if (
-                hasWatchTrigger &&
-                !doc.autoDispatchPaused &&
-                ((card.meta.chatMessages?.length ?? 0) > 0 ||
-                  parsed.body.trim().length > 0)
+                hasLiveTrigger ||
+                (hasWatchTrigger &&
+                  ((card.meta.chatMessages?.length ?? 0) > 0 ||
+                    parsed.body.trim().length > 0))
               ) {
-                if (sup) {
+                if (doc.autoDispatchPaused && opts.origin !== "manual") {
+                  card.status = (card.meta.sessionTurnCount ?? 0) > 0 ? "stale" : "ready";
+                  updatedCardIds.push(card.id);
+                  mutated = true;
+                } else if (sup) {
                   const budget = sup.checkAndConsumeBudget(
                     fieldName,
                     card.id,
@@ -6965,6 +7094,11 @@ export class FieldStore {
                     updatedCardIds.push(card.id);
                     mutated = true;
                   }
+                } else {
+                  card.status = (card.meta.sessionTurnCount ?? 0) > 0 ? "stale" : "ready";
+                  card.lastError = null;
+                  updatedCardIds.push(card.id);
+                  mutated = true;
                 }
               } else if ((card.meta.sessionTurnCount ?? 0) > 0) {
                 card.status = "stale";
@@ -7007,6 +7141,25 @@ export class FieldStore {
         }
         if (card.lastOutput !== outputBefore || card.lastRunAt !== ranBefore) {
           markFinishedStep(card, parsed.kind, inputCards);
+        }
+        if (
+          card.status === "ran" &&
+          (rootSet.has(id) || card.lastOutput !== outputBefore || card.lastRunAt !== ranBefore)
+        ) {
+          let stepDepth = epochLive.depthByCard.get(id);
+          if (stepDepth === undefined) {
+            let best = Infinity;
+            for (const w of inOf(id)) {
+              if (liveSourceChanged.has(w.fromId)) {
+                const d = epochLive.depthByCard.get(w.fromId) ?? 0;
+                if (d < best) best = d;
+              }
+            }
+            stepDepth = Number.isFinite(best) ? best : 0;
+          }
+          noteLiveSource(id, stepDepth);
+        } else if (!sup && rootSet.has(id) && card.status === "ready") {
+          noteLiveSource(id, epochLive.depthByCard.get(id) ?? 0);
         }
       }
 

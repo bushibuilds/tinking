@@ -1206,7 +1206,7 @@ function buildWireGroupElement(
   const strokeVar = isUnarmed ? "var(--warning)" : tintVar || meta.colorVar;
 
   const g = document.createElementNS(ns, "g");
-  g.setAttribute("class", `wire-group${isSelected ? " selected" : ""}`);
+  g.setAttribute("class", `wire-group${isSelected ? " selected" : ""}${wire.live ? " is-live" : ""}`);
   g.dataset.wireId = wire.id;
   g.dataset.fromId = wire.fromId;
   g.dataset.toId = wire.toId;
@@ -1294,9 +1294,10 @@ function rectsNearWire(wire: Wire, curve: WireCurveResult, state: RenderState): 
 
 function badgeSizeOf(wire: Wire, isUnarmed: boolean): { text: string; w: number } {
   const meta = WIRE_BADGE_MAP[wire.kind] || WIRE_BADGE_MAP.flow;
-  const compact = wire.label === "∴";
+  const compact = wire.label === "∴" && !wire.live;
   // A label is the wire's own words, else its kind (Show all labels shows every one; CONTRACT 45).
-  const text = compact ? "∴" : wire.label ? `${wire.label.slice(0, 26)}${wire.label.length > 26 ? "…" : ""}` : meta.symbol;
+  const base = wire.label === "∴" ? "∴" : wire.label ? `${wire.label.slice(0, 26)}${wire.label.length > 26 ? "…" : ""}` : meta.symbol;
+  const text = wire.live ? `⚡ ${base}` : base;
   return { text, w: compact ? 30 : Math.max(58, text.length * 6.5 + (isUnarmed ? 20 : 14)) };
 }
 
@@ -1333,8 +1334,9 @@ export function updateIncidentWireDom(
       const arrow = existing.g.querySelector(".wire-arrow");
       if (arrow) arrow.setAttribute("d", arrowPath(curve));
       existing.g.classList.toggle("is-blocked", Boolean(curve.blocked));
+      existing.g.classList.toggle("is-live", Boolean(wire.live));
       existing.ends = endsOf(curve, isUnarmed ? "var(--warning)" : meta.colorVar);
-      existing.sig = `${curve.d}|${curve.blocked ? "b" : ""}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${state.selectedWireId === wire.id}`;
+      existing.sig = `${curve.d}|${curve.blocked ? "b" : ""}|${wire.kind}|${wire.label}|${wire.live ? 1 : 0}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${state.selectedWireId === wire.id}`;
     } else {
       const badgeTextStr = badge.text;
       const badgeW = badge.w;
@@ -1355,7 +1357,7 @@ export function updateIncidentWireDom(
       mountedWires.set(wire.id, {
         g,
         ends: far === "h" ? undefined : endsOf(curve, isUnarmed ? "var(--warning)" : meta.colorVar),
-        sig: `${curve.d}|${curve.blocked ? "b" : ""}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${state.selectedWireId === wire.id}`,
+        sig: `${curve.d}|${curve.blocked ? "b" : ""}|${wire.kind}|${wire.label}|${wire.live ? 1 : 0}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${state.selectedWireId === wire.id}`,
       });
     }
   }
@@ -1573,7 +1575,7 @@ export function renderWires(
       const c = (srcCard?.color && srcCard.color !== "paper" ? srcCard.color : srcBox?.color && srcBox.color !== "paper" ? srcBox.color : "") as string;
       if (c && (CARD_COLORS as readonly string[]).includes(c)) tintVar = `var(--wash-${c}-border)`;
     }
-    const sig = `${curve.d}|${curve.blocked ? "b" : ""}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${isSelected}|${notTaken}|${bs}|${far}|${tintVar ?? ""}`;
+    const sig = `${curve.d}|${curve.blocked ? "b" : ""}|${wire.kind}|${wire.label}|${wire.live ? 1 : 0}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${isSelected}|${notTaken}|${bs}|${far}|${tintVar ?? ""}`;
     const existing = mountedWires.get(wire.id);
     if (existing && existing.sig === sig) {
       continue;
