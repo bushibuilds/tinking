@@ -4481,8 +4481,14 @@ function exitFocusMode(): void {
   focusedCardId = null;
   preFocusCamera = null;
   focusBanner.classList.remove("show");
-  if (restore && !wasFs) {
-    animateCameraTo(restore, FOCUS_ANIM_MS);
+  if (restore) {
+    if (wasFs) {
+      camera = { ...restore };
+      applyCamera();
+      renderAll();
+    } else {
+      animateCameraTo(restore, FOCUS_ANIM_MS);
+    }
   } else {
     renderAll();
   }

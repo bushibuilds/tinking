@@ -2847,6 +2847,7 @@ function renderBrowserCardSegment(
       "sandbox",
       "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads",
     );
+    iframe.setAttribute("allow", "local-network-access; clipboard-read; clipboard-write; fullscreen");
     iframe.setAttribute("referrerpolicy", "no-referrer");
     iframe.title = currentUrl;
     const shield = document.createElement("div");
