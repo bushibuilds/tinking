@@ -477,6 +477,37 @@ let snapWirePortEl: HTMLElement | null = null;
 let snapWirePreviewEl: SVGPathElement | null = null;
 const oppositeWireSide = (s: WireSide): WireSide =>
   s === "right" ? "left" : s === "left" ? "right" : s === "bottom" ? "top" : "bottom";
+function getVisualCardRect(card: Card, fallbackH?: number): { x: number; y: number; w: number; h: number } {
+  const ch = fallbackH || measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H;
+  const outer = { x: card.x, y: card.y, w: card.w, h: ch };
+  const el = getMountedCardEl(card.id);
+  if (!el || !(card.meta?.textStyle?.bg || el.querySelector(".tk-btn"))) return outer;
+  const items = el.querySelectorAll<HTMLElement>(".card-line > .hl, .tk-btn");
+  if (!items.length) return outer;
+  const er = el.getBoundingClientRect();
+  if (er.width <= 0 || er.height <= 0) return outer;
+  const sx = outer.w / er.width;
+  const sy = outer.h / er.height;
+  let minL = Infinity;
+  let minT = Infinity;
+  let maxR = -Infinity;
+  let maxB = -Infinity;
+  for (const it of items) {
+    const r = it.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) continue;
+    if (r.left < minL) minL = r.left;
+    if (r.top < minT) minT = r.top;
+    if (r.right > maxR) maxR = r.right;
+    if (r.bottom > maxB) maxB = r.bottom;
+  }
+  if (!Number.isFinite(minL) || maxR <= minL || maxB <= minT) return outer;
+  const pad = 4;
+  const vx = Math.max(outer.x, outer.x + (minL - er.left) * sx - pad);
+  const vy = Math.max(outer.y, outer.y + (minT - er.top) * sy - pad);
+  const vr = Math.min(outer.x + outer.w, outer.x + (maxR - er.left) * sx + pad);
+  const vb = Math.min(outer.y + outer.h, outer.y + (maxB - er.top) * sy + pad);
+  return { x: vx, y: vy, w: Math.max(24, vr - vx), h: Math.max(20, vb - vy) };
+}
 function setSnapWireTarget(
   next: { otherId: string; side: WireSide } | null,
   card?: Card,
@@ -503,8 +534,8 @@ function setSnapWireTarget(
     if (other) {
       const oh = measuredCardHeights.get(other.id) || other.h || DEFAULT_CARD_H;
       const ch = cardH || measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H;
-      const oRect = { x: other.x, y: other.y, w: other.w, h: oh };
-      const cRect = { x: card.x, y: card.y, w: card.w, h: ch };
+      const oRect = getVisualCardRect(other, oh);
+      const cRect = getVisualCardRect(card, ch);
       const opp = oppositeWireSide(next.side);
       const fromOther = next.side === "right" || next.side === "bottom";
       const p1 = fromOther ? getPortAnchor(oRect, next.side) : getPortAnchor(cRect, opp);
@@ -6074,16 +6105,31 @@ viewport.addEventListener("pointermove", (e) => {
         !isMacroMode
       ) {
         const ptr = screenToWorld(e.clientX, e.clientY);
-        const halo = Math.max(26, 20 / camera.zoom);
-        const near = spatialIndex.queryViewport(ptr.x - halo - 8, ptr.y - halo - 8, ptr.x + halo + 8, ptr.y + halo + 8);
+        const halo = Math.max(28, 22 / camera.zoom);
+        const cVis = getVisualCardRect(card, h);
+        const qPad = halo + 40;
+        const near = spatialIndex.queryViewport(
+          Math.min(ptr.x, cVis.x) - qPad,
+          Math.min(ptr.y, cVis.y) - qPad,
+          Math.max(ptr.x, cVis.x + cVis.w) + qPad,
+          Math.max(ptr.y, cVis.y + cVis.h) + qPad,
+        );
         let bestDist = halo;
         for (const other of near.cards) {
           if (other.id === card.id || !getMountedCardEl(other.id)) continue;
           const oh = measuredCardHeights.get(other.id) || other.h || DEFAULT_CARD_H;
           const oRect = { x: other.x, y: other.y, w: other.w, h: oh };
+          const oVis = getVisualCardRect(other, oh);
           for (const s of WIRE_SIDES) {
-            const anchor = getPortAnchor(oRect, s);
-            const d = Math.hypot(ptr.x - anchor.x, ptr.y - anchor.y);
+            const opp = oppositeWireSide(s);
+            const visAnchor = getPortAnchor(oVis, s);
+            const outerAnchor = getPortAnchor(oRect, s);
+            const dragEdge = getPortAnchor(cVis, opp);
+            const d = Math.min(
+              Math.hypot(ptr.x - visAnchor.x, ptr.y - visAnchor.y),
+              Math.hypot(ptr.x - outerAnchor.x, ptr.y - outerAnchor.y),
+              Math.hypot(dragEdge.x - visAnchor.x, dragEdge.y - visAnchor.y),
+            );
             if (d <= bestDist) {
               bestDist = d;
               nextSnapTarget = { otherId: other.id, side: s };
@@ -6416,18 +6462,32 @@ viewport.addEventListener("pointerup", (e) => {
       if (snapTarget && snapOther && snapOther.id !== card.id) {
         const otherH = measuredCardHeights.get(snapOther.id) || snapOther.h || DEFAULT_CARD_H;
         const cardH = measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H;
+        const oVis = getVisualCardRect(snapOther, otherH);
+        const cVis = getVisualCardRect(card, cardH);
+        const oPadR = Math.max(0, snapOther.x + snapOther.w - (oVis.x + oVis.w));
+        const oPadL = Math.max(0, oVis.x - snapOther.x);
+        const oPadB = Math.max(0, snapOther.y + otherH - (oVis.y + oVis.h));
+        const oPadT = Math.max(0, oVis.y - snapOther.y);
+        const cPadL = Math.max(0, cVis.x - card.x);
+        const cPadR = Math.max(0, card.x + card.w - (cVis.x + cVis.w));
+        const cPadT = Math.max(0, cVis.y - card.y);
+        const cPadB = Math.max(0, card.y + cardH - (cVis.y + cVis.h));
+        const gapR = Math.max(18, 68 - oPadR - cPadL);
+        const gapL = Math.max(18, 68 - oPadL - cPadR);
+        const gapB = Math.max(18, 48 - oPadB - cPadT);
+        const gapT = Math.max(18, 48 - oPadT - cPadB);
         let sx =
           snapTarget.side === "right"
-            ? snapOther.x + snapOther.w + 72
+            ? snapOther.x + snapOther.w + gapR
             : snapTarget.side === "left"
-              ? snapOther.x - card.w - 72
-              : snapOther.x;
+              ? snapOther.x - card.w - gapL
+              : snapOther.x + (oVis.x - snapOther.x) + (oVis.w - cVis.w) / 2 - (cVis.x - card.x);
         let sy =
           snapTarget.side === "bottom"
-            ? snapOther.y + otherH + 48
+            ? snapOther.y + otherH + gapB
             : snapTarget.side === "top"
-              ? snapOther.y - cardH - 48
-              : snapOther.y;
+              ? snapOther.y - cardH - gapT
+              : snapOther.y + (oVis.y - snapOther.y) + (oVis.h - cVis.h) / 2 - (cVis.y - card.y);
         const horizontal = snapTarget.side === "right" || snapTarget.side === "left";
         for (let pass = 0; pass < 12; pass++) {
           let hit: { x: number; y: number; w: number; h: number } | null = null;
