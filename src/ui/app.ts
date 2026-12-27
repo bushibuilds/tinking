@@ -1487,6 +1487,7 @@ const renderHandlers: RenderHandlers = {
       .sync({ action: "set_box", field: currentField, boxId, ...patch })
       .catch((e) => showToast(engineError("change the box", e)));
   },
+  onSaveBoxBlueprint: (boxId) => openSaveBlueprint({ boxId }),
   onSelectWire(wireId, clientX, clientY) {
     // The first press selects (a phone's dock then offers its kind, Reverse and Delete); a press on the wire
     // already selected opens Wire settings, by finger or mouse, in a shared view too (Show all labels alone).
@@ -6741,14 +6742,51 @@ window.addEventListener("drop", (e) => {
   renderAll();
 
   // A Field file dropped on empty Field space opens as a new Field; dropped on a card it is
-  // attached to that card like any other file. Any other file becomes a card.
+  // attached to that card like any other file. A .blueprint.json stamps onto this Field at the cursor.
   const all = Array.from(e.dataTransfer.files);
   const fieldFiles = targetCardId ? [] : all.filter((f) => /\.field\.json$/i.test(f.name));
   for (const f of fieldFiles) void importFieldFile(f);
   if (fieldFiles.length === all.length) return;
 
   const pt = screenToWorld(e.clientX, e.clientY);
-  void uploadFilesToCanvas(all.filter((f) => !fieldFiles.includes(f)), {
+  const rest = all.filter((f) => !fieldFiles.includes(f));
+  const jsonCandidates =
+    targetCardId || (__SITE__ && viewing)
+      ? []
+      : rest.filter((f) => /\.json$/i.test(f.name) && f.size < 2_000_000);
+  if (jsonCandidates.length > 0) {
+    void (async () => {
+      const nonBp: File[] = rest.filter((f) => !jsonCandidates.includes(f));
+      for (const f of jsonCandidates) {
+        const namedBp = /\.blueprint\.json$/i.test(f.name);
+        const raw = await f.text().catch(() => "");
+        let isBp = namedBp;
+        if (!isBp && raw.includes("tinking.blueprint")) {
+          try {
+            isBp = (JSON.parse(raw) as { kind?: unknown })?.kind === "tinking.blueprint";
+          } catch {
+            isBp = false;
+          }
+        }
+        if (isBp) {
+          const r = await rare();
+          await r.handleDroppedBlueprintText(blueprintHost(), raw, pt);
+        } else {
+          nonBp.push(f);
+        }
+      }
+      if (nonBp.length > 0) {
+        await uploadFilesToCanvas(nonBp, {
+          cardId: targetCardId,
+          worldX: pt.x - DEFAULT_CARD_W / 2,
+          worldY: pt.y - 40,
+        });
+      }
+    })();
+    return;
+  }
+
+  void uploadFilesToCanvas(rest, {
     cardId: targetCardId,
     worldX: pt.x - DEFAULT_CARD_W / 2,
     worldY: pt.y - 40,
@@ -8212,6 +8250,22 @@ window.addEventListener("keydown", (e) => {
     return;
   }
 
+  // Shift+B: Open Blueprints & Starter Recipes drawer
+  if (
+    e.shiftKey &&
+    !e.metaKey &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    e.key.toLowerCase() === "b" &&
+    !studioOpen &&
+    !document.querySelector("dialog[open]") &&
+    !(__SITE__ && viewing)
+  ) {
+    e.preventDefault();
+    openBlueprints();
+    return;
+  }
+
   const plainKey = !e.metaKey && !e.ctrlKey && !e.altKey;
   const nudge = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
   if (selectedInk.size && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "d") {
@@ -8920,6 +8974,7 @@ function openFieldMenu(): void {
     newField: () => void newField(),
     duplicate: () => void duplicateField(),
     openFile: openFieldFile,
+    blueprints: openBlueprints,
     publishRows,
     del: () => void deleteField(),
   }), () => {});
@@ -9221,7 +9276,7 @@ function warmRare(): void {
   void loadRare().catch(() => {});
 }
 // The controls that open one: the thought's face, Style, Voice, a Tink's bar and menu, a running Tink's stamp and chips, Create's kinds.
-const RARE_DOORS = "#btn-field,#studio-style,#media-voice-btn,#phone-dock,#phone-row,#phone-types,#phone-kinds,.menu,[data-stamp-card],[data-scope-card],[data-receipt-card]";
+const RARE_DOORS = "#btn-field,#studio-style,#media-voice-btn,#phone-dock,#phone-row,#phone-types,#phone-kinds,.menu,[data-stamp-card],[data-scope-card],[data-receipt-card],[data-box-blueprint]";
 for (const t of ["pointerover", "pointerdown"]) {
   document.addEventListener(t, function near(e) {
     if (warmed) return document.removeEventListener(t, near, true);
@@ -9230,6 +9285,47 @@ for (const t of ["pointerover", "pointerdown"]) {
 }
 function openShortcuts(): void {
   void rare().then((r) => r.openKeys(MOD, __SITE__), () => {});
+}
+function blueprintHost(): rareMod.BlueprintsHost {
+  return {
+    doc: () => snapshot.doc,
+    selection: () => ({ boxId: selectedBoxId, cardIds: [...selectedCardIds] }),
+    viewWorldRect: () => {
+      const rect = viewport.getBoundingClientRect();
+      const top = (document.getElementById("pill-top-left")?.getBoundingClientRect().bottom ?? 50) + 12;
+      const bot = window.innerWidth <= 720 || dock ? 76 : 56;
+      const a = screenToWorld(rect.left + 12, rect.top + top);
+      const b = screenToWorld(rect.right - 12, rect.bottom - bot);
+      return { x: a.x, y: a.y, w: Math.max(200, b.x - a.x), h: Math.max(160, b.y - a.y) };
+    },
+    sync: (req) => transport.sync(withClientRev({ ...req, field: currentField } as never)),
+    recordUndoGroup: (n, before) => undoGroups.push({ n, before, after: snapshot.doc.revision ?? 0 }),
+    selectStamped: (boxIds, cardIds) => {
+      closeWirePill();
+      clearInkSelection();
+      if (cardIds.length > 0) settled(cardIds);
+      if (boxIds.length === 1) {
+        selectedBoxId = boxIds[0]!;
+        if (cardIds.length <= 1) selectedCardIds.clear();
+      } else {
+        selectedBoxId = null;
+      }
+      renderAll();
+      for (const bid of boxIds) {
+        boxLayer.querySelector<HTMLElement>(`[data-box-id="${CSS.escape(bid)}"]`)?.classList.add("tk-land");
+      }
+    },
+    chooseFile: (cb, accept) => chooseFiles(([f]) => f && cb(f), accept, 1),
+    toast: showToast,
+  };
+}
+function openBlueprints(): void {
+  if (__SITE__ && viewing) return;
+  void rare().then((r) => r.openBlueprintsSheet(blueprintHost()), () => {});
+}
+function openSaveBlueprint(target?: { boxId?: string; cardIds?: string[] }): void {
+  if (__SITE__ && viewing) return;
+  void rare().then((r) => r.openSaveBlueprintDialog(blueprintHost(), target), () => {});
 }
 
 /** The search's results while they are open (centerOn places a Tink beside them). */
@@ -9612,6 +9708,17 @@ if (!(__SITE__ && viewing)) {
           kr("Edit", "Enter", one(editSelected)),
           kr("Copy link", `${MOD} C`, () => copyTinkLink(card.id)),
           kr("Duplicate", `${MOD} D`, () => dup(card)),
+          ...(owner
+            ? [
+                row("Save as Blueprint…", () =>
+                  openSaveBlueprint(
+                    selectedCardIds.size > 1 && selectedCardIds.has(card.id)
+                      ? { cardIds: [...selectedCardIds] }
+                      : { cardIds: [card.id] },
+                  ),
+                ),
+              ]
+            : []),
           sep(),
           more,
           sep(),
@@ -9629,6 +9736,18 @@ if (!(__SITE__ && viewing)) {
         h("div", { class: "menu-label more-stats", text: statsLine }),
         ...(phone ? [again] : []),
         row("Tidy", () => void runTidy(false)),
+        ...(!(__SITE__ && viewing)
+          ? [
+              (() => {
+                const b = row("Blueprints", openBlueprints);
+                if (!coarse()) b.dataset.key = "Shift B";
+                return b;
+              })(),
+              ...(selectedBoxId || selectedCardIds.size > 0
+                ? [row("Save as Blueprint…", () => openSaveBlueprint())]
+                : []),
+            ]
+          : []),
         ...(phone ? [row("Fit everything", () => fitAll(true))] : []),
         ...(__SITE__ && LIVE && phone && selectedCardIds.size > 1 ? [row(`Put ${selectedCardIds.size} Tinks in a box`, phoneBox)] : []),
         ...(__SITE__ ? [] : [row(paused ? "Resume automatic runs" : "Pause automatic runs", toggleAutoRun)]),

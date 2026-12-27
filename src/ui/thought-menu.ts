@@ -32,6 +32,7 @@ export interface MenuHere extends Here {
   newField(): void;
   duplicate(): void;
   openFile(): void;
+  blueprints?: () => void;
   publishRows(): HTMLElement[];
   del(): void;
 }
@@ -160,6 +161,7 @@ export function thoughtMenu(a: MenuHere): void {
     h("div", { class: "menu-head" }, faceEl(face, a.src(face), "tk-face menu-head-f"), meta),
     ...(chrome?.storyRow?.(a.close) ?? []),
     ...(owns ? [bg] : []),
+    ...(owns && a.blueprints ? [a.row("Blueprints", a.blueprints)] : []),
     a.row("Download", () => downloadField(a)),
     // Hands (CONTRACT 68): one switch; off, this person's hand is not sent and no hand is seen.
     ...(__SITE__ && LIVE && liveInfo.hands ? [a.row(liveInfo.hands.on ? "Hide my hand" : "Show my hand", () => (liveInfo.hands!.set(!liveInfo.hands!.on), a.close()))] : []),
