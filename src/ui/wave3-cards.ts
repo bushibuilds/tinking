@@ -26,14 +26,12 @@ const LATEX_SYMBOLS: Record<string, string> = {
   uparrow: "↑", downarrow: "↓", nearrow: "↗", searrow: "↘",
   dots: "…", ldots: "…", cdots: "⋯", vdots: "⋮", ddots: "⋱",
   sum: "∑", prod: "∏", coprod: "∐", int: "∫", iint: "∬", iiint: "∭", oint: "∮",
-  sin: "sin", cos: "cos", tan: "tan", cot: "cot", sec: "sec", csc: "csc",
-  ln: "ln", log: "log", exp: "exp", lim: "lim", max: "max", min: "min",
-  sup: "sup", inf: "inf", arg: "arg", det: "det", dim: "dim", gcd: "gcd",
   quad: "\u2003", qquad: "\u2003\u2003", ",": "\u2009", ";": "\u2004", "!": "", " ": "\u00a0",
   "{": "{", "}": "}", "%": "%", "$": "$", "&": "&", "_": "_",
 };
 
 const BIG_OPS = new Set(["∑", "∏", "∐", "lim", "max", "min", "sup", "inf"]);
+const LATEX_FUNCS = new Set("sin cos tan cot sec csc ln log exp lim max min sup inf arg det dim gcd".split(" "));
 const ACCENTS: Record<string, string> = {
   hat: "^", widehat: "^", bar: "¯", overline: "¯", vec: "→", overrightarrow: "→",
   tilde: "~", widetilde: "~", dot: "˙", ddot: "¨",
@@ -186,10 +184,10 @@ export function latexToMathMl(rawTex: string, display = false, depth = 0): strin
         return { html: table };
       }
 
+      if (LATEX_FUNCS.has(cmd)) return { html: `<mi>${esc(cmd)}</mi>`, bigOp: BIG_OPS.has(cmd) };
       const sym = LATEX_SYMBOLS[cmd];
       if (sym !== undefined) {
         const isBig = BIG_OPS.has(sym);
-        if (/^[a-z]+$/.test(sym)) return { html: `<mi>${esc(sym)}</mi>`, bigOp: isBig };
         if (/^[α-ωΑ-Ωℏℓℜℑ℘∞∂∇∀∃∅]$/.test(sym)) return { html: `<mi>${esc(sym)}</mi>` };
         return { html: `<mo>${esc(sym)}</mo>`, bigOp: isBig };
       }
@@ -898,6 +896,23 @@ export async function extractOfficePagesFromZip(
 const officeStripCache = new Map<string, OfficeStripPage[]>();
 const officeStripPending = new Set<string>();
 
+function docStripShell(badge: string, title: string, btnLabel: string, onOpen: () => void): { wrap: HTMLElement; strip: HTMLElement; titleWrap: HTMLElement } {
+  const wrap = document.createElement("div");
+  wrap.className = "fw-media is-resizable-doc";
+  const viewer = document.createElement("div");
+  viewer.className = "fw-pdf-viewer";
+  const bar = document.createElement("div");
+  bar.className = "fw-pdf-bar";
+  bar.innerHTML = `<span class="fw-pdf-title-wrap"><span class="fw-pdf-badge" style="background:var(--accent-soft);color:var(--accent-text)">${badge}</span><span class="fw-pdf-name" title="${esc(title)}">${esc(title)}</span></span>`;
+  bar.appendChild(mkOpenBtn(btnLabel, onOpen));
+  const strip = document.createElement("div");
+  strip.className = "fw-pdf-pages";
+  strip.addEventListener("pointerdown", (e) => e.stopPropagation());
+  viewer.append(bar, strip);
+  wrap.appendChild(viewer);
+  return { wrap, strip, titleWrap: bar.querySelector(".fw-pdf-title-wrap")! };
+}
+
 export function renderOfficeStripSegment(
   att: AttachmentItem,
   assetUrl: string | null,
@@ -905,31 +920,10 @@ export function renderOfficeStripSegment(
   onLayoutChange?: () => void,
 ): HTMLElement {
   const isSlides = /\.(?:pptx|key)$/i.test(att.name);
-  const badge = isSlides ? "SLIDES" : "DOC";
-
-  const wrap = document.createElement("div");
-  wrap.className = "fw-media is-resizable-doc";
-  const viewer = document.createElement("div");
-  viewer.className = "fw-pdf-viewer";
-
-  const bar = document.createElement("div");
-  bar.className = "fw-pdf-bar";
+  const { wrap, strip, titleWrap } = docStripShell(isSlides ? "SLIDES" : "DOC", att.originalName || att.name, "Download ↗", onOpen);
   const countSpan = document.createElement("span");
   countSpan.className = "fw-pdf-meta";
-  bar.innerHTML = `
-    <span class="fw-pdf-title-wrap">
-      <span class="fw-pdf-badge" style="background:rgba(37,99,235,0.14);color:var(--accent-text)">${badge}</span>
-      <span class="fw-pdf-name" title="${esc(att.originalName || att.name)}">${esc(att.originalName || att.name)}</span>
-    </span>
-  `;
-  bar.querySelector(".fw-pdf-title-wrap")!.appendChild(countSpan);
-
-  bar.appendChild(mkOpenBtn("Download ↗", onOpen));
-  viewer.appendChild(bar);
-
-  const strip = document.createElement("div");
-  strip.className = "fw-pdf-pages";
-  strip.addEventListener("pointerdown", (e) => e.stopPropagation());
+  titleWrap.appendChild(countSpan);
 
   const paintPages = (pages: OfficeStripPage[]) => {
     strip.innerHTML = "";
@@ -986,8 +980,6 @@ export function renderOfficeStripSegment(
     strip.innerHTML = `<div class="fw-pdf-fallback"><span>Tinking.... loading ${esc(att.name)}</span></div>`;
   }
 
-  viewer.appendChild(strip);
-  wrap.appendChild(viewer);
   return wrap;
 }
 
@@ -1013,26 +1005,8 @@ export function renderGoogleDocStripSegment(
   assetUrl: string | null,
   onOpenLink: (url: string) => void,
 ): HTMLElement {
-  const wrap = document.createElement("div");
-  wrap.className = "fw-media is-resizable-doc";
-  const viewer = document.createElement("div");
-  viewer.className = "fw-pdf-viewer";
-
   const label = gdoc.kind === "slides" ? "G·SLIDES" : gdoc.kind === "sheets" ? "G·SHEETS" : "G·DOCS";
-  const bar = document.createElement("div");
-  bar.className = "fw-pdf-bar";
-  bar.innerHTML = `
-    <span class="fw-pdf-title-wrap">
-      <span class="fw-pdf-badge" style="background:rgba(37,99,235,0.14);color:var(--accent-text)">${label}</span>
-      <span class="fw-pdf-name" title="${esc(link.title)}">${esc(link.title || "Google Workspace")}</span>
-    </span>
-  `;
-  bar.appendChild(mkOpenBtn("Open ↗", () => onOpenLink(link.url)));
-  viewer.appendChild(bar);
-
-  const strip = document.createElement("div");
-  strip.className = "fw-pdf-pages";
-  strip.addEventListener("pointerdown", (e) => e.stopPropagation());
+  const { wrap, strip } = docStripShell(label, link.title || "Google Workspace", "Open ↗", () => onOpenLink(link.url));
 
   if (assetUrl) {
     const card = document.createElement("div");
@@ -1061,8 +1035,6 @@ export function renderGoogleDocStripSegment(
     strip.innerHTML = `<div class="fw-pdf-fallback"><span>${esc(link.title || "Google Document")}</span></div>`;
   }
 
-  viewer.appendChild(strip);
-  wrap.appendChild(viewer);
   return wrap;
 }
 
