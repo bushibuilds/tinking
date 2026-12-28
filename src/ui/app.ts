@@ -140,6 +140,8 @@ const FOCUS_ANIM_MS = 240;
 
 // ---- DOM References ----
 const $id = (id: string) => document.getElementById(id);
+const cssEsc = (s: string) => CSS.escape(s);
+const toastErr = (e: unknown) => showToast(String(e));
 const viewport = $id("canvas-viewport") as HTMLElement;
 const macroCanvasEl = $id("macro-canvas") as HTMLCanvasElement | null;
 const macroRenderer = macroCanvasEl ? new MacroCanvasRenderer(macroCanvasEl) : null;
@@ -458,20 +460,20 @@ let dropTargetWireId: string | null = null;
 function setDropTargetWire(id: string | null): void {
   if (dropTargetWireId === id) {
     if (id) {
-      const g = wireLayer.querySelector<SVGGElement>(`.wire-group[data-wire-id="${CSS.escape(id)}"]`);
+      const g = wireLayer.querySelector<SVGGElement>(`.wire-group[data-wire-id="${cssEsc(id)}"]`);
       if (g && !g.classList.contains("is-splice-target")) g.classList.add("is-splice-target");
     }
     return;
   }
   if (dropTargetWireId) {
     wireLayer
-      .querySelector<SVGGElement>(`.wire-group[data-wire-id="${CSS.escape(dropTargetWireId)}"]`)
+      .querySelector<SVGGElement>(`.wire-group[data-wire-id="${cssEsc(dropTargetWireId)}"]`)
       ?.classList.remove("is-splice-target");
   }
   dropTargetWireId = id;
   if (id) {
     wireLayer
-      .querySelector<SVGGElement>(`.wire-group[data-wire-id="${CSS.escape(id)}"]`)
+      .querySelector<SVGGElement>(`.wire-group[data-wire-id="${cssEsc(id)}"]`)
       ?.classList.add("is-splice-target");
   }
 }
@@ -709,7 +711,7 @@ function maybeOfferSketchBoxPill(stroke: FieldStroke): void {
     showToast("Created Box from sketch");
     void (async () => {
       try {
-        await transport.sync(withClientRev({ action: "delete_strokes", field: currentField, strokeIds: [stroke.id] }));
+        await syncRev({ action: "delete_strokes", strokeIds: [stroke.id] });
         await transport.sync(
           withClientRev({
             action: "put_box",
@@ -917,7 +919,7 @@ function scheduleCoalescedSync(key: string, payload: SyncPayload, delayMs = 90):
       typeof snapshot.doc.revision === "number" && payload.clientRevision === undefined
         ? { ...payload, clientRevision: snapshot.doc.revision }
         : payload;
-    void transport.sync(withRev).catch((e) => showToast(String(e)));
+    void transport.sync(withRev).catch(toastErr);
   }, delayMs);
   pendingMoveTimers.set(key, { timer, payload });
 }
@@ -1294,6 +1296,8 @@ function withClientRev(payload: SyncPayload): SyncPayload {
     ? { ...payload, clientRevision: snapshot.doc.revision }
     : payload;
 }
+const syncRev = (payload: Omit<SyncPayload, "field"> & { field?: string }): Promise<EnrichedFieldSnapshot | null> =>
+  transport.sync(withClientRev({ field: currentField, ...payload }));
 
 function optimisticRemoveCards(cardIds: string[]): void {
   if (cardIds.length === 0) return;
@@ -1537,11 +1541,11 @@ const renderHandlers: RenderHandlers = {
         const got = now.find((a) => !was.meta?.attachments?.some((b) => b.assetId === a.assetId));
         if (!got) return;
         const old = `[[file:assets/${att.assetId}]]`, neu = `[[file:assets/${got.assetId}]]`;
-        await transport.sync(withClientRev({ action: "put_card", field: currentField, card: {
+        await syncRev({ action: "put_card", card: {
           id: cardId, x: was.x, y: was.y, w: was.w, h: was.h,
           text: was.text.includes(old) ? was.text.split(old).join(neu) : `${was.text}\n${neu}`.trim(),
           meta: { attachments: (was.meta?.attachments ?? []).map((a) => (a.assetId === att.assetId ? got : a)) },
-        } }));
+        } });
         showToast("Added.");
       } catch (e) {
         showToast(plainError(e));
@@ -1742,9 +1746,8 @@ const renderHandlers: RenderHandlers = {
         renderAll();
       }
     }
-    void transport
-      .sync(withClientRev({ action: "toggle_todo", field: currentField, cardId, lineIndex }))
-      .catch((e) => showToast(String(e)));
+    void syncRev({ action: "toggle_todo", cardId, lineIndex })
+      .catch(toastErr);
   },
   onAdoptCard(card) {
     void transport
@@ -1755,13 +1758,13 @@ const renderHandlers: RenderHandlers = {
         expectedText: card.text,
       })
       .then(() => showToast("Adopted Tink"))
-      .catch((e) => showToast(String(e)));
+      .catch(toastErr);
   },
   onAnswerAsk(cardId, answer, typed) {
     void transport
       .adopt(typed ? { action: "answer_ask", field: currentField, cardId, text: answer } : { action: "answer_ask", field: currentField, cardId, answer })
       .then(() => showToast(`Answered: ${answer}`))
-      .catch((e) => showToast(String(e)));
+      .catch(toastErr);
   },
   // Sends to an MCP host's chat; the site build has no host (the button is never drawn there).
   onSendAgentCard: __SITE__ ? () => {} : (card) => {
@@ -1772,7 +1775,7 @@ const renderHandlers: RenderHandlers = {
     void transport
       .sendMessage(prompt)
       .then(() => showToast("Sent Tink to Agent"))
-      .catch((e) => showToast(String(e)));
+      .catch(toastErr);
   },
   onToggleResultExpand(cardId) {
     if (expandedResultIds.has(cardId)) expandedResultIds.delete(cardId);
@@ -1788,8 +1791,7 @@ const renderHandlers: RenderHandlers = {
     const nextText = lines.join("\n");
     if (nextText === card.text) return;
     card.text = nextText;
-    void transport
-      .sync(withClientRev({ action: "put_card", field: currentField, card: { id: card.id, text: nextText } }))
+    void syncRev({ action: "put_card", card: { id: card.id, text: nextText } })
       .catch((e) => showToast(engineError("update browser Tink", e)));
   },
   onToggleBrowserFocus(card) {
@@ -1803,8 +1805,7 @@ const renderHandlers: RenderHandlers = {
     card.text = nextText;
     renderAll();
     if (__SITE__ && LIVE) {
-      void transport
-        .sync(withClientRev(based({ action: "put_card", field: currentField, card: { id: card.id, text: nextText } }, prevText)))
+      void syncRev(based({ action: "put_card", card: { id: card.id, text: nextText } }, prevText))
         .then(() => transport.sync({ action: "run_card", field: currentField, cardId: card.id }))
         .catch((e) => showToast(plainError(e)));
       return;
@@ -1817,7 +1818,7 @@ const renderHandlers: RenderHandlers = {
       })
       .then(() => transport.run(currentField, card.id))
       .then(() => showToast(`Ran: ${command}`))
-      .catch((e) => showToast(String(e)));
+      .catch(toastErr);
   },
 
   onSetBox(boxId, patch) {
@@ -1926,7 +1927,7 @@ const renderHandlers: RenderHandlers = {
   onOpenLightbox(src, caption) {
     lightboxCaption.textContent = caption || "Image";
     // The picture as the Tink showed it at once, then the whole file when it has arrived.
-    const shown = cardLayer.querySelector<HTMLImageElement>(`img[data-ps="${CSS.escape(src)}"]`);
+    const shown = cardLayer.querySelector<HTMLImageElement>(`img[data-ps="${cssEsc(src)}"]`);
     lightboxImg.src = shown?.complete && shown.naturalWidth ? shown.currentSrc : src;
     if (lightboxImg.src !== new URL(src, location.href).href) {
       const whole = new Image();
@@ -1950,7 +1951,7 @@ const renderHandlers: RenderHandlers = {
     docDialog.showModal();
   },
   onMediaLayoutChange(cardId: string) {
-    const el = cardLayer.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(cardId)}"]`);
+    const el = cardLayer.querySelector<HTMLElement>(`[data-card-id="${cssEsc(cardId)}"]`);
     if (el && el.offsetHeight > 0) {
       const prev = measuredCardHeights.get(cardId);
       if (prev !== el.offsetHeight) {
@@ -1967,7 +1968,7 @@ const renderHandlers: RenderHandlers = {
     void transport
       .sync({ action: "cancel_card", field: currentField, cardId })
       .then(() => showToast("Canceled run"))
-      .catch((e) => showToast(String(e)));
+      .catch(toastErr);
   },
   onRunCard(cardId: string) {
     // A cloud Field's owner asks the owner's computer (its runner); a member can run their own Tinks on their own computer too.
@@ -1988,7 +1989,7 @@ const renderHandlers: RenderHandlers = {
     }
     void transport
       .sync({ action: "run_card", field: currentField, cardId })
-      .catch((e) => showToast(String(e)));
+      .catch(toastErr);
   },
   onToggleTriggerPause(card) {
     const lines = card.text.split("\n");
@@ -2002,8 +2003,7 @@ const renderHandlers: RenderHandlers = {
     const base = card.text;
     card.text = nextText;
     renderAll();
-    void transport
-      .sync(withClientRev(based({ action: "put_card", field: currentField, card: { id: card.id, text: nextText } }, base)))
+    void syncRev(based({ action: "put_card", card: { id: card.id, text: nextText } }, base))
       .then(() => showToast(isPaused ? "Schedule resumed" : "Schedule paused"))
       .catch((e) => showToast(plainError(e)));
   },
@@ -2011,7 +2011,7 @@ const renderHandlers: RenderHandlers = {
     void transport
       .sync({ action: "reset_session", field: currentField, cardId })
       .then(() => showToast("Session reset"))
-      .catch((e) => showToast(String(e)));
+      .catch(toastErr);
   },
   onFollowUp(cardId: string, followUp: string) {
     if (__SITE__) {
@@ -2024,15 +2024,14 @@ const renderHandlers: RenderHandlers = {
       const nextText = appendAgentFollowUp(base, clean);
       card.text = nextText;
       renderAll();
-      void transport
-        .sync(withClientRev(based({ action: "put_card", field: currentField, card: { id: cardId, text: nextText } }, base)))
+      void syncRev(based({ action: "put_card", card: { id: cardId, text: nextText } }, base))
         .then(() => transport.sync({ action: "run_card", field: currentField, cardId }))
         .catch((e) => showToast(plainError(e)));
       return;
     }
     void transport
       .sync({ action: "follow_up", field: currentField, cardId, followUp })
-      .catch((e) => showToast(String(e)));
+      .catch(toastErr);
   },
   onAgentSpecChange(card, patch) {
     const nextText = rewriteAgentHeaderLine(card.text, patch, activeHarnesses());
@@ -2045,7 +2044,7 @@ const renderHandlers: RenderHandlers = {
         field: currentField,
         card: { id: card.id, text: nextText, color: card.color },
       })
-      .catch((e) => showToast(String(e)));
+      .catch(toastErr);
   },
   onChatSend(cardId, message, opts) {
     const card = cardOf(cardId);
@@ -2107,7 +2106,7 @@ const renderHandlers: RenderHandlers = {
     void transport
       .sync({ action: "chat_drop_card", field: currentField, cardId, messageId, ...(split ? { split: true } : {}) } as never)
       .then(() => showToast(split ? "Added Tinks to Thought" : "Added as a new Tink"))
-      .catch((e) => showToast(String(e)));
+      .catch(toastErr);
   },
   onToggleImageFrame(card) {
     const parsed = snapshot.parsed[card.id];
@@ -2139,7 +2138,7 @@ const renderHandlers: RenderHandlers = {
             : "Showing Tink card",
         ),
       )
-      .catch((e) => showToast(String(e)));
+      .catch(toastErr);
   },
   onTogglePlayVideo(cardId, play) {
     if (play) playingVideoCardIds.add(cardId);
@@ -2172,7 +2171,7 @@ const renderHandlers: RenderHandlers = {
         }
         showToast("Added as a new Tink");
       })
-      .catch((e) => showToast(String(e)));
+      .catch(toastErr);
   },
   onSaveAudioTranscript(card, nextTranscript) {
     const nextAtts = (card.meta?.attachments ?? []).map((a) =>
@@ -2199,7 +2198,7 @@ const renderHandlers: RenderHandlers = {
         }),
       )
       .then(() => showToast(nextTranscript ? "Saved transcript" : "Cleared transcript"))
-      .catch((e) => showToast(String(e)));
+      .catch(toastErr);
   },
   onTogglePdfQuoteMode(cardId) {
     if (pdfQuoteOpenCardIds.has(cardId)) pdfQuoteOpenCardIds.delete(cardId);
@@ -2241,7 +2240,7 @@ const renderHandlers: RenderHandlers = {
         }
         showToast(`Quote from p. ${page} added`);
       })
-      .catch((e) => showToast(String(e)));
+      .catch(toastErr);
   },
   onJumpToPdfQuoteSource(quote) {
     let source = quote.sourceCardId ? cardOf(quote.sourceCardId) : undefined;
@@ -2261,7 +2260,7 @@ const renderHandlers: RenderHandlers = {
     window.setTimeout(() => {
       renderAll();
       const pageEl = cardLayer.querySelector<HTMLElement>(
-        `[data-card-id="${CSS.escape(targetId)}"] .fw-pdf-page-card[data-pdf-page="${quote.page}"]`,
+        `[data-card-id="${cssEsc(targetId)}"] .fw-pdf-page-card[data-pdf-page="${quote.page}"]`,
       );
       if (pageEl) {
         pageEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -2281,7 +2280,7 @@ const renderHandlers: RenderHandlers = {
     void transport
       .sync({ action: "chat_clear", field: currentField, cardId })
       .then(() => showToast("Started new chat session"))
-      .catch((e) => showToast(String(e)));
+      .catch(toastErr);
   },
   onChatFocus(card) {
     if (focusedCardId === card.id) exitFocusMode();
@@ -2332,8 +2331,7 @@ function scheduleHeightReport(): void {
     lastReportedHeightSig = sig;
     // Heights are no change of anyone's: a press's one Undo (undoGroups) still takes it back after them.
     const top = undoGroups.at(-1), r0 = snapshot.doc.revision;
-    void transport
-      .sync(withClientRev({ action: "report_heights", field: currentField, heights }))
+    void syncRev({ action: "report_heights", heights })
       .then(() => top && top.after === r0 && (top.after = snapshot.doc.revision ?? 0))
       .catch(() => {});
   }, 450);
@@ -2490,7 +2488,7 @@ async function stepThroughLive(target: string): Promise<void> {
   const token = `[[field:${target}]]`;
   for (const c of snapshot.doc.cards) {
     if (!c.text.includes(token)) continue;
-    await transport.sync(withClientRev({ action: "put_card", field: currentField, card: { id: c.id, text: c.text.split(token).join(`[[field:${to}]]`) } })).catch(() => {});
+    await syncRev({ action: "put_card", card: { id: c.id, text: c.text.split(token).join(`[[field:${to}]]`) } }).catch(() => {});
   }
   window.location.assign(`/${to}`);
 }
@@ -2594,8 +2592,7 @@ async function goDeeper(card: Card): Promise<void> {
 
 /** Makes a Tink the anchor of this thought (the owner's choice; Undo puts it back). */
 function makeAnchor(card: Card): void {
-  void transport
-    .sync(withClientRev({ action: "set_anchor", field: currentField, cardId: card.id }))
+  void syncRev({ action: "set_anchor", cardId: card.id })
     .then(() => showToast("This Tink is the anchor now"), (e) => showToast(plainError(e)));
 }
 
@@ -2878,7 +2875,7 @@ function syncViewportDomOrMacro(): void {
   // Restore active chat composer focus & cursor across SSE re-renders
   if (focusedChatComposerId) {
     const ta = cardLayer.querySelector<HTMLTextAreaElement>(
-      `textarea[data-chat-composer="${CSS.escape(focusedChatComposerId)}"]`,
+      `textarea[data-chat-composer="${cssEsc(focusedChatComposerId)}"]`,
     );
     if (ta && !ta.disabled) {
       ta.focus();
@@ -2912,7 +2909,7 @@ function renderAll(): void {
 
   if (focusedCardId) {
     const input = cardLayer.querySelector<HTMLInputElement>(
-      `[data-card-id="${CSS.escape(focusedCardId)}"] .term-focus-input`,
+      `[data-card-id="${cssEsc(focusedCardId)}"] .term-focus-input`,
     );
     if (input && document.activeElement !== input) {
       input.focus({ preventScroll: true });
@@ -2954,7 +2951,7 @@ function applyCardTextStyleChange(card: Card, next: TextStyle | undefined): void
         },
       }),
     )
-    .catch((e) => showToast(String(e)));
+    .catch(toastErr);
 }
 
 function setStudioTs(next: TextStyle | undefined): void {
@@ -3702,9 +3699,8 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
       selectedCardIds.delete(editId);
       optimisticRemoveCards([editId]);
       renderAll();
-      void transport
-        .sync(withClientRev(based({ action: "delete_card", field: currentField, cardId: editId }, origText)))
-        .catch((e) => showToast(String(e)));
+      void syncRev(based({ action: "delete_card", cardId: editId }, origText))
+        .catch(toastErr);
     });
     return;
   }
@@ -4040,9 +4036,8 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
       selectedCardIds.delete(editId);
       optimisticRemoveCards([editId]);
       renderAll();
-      void transport
-        .sync(withClientRev(based({ action: "delete_card", field: currentField, cardId: editId }, origText)))
-        .catch((e) => showToast(String(e)));
+      void syncRev(based({ action: "delete_card", cardId: editId }, origText))
+        .catch(toastErr);
     } else {
       const existing = cardOf(editId);
       // A live Field: the edit goes with the text it was begun on, and the Field keeps both when someone
@@ -4084,7 +4079,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
           }
           void notifyTinkMentions(editId, effectiveText, origText);
         })
-        .catch((e) => showToast(String(e)));
+        .catch(toastErr);
     }
   }
 }
@@ -4228,7 +4223,7 @@ function renderWireKindChips(): void {
               },
             }),
           )
-          .catch((e) => showToast(String(e)));
+          .catch(toastErr);
       } else {
         renderWireKindChips();
       }
@@ -4285,7 +4280,7 @@ function reverseSelectedWire(): void {
         },
       }),
     )
-    .catch((e) => showToast(String(e)));
+    .catch(toastErr);
 }
 
 function closeWirePill(saveDirtyLabel = false): void {
@@ -4315,7 +4310,7 @@ function closeWirePill(saveDirtyLabel = false): void {
             },
           }),
         )
-        .catch((e) => showToast(String(e)));
+        .catch(toastErr);
     }
   }
   wirePill.classList.remove("open");
@@ -4500,7 +4495,7 @@ function enterFocusMode(card: Card): void {
     document.body.classList.add("fs");
     renderAll();
     resetViewportScroll();
-    const escId = CSS.escape(card.id);
+    const escId = cssEsc(card.id);
     const inp = cardLayer.querySelector<HTMLElement>(
       fk === "chat"
         ? `textarea[data-chat-composer="${escId}"]`
@@ -4530,7 +4525,7 @@ function enterFocusMode(card: Card): void {
     FOCUS_ANIM_MS,
     () => {
       const input = cardLayer.querySelector<HTMLInputElement>(
-        `[data-card-id="${CSS.escape(card.id)}"] .term-focus-input`,
+        `[data-card-id="${cssEsc(card.id)}"] .term-focus-input`,
       );
       if (input) input.focus({ preventScroll: true });
     },
@@ -4598,10 +4593,9 @@ function syncSketchToolbarUI(): void {
         if (!snapshot.doc.strokes || snapshot.doc.strokes.length === 0) return;
         snapshot.doc.strokes = [];
         renderFieldInkNow();
-        void transport
-          .sync(withClientRev({ action: "clear_strokes", field: currentField }))
+        void syncRev({ action: "clear_strokes" })
           .then(() => showToast("Cleared the ink"))
-          .catch((e) => showToast(String(e)));
+          .catch(toastErr);
       },
       done: () => setSketchDrawMode(false),
     });
@@ -4687,7 +4681,7 @@ function putInk(next: FieldStroke[]): void {
   snapshot.doc.strokes = [...(snapshot.doc.strokes ?? []).map((x) => by.get(x.id) ?? x), ...next.filter((x) => !snapshot.doc.strokes?.some((o) => o.id === x.id))];
   saveLocalCache(snapshot);
   renderFieldInkNow();
-  void transport.sync(withClientRev({ action: "put_strokes", field: currentField, strokes: next })).catch((e) => showToast(engineError("change the drawing", e)));
+  void syncRev({ action: "put_strokes", strokes: next }).catch((e) => showToast(engineError("change the drawing", e)));
 }
 
 /** A copy of the selected drawings beside them, selected. */
@@ -5104,7 +5098,7 @@ function createOptimisticWire(
         },
       }),
     )
-    .catch((e) => showToast(String(e)));
+    .catch(toastErr);
 }
 
 /** Puts a Tink at (x, y) on screen only: its element and its wires, nothing sent. */
@@ -5923,7 +5917,6 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
       // The Tink being placed moves with one drag.
       if (finger) (placing?.id === cardId ? liftCard : waitToLift)(activeDrag);
       if (hitVideoEl) e.preventDefault();
-      viewport.classList.add("is-dragging");
       // A finger is held by what it landed on anyway; a row or a link keeps it, so its tap still clicks.
       if (!fingerOnOwn) viewport.setPointerCapture(e.pointerId);
       // A shared Field's Tink is only picked up: nothing to select, nothing to draw again.
@@ -5997,7 +5990,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   const collapsedBoxEl = !boxDragEl ? target.closest<HTMLElement>(".field-box.is-collapsed") : null;
   const selectedBoxBodyEl =
     !boxDragEl && !collapsedBoxEl && selectedBoxId
-      ? target.closest<HTMLElement>(`.field-box[data-box-id="${CSS.escape(selectedBoxId)}"]`)
+      ? target.closest<HTMLElement>(`.field-box[data-box-id="${cssEsc(selectedBoxId)}"]`)
       : null;
   if ((boxDragEl || collapsedBoxEl || selectedBoxBodyEl) && !spacePressed && !(__SITE__ && viewing)) {
     const boxId = boxDragEl
@@ -6017,7 +6010,6 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     if (box) {
       e.preventDefault();
       activeDrag = startBoxDrag(box);
-      viewport.classList.add("is-dragging");
       viewport.setPointerCapture(e.pointerId);
       renderAll();
       return;
@@ -6138,7 +6130,8 @@ viewport.addEventListener("pointermove", (e) => {
       window.clearTimeout(drag.wait);
       // A shared Field's Tink it landed on was only picked up: it is set down at once, not kept in the hand.
       if (viewHomes.delete(drag.cardId)) getMountedCardEl(drag.cardId)?.classList.remove("tk-held");
-      viewport.classList.replace("is-dragging", "panning");
+      viewport.classList.remove("is-dragging");
+      viewport.classList.add("panning");
       activeDrag = { kind: "pan", startX: drag.startClientX, startY: drag.startClientY, camX: camera.x, camY: camera.y, moved: true };
       camera.x += e.clientX - drag.startClientX;
       camera.y += e.clientY - drag.startClientY;
@@ -6149,7 +6142,10 @@ viewport.addEventListener("pointermove", (e) => {
     const dy = (e.clientY - drag.startClientY) / camera.zoom;
     const card = cardOf(drag.cardId);
     if (card?.locked) return;
-    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) drag.moved = true;
+    if (!drag.moved && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) {
+      drag.moved = true;
+      viewport.classList.add("is-dragging");
+    }
     if (card) {
       card.x = Math.round(drag.origX + dx);
       card.y = Math.round(drag.origY + dy);
@@ -6259,7 +6255,10 @@ viewport.addEventListener("pointermove", (e) => {
     const dy = (e.clientY - drag.startClientY) / camera.zoom;
     const box = boxOf(drag.boxId);
     if (box?.locked) return;
-    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) drag.moved = true;
+    if (!drag.moved && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) {
+      drag.moved = true;
+      viewport.classList.add("is-dragging");
+    }
     if (box) {
       box.x = Math.round(drag.origX + dx);
       box.y = Math.round(drag.origY + dy);
@@ -6650,7 +6649,7 @@ viewport.addEventListener("pointerup", (e) => {
           optimisticRemoveWire(origW.id);
           void (async () => {
             try {
-              await transport.sync(withClientRev({ action: "delete_wire", field: currentField, wireId: origW.id }));
+              await syncRev({ action: "delete_wire", wireId: origW.id });
               await transport.sync(
                 withClientRev({
                   action: "put_wire",
@@ -6735,7 +6734,7 @@ viewport.addEventListener("pointerup", (e) => {
               card: { id: card.id, text: card.text, color: card.color, x: card.x, y: card.y, w: card.w, meta: { textStyle: card.meta?.textStyle } },
             }),
           )
-          .catch((err) => showToast(String(err)));
+          .catch(toastErr);
       }
     }
     return;
@@ -6760,9 +6759,8 @@ viewport.addEventListener("pointerup", (e) => {
       snapshot.doc.strokes = [...(snapshot.doc.strokes ?? []), stroke];
       saveLocalCache(snapshot);
       renderFieldInkNow();
-      void transport
-        .sync(withClientRev({ action: "put_stroke", field: currentField, stroke }))
-        .catch((e) => showToast(String(e)));
+      void syncRev({ action: "put_stroke", stroke })
+        .catch(toastErr);
       maybeOfferSketchBoxPill(stroke);
     }
     return;
@@ -6776,9 +6774,8 @@ viewport.addEventListener("pointerup", (e) => {
       snapshot.doc.strokes = snapshot.doc.strokes.filter((s) => !drag.erasedIds.has(s.id));
       saveLocalCache(snapshot);
       renderFieldInkNow();
-      void transport
-        .sync(withClientRev({ action: "delete_strokes", field: currentField, strokeIds: ids }))
-        .catch((e) => showToast(String(e)));
+      void syncRev({ action: "delete_strokes", strokeIds: ids })
+        .catch(toastErr);
     } else {
       renderFieldInkNow();
     }
@@ -6807,7 +6804,7 @@ viewport.addEventListener("pointerup", (e) => {
           field: currentField,
           box: { title: String(title) || "Box", x, y, w, h, color: "sky" },
         })
-        .catch((e) => showToast(String(e)));
+        .catch(toastErr);
     });
     return;
   }
@@ -7358,7 +7355,7 @@ window.addEventListener("paste", (e) => {
         }),
       )
       .then(() => showToast("Created /data table from spreadsheet paste"))
-      .catch((err) => showToast(String(err)));
+      .catch(toastErr);
     return;
   }
 
@@ -7408,7 +7405,7 @@ window.addEventListener("paste", (e) => {
         }),
       )
       .then(() => showToast(isLongPaste ? "Added scrollable text Tink" : "Pasted Tink"))
-      .catch((err) => showToast(String(err)));
+      .catch(toastErr);
   }
 });
 
@@ -7416,10 +7413,9 @@ window.addEventListener("paste", (e) => {
 /** Lock or unlock a Tink or a box: a locked one stays where it is, at its size; agents cannot change it. */
 function setLock(t: Card | Box): void {
   const locked = !t.locked;
-  void transport
-    .sync(withClientRev("text" in t
+  void syncRev("text" in t
       ? { action: "put_card", field: currentField, card: { id: t.id, text: t.text, color: t.color, x: t.x, y: t.y, locked } }
-      : { action: "put_box", field: currentField, box: { id: t.id, title: t.title, locked } }))
+      : { action: "put_box", field: currentField, box: { id: t.id, title: t.title, locked } })
     .then(() => showToast(locked ? "Locked: it stays where it is" : "Unlocked"), (err) => showToast(String(err)));
 }
 function lockSelected(): void {
@@ -7461,9 +7457,8 @@ function toggleAutoplay(card: Card): void {
   card.meta = { ...(card.meta ?? {}), videoAutoplay };
   saveLocalCache(snapshot);
   renderAll();
-  void transport
-    .sync(withClientRev({ action: "put_card", field: currentField, card: { id: card.id, text: card.text, color: card.color, meta: { videoAutoplay } } }))
-    .catch((e) => showToast(String(e)));
+  void syncRev({ action: "put_card", card: { id: card.id, text: card.text, color: card.color, meta: { videoAutoplay } } })
+    .catch(toastErr);
 }
 
 function paintCards(cards: Card[], color: CardColor): void {
@@ -7471,7 +7466,7 @@ function paintCards(cards: Card[], color: CardColor): void {
     card.color = color;
     return transport
       .sync({ action: "put_card", field: currentField, card: { id: card.id, text: card.text, color } })
-      .catch((e) => showToast(String(e)));
+      .catch(toastErr);
   }));
   saveLocalCache(snapshot);
   renderAll();
@@ -7505,7 +7500,7 @@ async function mediaTarget(): Promise<string | null> {
   closeStudio(false);
   storeDraft(draftKey(null), null);
   const before = new Set(snapshot.doc.cards.map((c) => c.id));
-  const snap = await transport.sync(withClientRev({ action: "put_card", field: currentField, card: { text, x, y, w: DEFAULT_CARD_W, h: DEFAULT_CARD_H, color: "paper" } }));
+  const snap = await syncRev({ action: "put_card", card: { text, x, y, w: DEFAULT_CARD_W, h: DEFAULT_CARD_H, color: "paper" } });
   return (snap ?? snapshot).doc.cards.find((c) => !before.has(c.id))?.id ?? null;
 }
 
@@ -7673,10 +7668,9 @@ studioDelete.addEventListener("click", () => {
     selectedCardIds.delete(id);
     optimisticRemoveCards([id]);
     renderAll();
-    void transport
-      .sync(withClientRev(based({ action: "delete_card", field: currentField, cardId: id }, was)))
+    void syncRev(based({ action: "delete_card", cardId: id }, was))
       .then(() => showToast("Tink deleted"))
-      .catch((e) => showToast(String(e)));
+      .catch(toastErr);
   }
 });
 
@@ -7724,7 +7718,7 @@ wireLiveBtn.addEventListener("click", () => {
         },
       }),
     )
-    .catch((e) => showToast(String(e)));
+    .catch(toastErr);
 });
 
 wireAll.addEventListener("change", () => {
@@ -7777,7 +7771,7 @@ wireSaveBtn.addEventListener("click", () => {
         wire: { id, fromId, toId, kind, label },
       }),
     )
-    .catch((e) => showToast(String(e)));
+    .catch(toastErr);
 });
 
 wireArmBtn.addEventListener("click", () => {
@@ -7787,7 +7781,7 @@ wireArmBtn.addEventListener("click", () => {
   void transport
     .adopt({ action: "arm_wire", field: currentField, wireId })
     .then(() => showToast("Wire adopted"))
-    .catch((e) => showToast(String(e)));
+    .catch(toastErr);
 });
 
 wireDeleteBtn.addEventListener("click", () => {
@@ -7797,9 +7791,8 @@ wireDeleteBtn.addEventListener("click", () => {
   closeWirePill(false);
   renderAll();
   showToast("Wire deleted");
-  void transport
-    .sync(withClientRev({ action: "delete_wire", field: currentField, wireId }))
-    .catch((e) => showToast(String(e)));
+  void syncRev({ action: "delete_wire", wireId })
+    .catch(toastErr);
 });
 
 // ---- HUD Button Events ----
@@ -7911,7 +7904,7 @@ async function createChatCard(at?: { x: number; y: number }, words = ""): Promis
       selectedCardIds.add(created.id);
       renderAll();
       const ta = cardLayer.querySelector<HTMLTextAreaElement>(
-        `textarea[data-chat-composer="${CSS.escape(created.id)}"]`,
+        `textarea[data-chat-composer="${cssEsc(created.id)}"]`,
       );
       if (ta && !ta.disabled) ta.focus();
     }
@@ -8073,7 +8066,7 @@ function describePicture(card: Card): void {
   const v = window.prompt("What does the picture show? People who cannot see it hear this.", atts[at]?.alt ?? "");
   if (v === null) return;
   const alt = v.trim().slice(0, 300);
-  void transport.sync(withClientRev({ action: "put_card", field: currentField, card: { id: card.id, text: card.text, meta: { attachments: atts.map((a, i) => (i === at ? { ...a, alt: alt || undefined } : a)) } } }))
+  void syncRev({ action: "put_card", card: { id: card.id, text: card.text, meta: { attachments: atts.map((a, i) => (i === at ? { ...a, alt: alt || undefined } : a)) } } })
     .then(() => showToast(alt ? "Described" : "Description taken away"), (e) => showToast(plainError(e)));
 }
 /** Voice: on tinking.app the recorder of upload.js (see it record, stop, hear it, keep or redo); here the dock's. */
@@ -8224,7 +8217,7 @@ const siteUpload = {
   shown: (id: string, url: string) => sentHere.set(id, url),
   async make(cards: UploadCards): Promise<string[]> {
     const before = new Set(snapshot.doc.cards.map((c) => c.id));
-    const writes = cards.map((card) => transport.sync(withClientRev({ action: "put_card", field: currentField, card: card as never })));
+    const writes = cards.map((card) => syncRev({ action: "put_card", card: card as never }));
     grouped(writes);
     await Promise.allSettled(writes);
     const neu = snapshot.doc.cards.filter((c) => !before.has(c.id));
@@ -8279,7 +8272,7 @@ function phoneBox(): void {
         const zoom = clampZoom(Math.min(camera.zoom, (v.width - 24) / b.w, (v.height - 226) / b.h));
         animateCameraTo({ zoom, x: v.width / 2 - (b.x + b.w / 2) * zoom, y: (v.height - 74) / 2 - (b.y + b.h / 2) * zoom }, 320);
       }
-      boxLayer.querySelector(`[data-box-id="${CSS.escape(b.id)}"]`)?.classList.add("tk-land");
+      boxLayer.querySelector(`[data-box-id="${cssEsc(b.id)}"]`)?.classList.add("tk-land");
       navigator.vibrate?.(8);
       showToast(sel.length ? `Boxed ${sel.length === 1 ? "1 Tink" : `${sel.length} Tinks`}` : "Box added");
     })
@@ -8325,7 +8318,7 @@ const siteMake = {
     const base = c.text;
     c.text = text;
     renderAll();
-    void transport.sync(withClientRev(based({ action: "put_card", field: currentField, card: { id, text } }, base))).catch((e) => showToast(plainError(e)));
+    void syncRev(based({ action: "put_card", card: { id, text } }, base)).catch((e) => showToast(plainError(e)));
   },
   chat: () => void createChatCard(),
   box: phoneBox,
@@ -8408,12 +8401,11 @@ function openRetinkHere(draftSpot?: { x: number; y: number }): void {
         const src = cardOf(it.cardId);
         if (!src) throw new Error("That Tink is not here any more.");
         const id = `card_${Math.random().toString(16).slice(2, 10).padEnd(8, "0")}`;
-        await transport.sync(withClientRev({
+        await syncRev({
           action: "put_card",
-          field: currentField,
           card: { id, text: src.text, x: at.x, y: at.y, w: src.w, h: src.h, color: src.color,
             meta: { ...(src.meta?.attachments ? { attachments: src.meta.attachments } : {}), ...(src.meta?.textStyle ? { textStyle: src.meta.textStyle } : {}) } },
-        }));
+        });
         return void landWhenHere(id, at);
       }
       const r = await transport.call({ action: "retink_card", field: currentField, to: it.field, cardId: it.cardId, x: at.x, y: at.y });
@@ -8492,7 +8484,7 @@ async function pasteTinks(list: TinkingAddress[], at: { x: number; y: number }, 
       last = j.placed.cardId;
       for (let n = 0; n < 40 && !spatialIndex.cardById.has(last); n++) await new Promise((r) => setTimeout(r, 125));
     } catch (e) {
-      await transport.sync(withClientRev({ action: "put_card", field: currentField, card: { text: a.url, ...p } })).catch(() => {});
+      await syncRev({ action: "put_card", card: { text: a.url, ...p } }).catch(() => {});
       showToast(ownWords(e) || "It stays a link: it can't be re-tinked.");
     }
     ph.remove();
@@ -8516,7 +8508,7 @@ function landWhenHere(id: string, at: { x: number; y: number }, retink?: string,
 /** Apple Notes (the local app reads the Mac's own): in rare.ts, with what it needs from here. */
 const appleApi = (): AppleApi => ({
   call: (o) => transport.call({ field: currentField, ...o } as Parameters<typeof transport.call>[0]),
-  put: (card) => transport.sync(withClientRev({ action: "put_card", field: currentField, card: card as unknown as PutCardInput })).then((n) => (card.id as string | undefined) ?? (n ?? snapshot).doc.cards.at(-1)?.id),
+  put: (card) => syncRev({ action: "put_card", card: card as unknown as PutCardInput }).then((n) => (card.id as string | undefined) ?? (n ?? snapshot).doc.cards.at(-1)?.id),
   unfurl: (url, cardId) => void transport.unfurlUrl({ field: currentField, url, cardId }).catch(() => {}),
   spot: freeSpotInView,
   toast: showToast,
@@ -8560,7 +8552,7 @@ function undo(): void {
     if (g && next?.after === g.before) next.after = snapshot.doc.revision ?? 0;
   })()
     .then(() => showToast("Undid last change"))
-    .catch((e) => showToast(String(e)));
+    .catch(toastErr);
 }
 
 function redo(): void {
@@ -8580,7 +8572,7 @@ function redo(): void {
         showToast("Redid last change");
       }
     })
-    .catch((e) => showToast(String(e)));
+    .catch(toastErr);
 }
 
 
@@ -8588,7 +8580,7 @@ function adoptAll(): void {
   void transport
     .adopt({ action: "adopt_all", field: currentField })
     .then(() => showToast("Adopted everything agents proposed"))
-    .catch((e) => showToast(String(e)));
+    .catch(toastErr);
 }
 
 /**
@@ -8605,16 +8597,15 @@ function keepArrival(locked: number): void {
       updateHudActions();
       return loadChrome().then(() => window.__tinkingChrome!.kept(field, locked));
     })
-    .catch((e) => showToast(String(e)));
+    .catch(toastErr);
 }
 
 /** Pause or resume automatic runs (not in the site build, where nothing runs by itself). */
 function toggleAutoRun(): void {
   const nextPaused = !Boolean(snapshot.doc.autoDispatchPaused);
-  void transport
-    .sync(withClientRev({ action: "set_auto_pause", field: currentField, paused: nextPaused }))
+  void syncRev({ action: "set_auto_pause", paused: nextPaused })
     .then(() => showToast(nextPaused ? "Auto-run paused" : "Auto-run on"))
-    .catch((e) => showToast(String(e)));
+    .catch(toastErr);
 }
 
 function runAll(): void {
@@ -8630,7 +8621,7 @@ function runAll(): void {
         );
       }
     })
-    .catch((e) => showToast(String(e)))
+    .catch(toastErr)
     .finally(() => (runningAll = false));
 }
 
@@ -8642,7 +8633,7 @@ function sendSteps(): void {
   void transport
     .sendMessage(prompt)
     .then(() => showToast(`Sent ${steps.length} step(s) to Agent`))
-    .catch((e) => showToast(String(e)));
+    .catch(toastErr);
 }
 
 function attachSelection(): void {
@@ -8664,7 +8655,7 @@ function attachSelection(): void {
   void transport
     .updateModelContext(lines.join("\n"))
     .then(() => showToast("Attached selection to next prompt"))
-    .catch((e) => showToast(String(e)));
+    .catch(toastErr);
 }
 
 function zoomAroundCenter(factor: number, animate = false): void {
@@ -8985,7 +8976,7 @@ window.addEventListener("keydown", (e) => {
         enterFocusMode(card);
       } else if (selKind === "chat") {
         const ta = cardLayer.querySelector<HTMLTextAreaElement>(
-          `textarea[data-chat-composer="${CSS.escape(card.id)}"]`,
+          `textarea[data-chat-composer="${cssEsc(card.id)}"]`,
         );
         if (ta && !ta.disabled) ta.focus();
       } else {
@@ -9021,7 +9012,7 @@ function deleteSelection(): void {
     selectedInk.clear();
     snapshot.doc.strokes = (snapshot.doc.strokes ?? []).filter((x) => !ids.includes(x.id));
     renderFieldInkNow();
-    void transport.sync(withClientRev({ action: "delete_strokes", field: currentField, strokeIds: ids })).catch((e) => showToast(String(e)));
+    void syncRev({ action: "delete_strokes", strokeIds: ids }).catch(toastErr);
     if (!selectedCardIds.size) return;
   }
   if (selectedWireId) {
@@ -9029,9 +9020,8 @@ function deleteSelection(): void {
     optimisticRemoveWire(id);
     closeWirePill();
     renderAll();
-    void transport
-      .sync(withClientRev({ action: "delete_wire", field: currentField, wireId: id }))
-      .catch((e) => showToast(String(e)));
+    void syncRev({ action: "delete_wire", wireId: id })
+      .catch(toastErr);
     return;
   }
   if (selectedBoxId) {
@@ -9039,9 +9029,8 @@ function deleteSelection(): void {
     selectedBoxId = null;
     optimisticRemoveBox(id);
     renderAll();
-    void transport
-      .sync(withClientRev({ action: "delete_box", field: currentField, boxId: id }))
-      .catch((e) => showToast(String(e)));
+    void syncRev({ action: "delete_box", boxId: id })
+      .catch(toastErr);
     return;
   }
   if (selectedCardIds.size > 0) {
@@ -9049,9 +9038,8 @@ function deleteSelection(): void {
     selectedCardIds.clear();
     optimisticRemoveCards(ids);
     renderAll();
-    grouped(ids.map((cardId) => transport
-      .sync(withClientRev({ action: "delete_card", field: currentField, cardId }))
-      .catch((e) => showToast(String(e)))));
+    grouped(ids.map((cardId) => syncRev({ action: "delete_card", cardId })
+      .catch(toastErr)));
   }
 }
 
@@ -9327,7 +9315,7 @@ function startPlacing(id: string, undo: { retink?: string; back?: () => void; li
     const z = camera.zoom < 0.5 ? 0.8 : camera.zoom;
     animateCameraTo({ x: rect.width / 2 - (card.x + card.w / 2) * z, y: rect.height * 0.42 - (card.y + ch / 2) * z, zoom: z }, 360);
   }
-  const sel = `.field-card[data-card-id="${CSS.escape(id)}"]`;
+  const sel = `.field-card[data-card-id="${cssEsc(id)}"]`;
   // A 2 px ink outline and a 10 px soft halo that fades after 2 s; with reduced motion the halo stays still.
   const ring = h("style", { text: `${sel}{outline:2px solid var(--text-primary);outline-offset:3px;animation:tk-halo 2.6s cubic-bezier(.22,1,.36,1)}@media (prefers-reduced-motion:reduce){${sel}{animation:none;box-shadow:0 0 0 10px color-mix(in srgb,var(--text-primary) 22%,transparent)}}` });
   const undoBtn = h("button", { type: "button", class: "btn", text: "Undo" });
@@ -9364,13 +9352,13 @@ async function undoPlacing(keepAt?: { x: number; y: number }): Promise<void> {
         const res = await fetch(`/api/retink/${encodeURIComponent(id)}`, { method: "DELETE" });
         if (!res.ok && res.status !== 404) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error || "Could not undo. Try again.");
       }
-    } else await transport.sync(withClientRev({ action: "delete_card", field: currentField, cardId: p.id }));
+    } else await syncRev({ action: "delete_card", cardId: p.id });
   } catch (e) {
     return showToast(ownWords(e) || "Could not undo. Try again.");
   }
   endPlacing();
   selectedCardIds.delete(p.id);
-  if (keepAt) return void transport.sync(withClientRev({ action: "put_card", field: currentField, card: { text: p.undo.link!, x: keepAt.x, y: keepAt.y } })).then(() => showToast("Kept as a link"), (e) => showToast(String(e)));
+  if (keepAt) return void syncRev({ action: "put_card", card: { text: p.undo.link!, x: keepAt.x, y: keepAt.y } }).then(() => showToast("Kept as a link"), (e) => showToast(String(e)));
   if (p.undo.back) return p.undo.back();
   // From the service: back to where the re-tink began.
   if (p.undo.retink && __SITE__ && trailBack()) return window.history.back();
@@ -9509,7 +9497,7 @@ function setBackdrop(backdrop: string | FieldBackdrop | null): void {
   if (backdrop) snapshot.doc.backdrop = parseFieldBackdrop(backdrop) ?? snapshot.doc.backdrop;
   else delete snapshot.doc.backdrop;
   applyBackdrop();
-  void transport.sync({ action: "set_backdrop", field: currentField, backdrop }).catch((e) => showToast(String(e)));
+  void transport.sync({ action: "set_backdrop", field: currentField, backdrop }).catch(toastErr);
 }
 
 // ---- Field menu ----
@@ -9627,7 +9615,7 @@ function storyShow(d?: StoryState): void {
   if (!s) return;
   story = null;
   lastRenderedCanvasSig = "";
-  const ids = (l?: string[]) => (l ?? []).map((id) => `[data-card-id="${CSS.escape(id)}"]`).join() || "x-";
+  const ids = (l?: string[]) => (l ?? []).map((id) => `[data-card-id="${cssEsc(id)}"]`).join() || "x-";
   if (d) {
     handlers.onSnapshot({ ...s.now, doc: { ...d.field, name: s.now.doc.name }, activeDispatches: [] });
     story = s;
@@ -9693,8 +9681,7 @@ function setupChrome(): void {
         const clean = text.trim();
         if (!clean) return;
         const spot = freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
-        void transport
-          .sync(withClientRev({ action: "put_card", field: currentField, card: { text: clean, x: spot.x, y: spot.y, w: DEFAULT_CARD_W, h: DEFAULT_CARD_H, color: "paper" } }))
+        void syncRev({ action: "put_card", card: { text: clean, x: spot.x, y: spot.y, w: DEFAULT_CARD_W, h: DEFAULT_CARD_H, color: "paper" } })
           .then(() => showToast("Added as Tink"))
           .catch((e) => showToast(plainError(e)));
       },
@@ -9919,7 +9906,7 @@ function blueprintHost(): rareMod.BlueprintsHost {
       const b = screenToWorld(rect.right - 12, rect.bottom - bot);
       return { x: a.x, y: a.y, w: Math.max(200, b.x - a.x), h: Math.max(160, b.y - a.y) };
     },
-    sync: (req) => transport.sync(withClientRev({ ...req, field: currentField } as never)),
+    sync: (req) => syncRev({ ...req } as never),
     recordUndoGroup: (n, before) => undoGroups.push({ n, before, after: snapshot.doc.revision ?? 0 }),
     selectStamped: (boxIds, cardIds) => {
       closeWirePill();
@@ -9933,7 +9920,7 @@ function blueprintHost(): rareMod.BlueprintsHost {
       }
       renderAll();
       for (const bid of boxIds) {
-        boxLayer.querySelector<HTMLElement>(`[data-box-id="${CSS.escape(bid)}"]`)?.classList.add("tk-land");
+        boxLayer.querySelector<HTMLElement>(`[data-box-id="${cssEsc(bid)}"]`)?.classList.add("tk-land");
       }
     },
     chooseFile: (cb, accept) => chooseFiles(([f]) => f && cb(f), accept, 1),
@@ -10197,10 +10184,10 @@ if (!(__SITE__ && viewing)) {
       if (LIVE && (!isMember() || isMemberOwn(id) || (liveInfo.role === "member" && kind === "chat"))) return renderHandlers.onRunCard(id);
       return openInstallDialog();
     }
-    void transport.run(currentField, id).catch((e) => showToast(String(e)));
+    void transport.run(currentField, id).catch(toastErr);
   };
   const put = (card: Partial<Card> & { text: string }, say: string) =>
-    void transport.sync(withClientRev({ action: "put_card", field: currentField, card })).then(() => showToast(say), (e) => showToast(String(e)));
+    void syncRev({ action: "put_card", card }).then(() => showToast(say), (e) => showToast(String(e)));
   const noRun = (id: string) => {
     const k = snapshot.parsed[id]?.kind;
     if (!k || k === "idea" || k === "result") return "A note has nothing to run. Start it with a / command to make it do something.";
@@ -10655,7 +10642,7 @@ cardLayer.addEventListener("click", (e) => {
     card.meta = { ...(card.meta ?? {}), farLines };
     saveLocalCache(snapshot);
     renderAll();
-    void transport.sync(withClientRev({ action: "put_card", field: currentField, card: { id: card.id, text: card.text, color: card.color, meta: { farLines } } })).catch((err) => showToast(String(err)));
+    void syncRev({ action: "put_card", card: { id: card.id, text: card.text, color: card.color, meta: { farLines } } }).catch(toastErr);
     return;
   }
   const jump = t.closest<HTMLElement>("[data-jump-card]");
