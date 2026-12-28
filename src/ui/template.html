@@ -264,7 +264,7 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .dialog-error{margin:0;color:var(--danger);font-size:13px;line-height:1.45}
 #box-draw-preview{position:absolute;display:none;border:2px dashed var(--accent);background:var(--accent-soft);border-radius:12px;pointer-events:none;z-index:30}
 .field-card{position:absolute;min-width:150px;min-height:56px;height:auto;border-radius:11px;border:1.5px solid transparent;background:transparent;z-index:15;display:flex;flex-direction:column;transition:box-shadow 160ms ease, border-color 160ms ease}
-#canvas-viewport.is-dragging .field-card.selected{box-shadow:var(--shadow-float)}
+#canvas-viewport.is-dragging .field-card.selected{box-shadow:0 0 0 2.5px var(--accent-soft),var(--shadow-float)}
 .field-card.user-resized-h{overflow:hidden}
 .field-card.user-resized-h > .card-body{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column}
 .field-card.user-resized-h .show-all{display:none}
@@ -498,17 +498,17 @@ button.kind-pill.kind-trigger{cursor:pointer;border:0}
 .chat-composer-input{flex:1;min-width:0;max-height:110px;resize:none;overflow-y:auto;padding:8px 13px;border-radius:18px;border:1px solid var(--border-strong);background:var(--bg-elevated);color:var(--text-primary);font:inherit;font-size:13.5px;line-height:1.42;outline:none;user-select:text}
 .chat-composer-input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 .chat-composer-input:disabled{opacity:0.55;cursor:not-allowed}
-.chat-ai-btn{width:34px;height:34px;padding:0;border-radius:50%;border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-secondary);font-size:13px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
-.chat-ai-btn:hover{border-color:var(--accent);color:var(--accent-text);background:var(--accent-soft)}
-.chat-mic-btn{position:relative;width:34px;height:34px;padding:0;border-radius:50%;border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-secondary);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;transition:background .15s,color .15s,border-color .15s}
-.chat-mic-btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent-text);background:var(--accent-soft)}
-.chat-mic-btn:disabled{opacity:0.4;cursor:not-allowed}
-.chat-mic-btn.recording{background:var(--danger);border-color:var(--danger);color:#fff}
+.chat-ai-btn,.chat-mic-btn,.chat-send-btn{width:34px;height:34px;padding:0;border-radius:50%;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.chat-ai-btn,.chat-mic-btn{border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-secondary)}
+.chat-ai-btn{font-size:13px}
+.chat-mic-btn{position:relative;transition:background .15s,color .15s,border-color .15s}
+.chat-ai-btn:hover,.chat-mic-btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent-text);background:var(--accent-soft)}
+.chat-mic-btn:disabled,.chat-send-btn:disabled{opacity:0.4;cursor:not-allowed}
+.chat-mic-btn.recording{background:var(--danger);border-color:var(--danger);color:var(--on-accent)}
 .chat-mic-btn.recording::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid var(--danger);pointer-events:none;animation:chatMicPulse 1.35s ease-out infinite}
 @keyframes chatMicPulse{0%{transform:scale(.88);opacity:.72}100%{transform:scale(1.36);opacity:0}}
-.chat-send-btn{width:34px;height:34px;padding:0;border-radius:50%;border:none;background:var(--accent);color:var(--on-accent);font-size:15px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
-.chat-send-btn:disabled{opacity:0.4;cursor:not-allowed}
-.chat-send-btn.stop{background:var(--danger);color:#fff;font-size:11px}
+.chat-send-btn{border:none;background:var(--accent);color:var(--on-accent);font-size:15px;font-weight:700}
+.chat-send-btn.stop{background:var(--danger);color:var(--on-accent);font-size:11px}
 .chat-lod-summary{flex:1;padding:14px 16px;display:flex;flex-direction:column;justify-content:center;gap:8px;color:var(--text-secondary)}
 .chat-lod-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .chat-lod-title{font-weight:700;font-size:16px;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
