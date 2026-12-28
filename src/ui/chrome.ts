@@ -944,9 +944,11 @@ a.card-mention:hover{background:color-mix(in srgb,var(--accent-text) 16%,transpa
 .tk-side-foot button{width:36px;height:36px;flex:0 0 36px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;border:0;background:var(--accent);color:var(--on-accent,#fff);font:700 16px/1 var(--font-sans);cursor:pointer;transition:opacity .15s,transform .15s}
 .tk-side-foot button:hover:not([disabled]){transform:scale(1.05)}
 .tk-side-foot button[disabled]{opacity:.45;cursor:default}
-.tk-side-foot button.tk-side-mic{background:transparent;color:var(--text-secondary);border:1px solid var(--border-strong)}
+.tk-side-foot button.tk-side-mic{position:relative;background:transparent;color:var(--text-secondary);border:1px solid var(--border-strong)}
 .tk-side-foot button.tk-side-mic:hover:not([disabled]){border-color:var(--accent);color:var(--accent-text)}
-.tk-side-foot button.tk-side-mic.recording{background:var(--danger);border-color:var(--danger);color:var(--on-accent,#fff);animation:chatMicPulse 1.35s ease-in-out infinite}
+.tk-side-foot button.tk-side-mic.recording{background:var(--danger);border-color:var(--danger);color:var(--on-accent,#fff)}
+.tk-side-foot button.tk-side-mic.recording::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid var(--danger);pointer-events:none;animation:chatMicPulse 1.35s ease-out infinite}
+@media (prefers-reduced-motion:reduce){.tk-side-foot button.tk-side-mic.recording::after,.tk-side-dot,.cs-act.is-running .cs-act-dot{animation:none}}
 :is(.tk-side-btn,.tk-side-pill,.tk-side-close,.tk-side-acts button,.tk-side-foot button,.cs-dr-tab,.cs-mini-btn,.cs-act,.cs-dr-comp):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (max-width:719px){
 .tk-side-btn{left:12px;bottom:calc(122px + var(--sb,env(safe-area-inset-bottom,0px)));min-height:44px;padding:0 15px}
