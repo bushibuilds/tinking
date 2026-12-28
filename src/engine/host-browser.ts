@@ -326,6 +326,7 @@ export const execFile = refuse;
 export const spawn = refuse;
 export type ChildProcess = never;
 export const dns = { promises: { lookup: refuse } };
+export const inflateRawSync: ((buf: Uint8Array, opts?: { maxOutputLength?: number }) => Uint8Array) | null = null;
 export const net = {
   isIP: (s: string): number => (/^\d{1,3}(\.\d{1,3}){3}$/.test(s) ? 4 : s.includes(":") ? 6 : 0),
 };

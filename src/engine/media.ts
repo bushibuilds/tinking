@@ -1,4 +1,4 @@
-import { PID, createHash, dns, fs, net, path } from "./host.js";
+import { PID, createHash, dns, fs, inflateRawSync, net, path } from "./host.js";
 import { MAX_ASSET_BYTES, VERSION } from "../constants.js";
 import { trimEnds } from "./parser.js";
 import type {
@@ -18,7 +18,7 @@ import {
 } from "./unfurl-special.js";
 import { originalFilename, pictureAbout } from "./picture-about.js";
 export { originalFilename };
-const MAX_TEXT_EXCERPT_CHARS = 24000;
+export const MAX_TEXT_EXCERPT_CHARS = 120_000;
 const MAX_READABLE_ARTICLE_CHARS = 10000;
 const MAX_IMAGE_UNFURL_BYTES = 12 * 1024 * 1024;
 const MAX_VIDEO_UNFURL_BYTES = 20 * 1024 * 1024;
@@ -74,6 +74,7 @@ const EXT_TO_MIME: Record<string, string> = {
   ".gltf": "model/gltf+json",
   ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   ".key": "application/x-iwork-keynote-sffkey",
   ".pages": "application/x-iwork-pages-sffpages",
   ".pdf": "application/pdf",
@@ -134,6 +135,9 @@ const TEXT_EXCERPT_EXTS = new Set([
 
 const DOC_EXTS = new Set([
   ".pdf",
+  ".docx",
+  ".pptx",
+  ".xlsx",
   ".md",
   ".markdown",
   ".txt",
@@ -216,13 +220,294 @@ function classifyMediaKind(filename: string, mimeType: string): MediaKind {
   return "file";
 }
 
-function extractTextExcerpt(
+const OOXML_EXTS = new Set([".docx", ".pptx", ".xlsx"]);
+
+function decodeXmlEntities(raw: string): string {
+  return raw
+    .replace(/&#x([0-9a-fA-F]{1,6});/g, (_m, hex: string) => {
+      const cp = parseInt(hex, 16);
+      return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&#([0-9]{1,7});/g, (_m, dec: string) => {
+      const cp = parseInt(dec, 10);
+      return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
+
+/**
+ * Extracts readable full text from OOXML Office archives (`.docx`, `.pptx`, `.xlsx`) using
+ * Node's built-in `zlib.inflateRawSync` with zero external dependencies. Guarded by `__SITE__`
+ * so the browser/site bundle tree-shakes it completely (0 bytes added to `index.html`).
+ */
+export function extractOoxmlText(
+  filename: string,
+  buffer: Uint8Array,
+  maxChars = MAX_TEXT_EXCERPT_CHARS,
+): string | undefined {
+  if (__SITE__ || !inflateRawSync) return undefined;
+  if (buffer.byteLength < 22 || buffer[0] !== 0x50 || buffer[1] !== 0x4b) return undefined;
+
+  const u16 = (off: number): number => (buffer[off]! | (buffer[off + 1]! << 8)) >>> 0;
+  const u32 = (off: number): number =>
+    (buffer[off]! | (buffer[off + 1]! << 8) | (buffer[off + 2]! << 16) | (buffer[off + 3]! << 24)) >>> 0;
+
+  // Locate ZIP End of Central Directory (0x06054b50) scanning backwards so bit-3 streaming ZIPs work.
+  let eocd = -1;
+  const minEocd = Math.max(0, buffer.byteLength - 65558);
+  for (let i = buffer.byteLength - 22; i >= minEocd; i--) {
+    if (
+      buffer[i] === 0x50 &&
+      buffer[i + 1] === 0x4b &&
+      buffer[i + 2] === 0x05 &&
+      buffer[i + 3] === 0x06
+    ) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) return undefined;
+
+  const cdCount = u16(eocd + 10);
+  const cdSize = u32(eocd + 12);
+  const cdOffset = u32(eocd + 16);
+  if (cdOffset + cdSize > buffer.byteLength) return undefined;
+
+  const decoder = new TextDecoder("utf-8", { fatal: false });
+  const entries = new Map<string, { method: number; compSize: number; uncompSize: number; localOffset: number }>();
+  let pos = cdOffset;
+  const cdEnd = cdOffset + cdSize;
+  const maxEntries = Math.min(cdCount, 4096);
+  for (let n = 0; n < maxEntries && pos + 46 <= cdEnd; n++) {
+    if (
+      buffer[pos] !== 0x50 ||
+      buffer[pos + 1] !== 0x4b ||
+      buffer[pos + 2] !== 0x01 ||
+      buffer[pos + 3] !== 0x02
+    ) {
+      break;
+    }
+    const method = u16(pos + 10);
+    const compSize = u32(pos + 20);
+    const uncompSize = u32(pos + 24);
+    const nameLen = u16(pos + 28);
+    const extraLen = u16(pos + 30);
+    const commentLen = u16(pos + 32);
+    const localOffset = u32(pos + 42);
+    if (pos + 46 + nameLen > cdEnd) break;
+    const entryName = decoder.decode(buffer.subarray(pos + 46, pos + 46 + nameLen));
+    entries.set(entryName, { method, compSize, uncompSize, localOffset });
+    pos += 46 + nameLen + extraLen + commentLen;
+  }
+  if (entries.size === 0) return undefined;
+
+  const MAX_INFLATED_BYTES = 16 * 1024 * 1024;
+  let totalInflated = 0;
+  const readEntry = (name: string): string | null => {
+    const e = entries.get(name);
+    if (!e || e.localOffset + 30 > buffer.byteLength) return null;
+    if (
+      buffer[e.localOffset] !== 0x50 ||
+      buffer[e.localOffset + 1] !== 0x4b ||
+      buffer[e.localOffset + 2] !== 0x03 ||
+      buffer[e.localOffset + 3] !== 0x04
+    ) {
+      return null;
+    }
+    const lfNameLen = u16(e.localOffset + 26);
+    const lfExtraLen = u16(e.localOffset + 28);
+    const dataStart = e.localOffset + 30 + lfNameLen + lfExtraLen;
+    const dataEnd = dataStart + e.compSize;
+    if (dataStart < 0 || dataEnd > buffer.byteLength || e.uncompSize > MAX_INFLATED_BYTES) return null;
+    const remaining = MAX_INFLATED_BYTES - totalInflated;
+    if (remaining <= 0) return null;
+    try {
+      const raw = buffer.subarray(dataStart, dataEnd);
+      let out: Uint8Array;
+      if (e.method === 0) {
+        if (raw.byteLength > remaining) return null;
+        out = raw;
+      } else if (e.method === 8) {
+        out = inflateRawSync!(raw, { maxOutputLength: remaining });
+      } else {
+        return null;
+      }
+      totalInflated += out.byteLength;
+      return decoder.decode(out);
+    } catch {
+      return null;
+    }
+  };
+
+  const ext = path.extname(filename).toLowerCase();
+  const extractWordParagraphs = (xml: string): string[] => {
+    // Strip deleted track-changes and Word field instruction formulas before reading paragraphs.
+    const clean = xml
+      .replace(/<w:del\b[^>]*>[\s\S]*?<\/w:del>/g, "")
+      .replace(/<w:instrText\b[^>]*>[\s\S]*?<\/w:instrText>/g, "")
+      .replace(/<w:(?:footnote|endnote)\b[^>]*\bw:type="(?:separator|continuationSeparator)"[^>]*>[\s\S]*?<\/w:(?:footnote|endnote)>/g, "");
+    const paragraphs: string[] = [];
+    const pRe = /<w:p(?:\s[^>]*)?>([\s\S]*?)<\/w:p>/g;
+    const tokRe = /<w:tab\b[^>]*\/?>|<w:(?:br|cr)\b[^>]*\/?>|<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g;
+    let pm: RegExpExecArray | null;
+    while ((pm = pRe.exec(clean)) !== null) {
+      const pBody = pm[1] ?? "";
+      let buf = "";
+      let tm: RegExpExecArray | null;
+      tokRe.lastIndex = 0;
+      while ((tm = tokRe.exec(pBody)) !== null) {
+        const whole = tm[0]!;
+        if (whole.startsWith("<w:tab")) buf += "\t";
+        else if (whole.startsWith("<w:br") || whole.startsWith("<w:cr")) buf += "\n";
+        else buf += decodeXmlEntities(tm[1] ?? "");
+      }
+      const trimmed = buf.replace(/[ \t]+\n/g, "\n").trim();
+      if (trimmed) paragraphs.push(trimmed);
+    }
+    return paragraphs;
+  };
+
+  let result = "";
+  if (ext === ".docx" || entries.has("word/document.xml")) {
+    const docXml = readEntry("word/document.xml");
+    if (!docXml) return undefined;
+    const blocks = extractWordParagraphs(docXml);
+    const fnXml = readEntry("word/footnotes.xml");
+    if (fnXml) {
+      const fns = extractWordParagraphs(fnXml);
+      if (fns.length > 0) blocks.push("--- Footnotes ---", ...fns);
+    }
+    const enXml = readEntry("word/endnotes.xml");
+    if (enXml) {
+      const ens = extractWordParagraphs(enXml);
+      if (ens.length > 0) blocks.push("--- Endnotes ---", ...ens);
+    }
+    result = blocks.join("\n\n").trim();
+  } else if (ext === ".pptx" || [...entries.keys()].some((k) => /^ppt\/slides\/slide\d+\.xml$/i.test(k))) {
+    const slideEntries = [...entries.keys()]
+      .map((k) => ({ key: k, m: /^ppt\/slides\/slide(\d+)\.xml$/i.exec(k) }))
+      .filter((x): x is { key: string; m: RegExpExecArray } => x.m !== null)
+      .sort((a, b) => Number(a.m[1]) - Number(b.m[1]));
+    const extractDrawingParagraphs = (xml: string): string[] => {
+      const lines: string[] = [];
+      const pRe = /<a:p(?:\s[^>]*)?>([\s\S]*?)<\/a:p>/g;
+      const tokRe = /<a:br\b[^>]*\/?>|<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g;
+      let pm: RegExpExecArray | null;
+      while ((pm = pRe.exec(xml)) !== null) {
+        const body = pm[1] ?? "";
+        let buf = "";
+        let tm: RegExpExecArray | null;
+        tokRe.lastIndex = 0;
+        while ((tm = tokRe.exec(body)) !== null) {
+          buf += tm[0]!.startsWith("<a:br") ? "\n" : decodeXmlEntities(tm[1] ?? "");
+        }
+        const trimmed = buf.trim();
+        if (trimmed) lines.push(trimmed);
+      }
+      return lines;
+    };
+    const slideBlocks: string[] = [];
+    for (const s of slideEntries) {
+      const n = Number(s.m[1]);
+      const xml = readEntry(s.key);
+      if (!xml) continue;
+      const lines = extractDrawingParagraphs(xml);
+      const notesXml = readEntry(`ppt/notesSlides/notesSlide${n}.xml`);
+      const notes = notesXml ? extractDrawingParagraphs(notesXml).filter((l) => l !== String(n)) : [];
+      if (lines.length === 0 && notes.length === 0) continue;
+      let block = `[Slide ${n}]`;
+      if (lines.length > 0) block += `\n${lines.join("\n")}`;
+      if (notes.length > 0) block += `\n[Speaker Notes]\n${notes.join("\n")}`;
+      slideBlocks.push(block);
+    }
+    result = slideBlocks.join("\n\n").trim();
+  } else if (ext === ".xlsx" || entries.has("xl/workbook.xml")) {
+    const sharedStrings: string[] = [];
+    const ssXml = readEntry("xl/sharedStrings.xml");
+    if (ssXml) {
+      const siRe = /<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g;
+      const tRe = /<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g;
+      let sim: RegExpExecArray | null;
+      while ((sim = siRe.exec(ssXml)) !== null) {
+        const body = sim[1] ?? "";
+        let s = "";
+        let tm: RegExpExecArray | null;
+        tRe.lastIndex = 0;
+        while ((tm = tRe.exec(body)) !== null) s += decodeXmlEntities(tm[1] ?? "");
+        sharedStrings.push(s);
+      }
+    }
+    const sheetNames: string[] = [];
+    const wbXml = readEntry("xl/workbook.xml");
+    if (wbXml) {
+      const shRe = /<sheet\b[^>]*\bname="([^"]*)"/g;
+      let shm: RegExpExecArray | null;
+      while ((shm = shRe.exec(wbXml)) !== null) sheetNames.push(decodeXmlEntities(shm[1] ?? ""));
+    }
+    const sheetEntries = [...entries.keys()]
+      .map((k) => ({ key: k, m: /^xl\/worksheets\/sheet(\d+)\.xml$/i.exec(k) }))
+      .filter((x): x is { key: string; m: RegExpExecArray } => x.m !== null)
+      .sort((a, b) => Number(a.m[1]) - Number(b.m[1]));
+    const sheetBlocks: string[] = [];
+    for (const sh of sheetEntries) {
+      const idx = Number(sh.m[1]) - 1;
+      const xml = readEntry(sh.key);
+      if (!xml) continue;
+      const rows: string[] = [];
+      const rowRe = /<row(?:\s[^>]*)?>([\s\S]*?)<\/row>/g;
+      const cellRe = /<c\b([^>]*)>([\s\S]*?)<\/c>/g;
+      let rm: RegExpExecArray | null;
+      while ((rm = rowRe.exec(xml)) !== null && rows.length < 2000) {
+        const cells: string[] = [];
+        let cm: RegExpExecArray | null;
+        cellRe.lastIndex = 0;
+        while ((cm = cellRe.exec(rm[1] ?? "")) !== null) {
+          const attrs = cm[1] ?? "";
+          const inner = cm[2] ?? "";
+          const tAttr = /\bt="([^"]+)"/.exec(attrs)?.[1] ?? "";
+          let val = "";
+          if (tAttr === "s") {
+            const v = /<v[^>]*>([\s\S]*?)<\/v>/.exec(inner)?.[1];
+            const si = v !== undefined ? Number(v.trim()) : NaN;
+            if (Number.isInteger(si) && si >= 0 && si < sharedStrings.length) val = sharedStrings[si]!;
+          } else if (tAttr === "inlineStr") {
+            const tRe = /<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g;
+            let tm: RegExpExecArray | null;
+            while ((tm = tRe.exec(inner)) !== null) val += decodeXmlEntities(tm[1] ?? "");
+          } else {
+            const v = /<v[^>]*>([\s\S]*?)<\/v>/.exec(inner)?.[1];
+            if (v !== undefined) val = decodeXmlEntities(v);
+          }
+          cells.push(val.replace(/[\r\n\t]+/g, " ").trim());
+        }
+        if (cells.some(Boolean)) rows.push(cells.join("\t"));
+      }
+      if (rows.length > 0) {
+        const label = sheetNames[idx] || `Sheet ${idx + 1}`;
+        sheetBlocks.push(`[Sheet: ${label}]\n${rows.join("\n")}`);
+      }
+    }
+    result = sheetBlocks.join("\n\n").trim();
+  }
+
+  if (!result) return undefined;
+  return result.length <= maxChars ? result : result.slice(0, maxChars);
+}
+
+export function extractTextExcerpt(
   filename: string,
   mimeType: string,
-  buffer: Buffer,
+  buffer: Uint8Array,
 ): string | undefined {
   const mime = mimeType.split(";")[0]!.trim().toLowerCase();
   const ext = path.extname(filename).toLowerCase();
+  if (!__SITE__ && (OOXML_EXTS.has(ext) || mime.includes("openxmlformats-officedocument"))) {
+    return extractOoxmlText(filename, buffer);
+  }
   const isTextLike =
     mime.startsWith("text/") ||
     mime === "application/json" ||
@@ -231,10 +516,11 @@ function extractTextExcerpt(
     TEXT_EXCERPT_EXTS.has(ext);
   if (!isTextLike) return undefined;
 
-  const sample = buffer.subarray(0, Math.min(buffer.byteLength, 65536));
+  const guardSample = buffer.subarray(0, Math.min(buffer.byteLength, 65536));
   // Guard against binary files disguised with a text extension
-  if (sample.includes(0)) return undefined;
+  if (guardSample.includes(0)) return undefined;
 
+  const sample = buffer.subarray(0, Math.min(buffer.byteLength, 256 * 1024));
   // Decoded, not toString(): a picture an answer draws arrives as a plain Uint8Array, whose
   // toString() is its byte numbers joined by commas.
   const text = new TextDecoder().decode(sample).trim();

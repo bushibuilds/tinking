@@ -7,8 +7,9 @@ import dns from "node:dns";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { inflateRawSync } from "node:zlib";
 
-export { createHash, dns, execFile, fs, net, path, randomBytes, randomUUID, spawn };
+export { createHash, dns, execFile, fs, inflateRawSync, net, path, randomBytes, randomUUID, spawn };
 export type { ChildProcess } from "node:child_process";
 
 /** False in the browser: no shell, no AI harness, no files outside the engine's own store. */

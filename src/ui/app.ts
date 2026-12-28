@@ -4367,6 +4367,17 @@ function settled(ids: string[], quiet = false): void {
   navigator.vibrate?.(8);
 }
 
+async function ooxmlTranscript(file: File): Promise<string | undefined> {
+  if (!/\.(?:pptx|docx)$/i.test(file.name)) return undefined;
+  try {
+    const pages = await (await loadRare()).extractOfficePagesFromZip(await file.arrayBuffer(), file.name);
+    if (pages.length > 0) {
+      return pages.map((p) => `[Page ${p.index}] ${p.title}\n${p.lines.join("\n")}`.trim()).join("\n\n").slice(0, 24_000);
+    }
+  } catch {}
+  return undefined;
+}
+
 async function uploadFilesToCanvas(
   files: FileList | File[],
   opts: { cardId?: string | null; worldX?: number; worldY?: number; words?: string },
@@ -4383,7 +4394,6 @@ async function uploadFilesToCanvas(
       const isAudioFile =
         file.type.startsWith("audio/") ||
         /\.(?:mp3|wav|m4a|aac|ogg|oga|opus|flac)$/i.test(file.name);
-      const isOoxmlFile = /\.(?:pptx|docx)$/i.test(file.name);
       let waveform: number[] | undefined;
       let durationSec: number | undefined;
       let extractedDocText: string | undefined;
@@ -4395,18 +4405,8 @@ async function uploadFilesToCanvas(
         } catch {
           // fallback handled by lazy waveform decoder
         }
-      } else if (isOoxmlFile) {
-        try {
-          const pages = await (await loadRare()).extractOfficePagesFromZip(await file.arrayBuffer(), file.name);
-          if (pages.length > 0) {
-            extractedDocText = pages
-              .map((p) => `[Page ${p.index}] ${p.title}\n${p.lines.join("\n")}`.trim())
-              .join("\n\n")
-              .slice(0, 24_000);
-          }
-        } catch {
-          // best-effort OOXML text extraction
-        }
+      } else {
+        extractedDocText = await ooxmlTranscript(file);
       }
       await transport.uploadAsset({
         field: currentField,
@@ -8225,8 +8225,8 @@ const siteUpload = {
     settled(ids.filter(Boolean));
     return ids;
   },
-  told: (cardId: string, f: File, assetId: string) =>
-    transport.uploadAsset({ field: currentField, filename: f.name, mimeType: f.type || "application/octet-stream", base64Data: "", cardId, assetId } as never),
+  told: async (cardId: string, f: File, assetId: string) =>
+    transport.uploadAsset({ field: currentField, filename: f.name, mimeType: f.type || "application/octet-stream", base64Data: "", cardId, assetId, transcript: await ooxmlTranscript(f) } as never),
   el: (cardId: string) => getMountedCardEl(cardId),
   has: (cardId: string) => spatialIndex.cardById.has(cardId),
   remove: (cardId: string) => (selectedCardIds.delete(cardId), transport.sync({ action: "delete_card", field: currentField, cardId })),

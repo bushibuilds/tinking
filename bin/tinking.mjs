@@ -18925,6 +18925,7 @@ import dns from "node:dns";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { inflateRawSync } from "node:zlib";
 var LOCAL_MACHINE = true;
 var PID = process.pid;
 var env = process.env;
@@ -21778,7 +21779,7 @@ function findBytes(b, s) {
 }
 
 // src/engine/media.ts
-var MAX_TEXT_EXCERPT_CHARS = 24e3;
+var MAX_TEXT_EXCERPT_CHARS = 12e4;
 var MAX_READABLE_ARTICLE_CHARS = 1e4;
 var MAX_IMAGE_UNFURL_BYTES = 12 * 1024 * 1024;
 var MAX_VIDEO_UNFURL_BYTES = 20 * 1024 * 1024;
@@ -21829,6 +21830,7 @@ var EXT_TO_MIME = {
   ".gltf": "model/gltf+json",
   ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   ".key": "application/x-iwork-keynote-sffkey",
   ".pages": "application/x-iwork-pages-sffpages",
   ".pdf": "application/pdf",
@@ -21887,6 +21889,9 @@ var TEXT_EXCERPT_EXTS = /* @__PURE__ */ new Set([
 ]);
 var DOC_EXTS = /* @__PURE__ */ new Set([
   ".pdf",
+  ".docx",
+  ".pptx",
+  ".xlsx",
   ".md",
   ".markdown",
   ".txt",
@@ -21952,13 +21957,245 @@ function classifyMediaKind(filename, mimeType) {
   }
   return "file";
 }
+var OOXML_EXTS = /* @__PURE__ */ new Set([".docx", ".pptx", ".xlsx"]);
+function decodeXmlEntities(raw) {
+  return raw.replace(/&#x([0-9a-fA-F]{1,6});/g, (_m, hex2) => {
+    const cp = parseInt(hex2, 16);
+    return Number.isFinite(cp) && cp >= 0 && cp <= 1114111 ? String.fromCodePoint(cp) : "";
+  }).replace(/&#([0-9]{1,7});/g, (_m, dec) => {
+    const cp = parseInt(dec, 10);
+    return Number.isFinite(cp) && cp >= 0 && cp <= 1114111 ? String.fromCodePoint(cp) : "";
+  }).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+}
+function extractOoxmlText(filename, buffer, maxChars = MAX_TEXT_EXCERPT_CHARS) {
+  if (!inflateRawSync) return void 0;
+  if (buffer.byteLength < 22 || buffer[0] !== 80 || buffer[1] !== 75) return void 0;
+  const u162 = (off) => (buffer[off] | buffer[off + 1] << 8) >>> 0;
+  const u322 = (off) => (buffer[off] | buffer[off + 1] << 8 | buffer[off + 2] << 16 | buffer[off + 3] << 24) >>> 0;
+  let eocd = -1;
+  const minEocd = Math.max(0, buffer.byteLength - 65558);
+  for (let i = buffer.byteLength - 22; i >= minEocd; i--) {
+    if (buffer[i] === 80 && buffer[i + 1] === 75 && buffer[i + 2] === 5 && buffer[i + 3] === 6) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) return void 0;
+  const cdCount = u162(eocd + 10);
+  const cdSize = u322(eocd + 12);
+  const cdOffset = u322(eocd + 16);
+  if (cdOffset + cdSize > buffer.byteLength) return void 0;
+  const decoder = new TextDecoder("utf-8", { fatal: false });
+  const entries = /* @__PURE__ */ new Map();
+  let pos = cdOffset;
+  const cdEnd = cdOffset + cdSize;
+  const maxEntries = Math.min(cdCount, 4096);
+  for (let n2 = 0; n2 < maxEntries && pos + 46 <= cdEnd; n2++) {
+    if (buffer[pos] !== 80 || buffer[pos + 1] !== 75 || buffer[pos + 2] !== 1 || buffer[pos + 3] !== 2) {
+      break;
+    }
+    const method = u162(pos + 10);
+    const compSize = u322(pos + 20);
+    const uncompSize = u322(pos + 24);
+    const nameLen = u162(pos + 28);
+    const extraLen = u162(pos + 30);
+    const commentLen = u162(pos + 32);
+    const localOffset = u322(pos + 42);
+    if (pos + 46 + nameLen > cdEnd) break;
+    const entryName = decoder.decode(buffer.subarray(pos + 46, pos + 46 + nameLen));
+    entries.set(entryName, { method, compSize, uncompSize, localOffset });
+    pos += 46 + nameLen + extraLen + commentLen;
+  }
+  if (entries.size === 0) return void 0;
+  const MAX_INFLATED_BYTES = 16 * 1024 * 1024;
+  let totalInflated = 0;
+  const readEntry = (name) => {
+    const e = entries.get(name);
+    if (!e || e.localOffset + 30 > buffer.byteLength) return null;
+    if (buffer[e.localOffset] !== 80 || buffer[e.localOffset + 1] !== 75 || buffer[e.localOffset + 2] !== 3 || buffer[e.localOffset + 3] !== 4) {
+      return null;
+    }
+    const lfNameLen = u162(e.localOffset + 26);
+    const lfExtraLen = u162(e.localOffset + 28);
+    const dataStart = e.localOffset + 30 + lfNameLen + lfExtraLen;
+    const dataEnd = dataStart + e.compSize;
+    if (dataStart < 0 || dataEnd > buffer.byteLength || e.uncompSize > MAX_INFLATED_BYTES) return null;
+    const remaining = MAX_INFLATED_BYTES - totalInflated;
+    if (remaining <= 0) return null;
+    try {
+      const raw = buffer.subarray(dataStart, dataEnd);
+      let out;
+      if (e.method === 0) {
+        if (raw.byteLength > remaining) return null;
+        out = raw;
+      } else if (e.method === 8) {
+        out = inflateRawSync(raw, { maxOutputLength: remaining });
+      } else {
+        return null;
+      }
+      totalInflated += out.byteLength;
+      return decoder.decode(out);
+    } catch {
+      return null;
+    }
+  };
+  const ext = path.extname(filename).toLowerCase();
+  const extractWordParagraphs = (xml) => {
+    const clean = xml.replace(/<w:del\b[^>]*>[\s\S]*?<\/w:del>/g, "").replace(/<w:instrText\b[^>]*>[\s\S]*?<\/w:instrText>/g, "").replace(/<w:(?:footnote|endnote)\b[^>]*\bw:type="(?:separator|continuationSeparator)"[^>]*>[\s\S]*?<\/w:(?:footnote|endnote)>/g, "");
+    const paragraphs = [];
+    const pRe = /<w:p(?:\s[^>]*)?>([\s\S]*?)<\/w:p>/g;
+    const tokRe = /<w:tab\b[^>]*\/?>|<w:(?:br|cr)\b[^>]*\/?>|<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g;
+    let pm;
+    while ((pm = pRe.exec(clean)) !== null) {
+      const pBody = pm[1] ?? "";
+      let buf = "";
+      let tm;
+      tokRe.lastIndex = 0;
+      while ((tm = tokRe.exec(pBody)) !== null) {
+        const whole = tm[0];
+        if (whole.startsWith("<w:tab")) buf += "	";
+        else if (whole.startsWith("<w:br") || whole.startsWith("<w:cr")) buf += "\n";
+        else buf += decodeXmlEntities(tm[1] ?? "");
+      }
+      const trimmed = buf.replace(/[ \t]+\n/g, "\n").trim();
+      if (trimmed) paragraphs.push(trimmed);
+    }
+    return paragraphs;
+  };
+  let result = "";
+  if (ext === ".docx" || entries.has("word/document.xml")) {
+    const docXml = readEntry("word/document.xml");
+    if (!docXml) return void 0;
+    const blocks = extractWordParagraphs(docXml);
+    const fnXml = readEntry("word/footnotes.xml");
+    if (fnXml) {
+      const fns = extractWordParagraphs(fnXml);
+      if (fns.length > 0) blocks.push("--- Footnotes ---", ...fns);
+    }
+    const enXml = readEntry("word/endnotes.xml");
+    if (enXml) {
+      const ens = extractWordParagraphs(enXml);
+      if (ens.length > 0) blocks.push("--- Endnotes ---", ...ens);
+    }
+    result = blocks.join("\n\n").trim();
+  } else if (ext === ".pptx" || [...entries.keys()].some((k2) => /^ppt\/slides\/slide\d+\.xml$/i.test(k2))) {
+    const slideEntries = [...entries.keys()].map((k2) => ({ key: k2, m: /^ppt\/slides\/slide(\d+)\.xml$/i.exec(k2) })).filter((x) => x.m !== null).sort((a, b) => Number(a.m[1]) - Number(b.m[1]));
+    const extractDrawingParagraphs = (xml) => {
+      const lines = [];
+      const pRe = /<a:p(?:\s[^>]*)?>([\s\S]*?)<\/a:p>/g;
+      const tokRe = /<a:br\b[^>]*\/?>|<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g;
+      let pm;
+      while ((pm = pRe.exec(xml)) !== null) {
+        const body = pm[1] ?? "";
+        let buf = "";
+        let tm;
+        tokRe.lastIndex = 0;
+        while ((tm = tokRe.exec(body)) !== null) {
+          buf += tm[0].startsWith("<a:br") ? "\n" : decodeXmlEntities(tm[1] ?? "");
+        }
+        const trimmed = buf.trim();
+        if (trimmed) lines.push(trimmed);
+      }
+      return lines;
+    };
+    const slideBlocks = [];
+    for (const s of slideEntries) {
+      const n2 = Number(s.m[1]);
+      const xml = readEntry(s.key);
+      if (!xml) continue;
+      const lines = extractDrawingParagraphs(xml);
+      const notesXml = readEntry(`ppt/notesSlides/notesSlide${n2}.xml`);
+      const notes = notesXml ? extractDrawingParagraphs(notesXml).filter((l) => l !== String(n2)) : [];
+      if (lines.length === 0 && notes.length === 0) continue;
+      let block = `[Slide ${n2}]`;
+      if (lines.length > 0) block += `
+${lines.join("\n")}`;
+      if (notes.length > 0) block += `
+[Speaker Notes]
+${notes.join("\n")}`;
+      slideBlocks.push(block);
+    }
+    result = slideBlocks.join("\n\n").trim();
+  } else if (ext === ".xlsx" || entries.has("xl/workbook.xml")) {
+    const sharedStrings = [];
+    const ssXml = readEntry("xl/sharedStrings.xml");
+    if (ssXml) {
+      const siRe = /<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g;
+      const tRe = /<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g;
+      let sim;
+      while ((sim = siRe.exec(ssXml)) !== null) {
+        const body = sim[1] ?? "";
+        let s = "";
+        let tm;
+        tRe.lastIndex = 0;
+        while ((tm = tRe.exec(body)) !== null) s += decodeXmlEntities(tm[1] ?? "");
+        sharedStrings.push(s);
+      }
+    }
+    const sheetNames = [];
+    const wbXml = readEntry("xl/workbook.xml");
+    if (wbXml) {
+      const shRe = /<sheet\b[^>]*\bname="([^"]*)"/g;
+      let shm;
+      while ((shm = shRe.exec(wbXml)) !== null) sheetNames.push(decodeXmlEntities(shm[1] ?? ""));
+    }
+    const sheetEntries = [...entries.keys()].map((k2) => ({ key: k2, m: /^xl\/worksheets\/sheet(\d+)\.xml$/i.exec(k2) })).filter((x) => x.m !== null).sort((a, b) => Number(a.m[1]) - Number(b.m[1]));
+    const sheetBlocks = [];
+    for (const sh of sheetEntries) {
+      const idx = Number(sh.m[1]) - 1;
+      const xml = readEntry(sh.key);
+      if (!xml) continue;
+      const rows = [];
+      const rowRe = /<row(?:\s[^>]*)?>([\s\S]*?)<\/row>/g;
+      const cellRe = /<c\b([^>]*)>([\s\S]*?)<\/c>/g;
+      let rm;
+      while ((rm = rowRe.exec(xml)) !== null && rows.length < 2e3) {
+        const cells = [];
+        let cm;
+        cellRe.lastIndex = 0;
+        while ((cm = cellRe.exec(rm[1] ?? "")) !== null) {
+          const attrs = cm[1] ?? "";
+          const inner = cm[2] ?? "";
+          const tAttr = /\bt="([^"]+)"/.exec(attrs)?.[1] ?? "";
+          let val = "";
+          if (tAttr === "s") {
+            const v2 = /<v[^>]*>([\s\S]*?)<\/v>/.exec(inner)?.[1];
+            const si = v2 !== void 0 ? Number(v2.trim()) : NaN;
+            if (Number.isInteger(si) && si >= 0 && si < sharedStrings.length) val = sharedStrings[si];
+          } else if (tAttr === "inlineStr") {
+            const tRe = /<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g;
+            let tm;
+            while ((tm = tRe.exec(inner)) !== null) val += decodeXmlEntities(tm[1] ?? "");
+          } else {
+            const v2 = /<v[^>]*>([\s\S]*?)<\/v>/.exec(inner)?.[1];
+            if (v2 !== void 0) val = decodeXmlEntities(v2);
+          }
+          cells.push(val.replace(/[\r\n\t]+/g, " ").trim());
+        }
+        if (cells.some(Boolean)) rows.push(cells.join("	"));
+      }
+      if (rows.length > 0) {
+        const label = sheetNames[idx] || `Sheet ${idx + 1}`;
+        sheetBlocks.push(`[Sheet: ${label}]
+${rows.join("\n")}`);
+      }
+    }
+    result = sheetBlocks.join("\n\n").trim();
+  }
+  if (!result) return void 0;
+  return result.length <= maxChars ? result : result.slice(0, maxChars);
+}
 function extractTextExcerpt(filename, mimeType, buffer) {
   const mime = mimeType.split(";")[0].trim().toLowerCase();
   const ext = path.extname(filename).toLowerCase();
+  if (OOXML_EXTS.has(ext) || mime.includes("openxmlformats-officedocument")) {
+    return extractOoxmlText(filename, buffer);
+  }
   const isTextLike = mime.startsWith("text/") || mime === "application/json" || mime === "application/xml" || mime === "image/svg+xml" || TEXT_EXCERPT_EXTS.has(ext);
   if (!isTextLike) return void 0;
-  const sample = buffer.subarray(0, Math.min(buffer.byteLength, 65536));
-  if (sample.includes(0)) return void 0;
+  const guardSample = buffer.subarray(0, Math.min(buffer.byteLength, 65536));
+  if (guardSample.includes(0)) return void 0;
+  const sample = buffer.subarray(0, Math.min(buffer.byteLength, 256 * 1024));
   const text = new TextDecoder().decode(sample).trim();
   if (!text) return void 0;
   return text.length <= MAX_TEXT_EXCERPT_CHARS ? text : text.slice(0, MAX_TEXT_EXCERPT_CHARS);
@@ -24252,7 +24489,7 @@ function createBuiltinAdapters() {
       }
     ],
     efforts: ["low", "medium", "high", "xhigh"],
-    media: { pictures: true, documents: false },
+    media: { pictures: true, documents: true },
     // Antigravity supports --mode plan to withhold write/shell tools on untrusted input.
     withheldOnUntrusted: ["write", "network"],
     async run(params) {
@@ -24279,12 +24516,22 @@ function createBuiltinAdapters() {
         args.push("--conversation", params.sessionId);
       }
       let promptToSend = params.prompt;
+      const extraDirs = /* @__PURE__ */ new Set();
+      if (params.fileDir) {
+        extraDirs.add(params.fileDir);
+      }
       if (params.pictures?.length) {
+        for (const p of params.pictures) {
+          extraDirs.add(path.dirname(p.filePath));
+        }
         const picLines = params.pictures.map((p) => `- ${p.label || p.filePath}: ${p.filePath}`).join("\n");
         promptToSend += `
 
 ## Local Image Files (inspect with view_file if relevant)
 ${picLines}`;
+      }
+      for (const dir of extraDirs) {
+        args.push("--add-dir", dir);
       }
       args.push("--print", promptToSend);
       let streamedText = "";
@@ -32132,7 +32379,7 @@ var FieldStore = class {
           existing.meta = {
             ...existing.meta ?? {},
             attachments: [...prevAtts, asset],
-            ...input.transcript?.trim() ? { audioTranscript: input.transcript.trim() } : {}
+            ...asset.kind === "audio" && input.transcript?.trim() ? { audioTranscript: input.transcript.trim() } : {}
           };
         }
         const prevText = existing.text;
@@ -32199,7 +32446,7 @@ ${refToken}`;
         updatedAt: now,
         meta: {
           attachments: [asset],
-          ...input.transcript?.trim() ? { audioTranscript: input.transcript.trim() } : {}
+          ...asset.kind === "audio" && input.transcript?.trim() ? { audioTranscript: input.transcript.trim() } : {}
         }
       };
       doc.cards.push(created);
@@ -50376,50 +50623,148 @@ async function runTink(dataDir, field, doc, tinkId, shellInput, {
   const storeDir = path5.join(cwd2, ".field");
   fs5.mkdirSync(path5.join(storeDir, "fields"), { recursive: true, mode: 448 });
   const copy = fenced ? runnerCopy(doc, field, tinkId) : trustedCopy(doc, field, tinkId);
+  const SAFE_ASSET_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,160}$/;
+  const IMG_EXT_RE = /\.(?:png|jpe?g|webp|gif|avif)$/i;
+  const OOXML_EXT_RE = /\.(?:docx|pptx|xlsx)$/i;
+  const PDF_EXT_RE = /\.pdf$/i;
+  const TEXT_EXT_RE = /\.(?:svg|md|markdown|txt|csv|tsv|json|ya?ml|xml|html?|py|tsx?|jsx?|mjs|cjs|rs|go|sql|sh|toml|css)$/i;
   if (fetchImage) {
-    const IMG_RE = /^[A-Za-z0-9_.-]{1,160}\.(?:png|jpe?g|webp|gif|avif)$/i;
-    const seen = /* @__PURE__ */ new Set();
     const assetsDir = path5.join(storeDir, "assets");
+    const wiredCardIds = /* @__PURE__ */ new Set();
+    const visitedNodes = /* @__PURE__ */ new Set([tinkId]);
+    const bfs = [tinkId];
+    while (bfs.length > 0) {
+      const cur = bfs.shift();
+      for (const w2 of copy.wires) {
+        if (w2.toId !== cur) continue;
+        if (w2.kind !== "context" && w2.kind !== "flow" && w2.kind !== "watch") continue;
+        if (visitedNodes.has(w2.fromId)) continue;
+        visitedNodes.add(w2.fromId);
+        bfs.push(w2.fromId);
+        wiredCardIds.add(w2.fromId);
+        for (const bc of copy.cards) {
+          if (bc.boxId === w2.fromId && !visitedNodes.has(bc.id)) {
+            visitedNodes.add(bc.id);
+            bfs.push(bc.id);
+            wiredCardIds.add(bc.id);
+          }
+        }
+      }
+    }
     const cx = card.x + (card.w || 250) / 2;
     const cy = card.y + (card.h || 120) / 2;
+    const tierOf = (c) => {
+      if (c.id === tinkId) return 0;
+      if (wiredCardIds.has(c.id)) return 1;
+      if (card.boxId && c.boxId === card.boxId) return 2;
+      return 3;
+    };
     const ordered = [...copy.cards].sort((a, b) => {
+      const ta = tierOf(a);
+      const tb = tierOf(b);
+      if (ta !== tb) return ta - tb;
       const da = (a.x - cx) ** 2 + (a.y - cy) ** 2;
       const db = (b.x - cx) ** 2 + (b.y - cy) ** 2;
       return da - db;
     });
-    const toFetch = [];
-    for (const c of ordered) {
-      if (toFetch.length >= 8) break;
-      const atts = Array.isArray(c.meta?.attachments) ? c.meta.attachments : [];
-      for (const att of atts) {
-        if (toFetch.length >= 8) break;
-        if (att?.assetId && IMG_RE.test(att.assetId) && !seen.has(att.assetId)) {
-          seen.add(att.assetId);
-          toFetch.push(att.assetId);
+    const textNeedsHydration = (aid) => {
+      let sawAtt = false;
+      for (const c of copy.cards) {
+        const atts = Array.isArray(c.meta?.attachments) ? c.meta.attachments : [];
+        for (const att of atts) {
+          if (att?.assetId !== aid) continue;
+          sawAtt = true;
+          const len = att.textExcerpt?.length ?? 0;
+          if (len === 0 || len >= 1950) return true;
         }
       }
+      return !sawAtt;
+    };
+    const seen = /* @__PURE__ */ new Set();
+    const toFetch = [];
+    let imgCount = 0;
+    let docCount = 0;
+    const tryQueue = (aid) => {
+      if (toFetch.length >= 12 || !aid || seen.has(aid) || !SAFE_ASSET_ID_RE.test(aid) || aid.includes("..")) return;
+      const isImg = IMG_EXT_RE.test(aid);
+      const isOoxml = OOXML_EXT_RE.test(aid);
+      const isPdf = PDF_EXT_RE.test(aid);
+      const isText = TEXT_EXT_RE.test(aid);
+      if (!isImg && !isOoxml && !isPdf && !isText) return;
+      if (isImg) {
+        if (imgCount >= 8) return;
+        imgCount++;
+      } else {
+        if (docCount >= 6) return;
+        if (isText && !isOoxml && !isPdf && !textNeedsHydration(aid)) return;
+        docCount++;
+      }
+      seen.add(aid);
+      toFetch.push(aid);
+    };
+    for (const c of ordered) {
+      if (toFetch.length >= 12) break;
+      const atts = Array.isArray(c.meta?.attachments) ? c.meta.attachments : [];
+      for (const att of atts) {
+        if (att?.assetId) tryQueue(att.assetId);
+      }
       for (const m2 of c.text.matchAll(/\[\[file:assets\/([^\]]+)\]\]/g)) {
-        if (toFetch.length >= 8) break;
-        const aid = m2[1] || "";
-        if (IMG_RE.test(aid) && !seen.has(aid)) {
-          seen.add(aid);
-          toFetch.push(aid);
-        }
+        tryQueue(m2[1] || "");
       }
     }
     if (toFetch.length > 0) {
       fs5.mkdirSync(assetsDir, { recursive: true, mode: 448 });
+      const extractedByAsset = /* @__PURE__ */ new Map();
       await Promise.all(
         toFetch.map(async (aid) => {
           try {
             const buf = await fetchImage(aid);
-            if (buf && buf.length > 0 && buf.length <= 5 * 1024 * 1024) {
-              fs5.writeFileSync(path5.join(assetsDir, aid), buf, { mode: 384 });
+            const maxBytes = IMG_EXT_RE.test(aid) ? 5 * 1024 * 1024 : 25 * 1024 * 1024;
+            if (!buf || buf.length === 0 || buf.length > maxBytes) return;
+            fs5.writeFileSync(path5.join(assetsDir, aid), buf, { mode: 384 });
+            if (OOXML_EXT_RE.test(aid) || TEXT_EXT_RE.test(aid)) {
+              const fullText = OOXML_EXT_RE.test(aid) ? extractOoxmlText(aid, buf, 12e4) : extractTextExcerpt(aid, inferMimeType(aid), buf);
+              if (fullText) {
+                fs5.writeFileSync(path5.join(assetsDir, `${aid}.txt`), fullText, { mode: 384 });
+                extractedByAsset.set(aid, { text: fullText, sizeBytes: buf.length });
+              }
             }
           } catch {
           }
         })
       );
+      if (extractedByAsset.size > 0) {
+        copy.cards = copy.cards.map((c) => {
+          if (c.id === tinkId) return c;
+          const prevAtts = Array.isArray(c.meta?.attachments) ? c.meta.attachments : [];
+          let changed = false;
+          const nextAtts = prevAtts.map((att) => {
+            const got = att?.assetId ? extractedByAsset.get(att.assetId) : void 0;
+            if (!got) return att;
+            changed = true;
+            return { ...att, textExcerpt: got.text };
+          });
+          const present = new Set(nextAtts.map((a) => a.assetId));
+          for (const m2 of c.text.matchAll(/\[\[file:assets\/([^\]]+)\]\]/g)) {
+            const aid = m2[1] || "";
+            const got = extractedByAsset.get(aid);
+            if (!got || present.has(aid)) continue;
+            present.add(aid);
+            changed = true;
+            nextAtts.push({
+              assetId: aid,
+              name: originalFilename(aid),
+              mimeType: inferMimeType(aid),
+              sizeBytes: got.sizeBytes,
+              kind: "document",
+              textExcerpt: got.text,
+              createdAt: c.createdAt
+            });
+          }
+          if (!changed) return c;
+          return { ...c, meta: { ...c.meta ?? {}, attachments: nextAtts } };
+        });
+      }
     }
   }
   const allowMode = allowExplicitMode ?? !fenced;
@@ -50572,9 +50917,20 @@ async function runTink(dataDir, field, doc, tinkId, shellInput, {
       md.push(`## ${group} (${list.length} cards)
 `);
       for (const c of list) {
-        const cleanText = c.text.replace(/\[\[file:assets\/([^\]]+)\]\]/g, (_m, aid) => `[Image: .field/assets/${aid}]`);
+        const cleanText = c.text.replace(
+          /\[\[file:assets\/([^\]]+)\]\]/g,
+          (_m, aid) => IMG_EXT_RE.test(aid) ? `[Image: .field/assets/${aid}]` : `[Attachment: .field/assets/${aid}]`
+        );
+        const attParts = [];
+        for (const att of c.meta?.attachments ?? []) {
+          if (att.textExcerpt) {
+            attParts.push(`
+#### Attachment: ${att.name}
+${att.textExcerpt.slice(0, 6e4)}`);
+          }
+        }
         md.push(`### ${c.id}
-${cleanText.trim()}
+${cleanText.trim()}${attParts.join("")}
 `);
       }
     }
@@ -50833,7 +51189,7 @@ function startRunner(opts) {
           const url2 = `${cl.api}/api/live/${encodeURIComponent(c.handle)}/${encodeURIComponent(c.field)}/runner/file/${encodeURIComponent(assetId)}`;
           const r3 = await fetch(url2, {
             headers: { authorization: `Bearer ${f3.token}` },
-            signal: AbortSignal.timeout(1e4)
+            signal: AbortSignal.timeout(25e3)
           });
           if (!r3.ok) return null;
           const ab = await r3.arrayBuffer();

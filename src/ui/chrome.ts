@@ -2190,7 +2190,7 @@ function wireSideChat(): void {
 
   const fieldContext = (): string => {
     const cards = [...document.querySelectorAll<HTMLElement>("#world .field-card[data-card-id]")];
-    return cards.map((el) => el.innerText.replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 120).join("\n---\n").slice(0, 30_000);
+    return cards.map((el) => el.innerText.replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 120).join("\n---\n").slice(0, 100_000);
   };
 
   const clearErrors = () => {

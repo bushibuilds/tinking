@@ -215,10 +215,10 @@ describe("AI cards see pictures on the cards in scope", () => {
     }
   });
 
-  it("the built-in harnesses say what they take: Claude Code pictures and PDFs, Codex pictures, Antigravity neither", () => {
+  it("the built-in harnesses say what they take: Claude Code and Antigravity pictures and PDFs, Codex pictures", () => {
     assert.deepEqual(getHarnessAdapter("claude")?.media, { pictures: true, documents: true });
     assert.deepEqual(getHarnessAdapter("codex")?.media, { pictures: true, documents: false });
-    assert.equal(getHarnessAdapter("agy")?.media, undefined);
+    assert.deepEqual(getHarnessAdapter("agy")?.media, { pictures: true, documents: true });
   });
 
   it("a picture from an untrusted card is passed as data with that label; a card the prompt leaves out gives no picture", async () => {

@@ -40,8 +40,9 @@ import { answerOps, safeDrawing, takeDrawings } from "../engine/answer.js";
 import { sha256 } from "../engine/hash.js";
 import { decideRun, FIELD_ID_RE, fieldKey, RUNNER_HARNESSES, shellInputOf, textBase, trustShown, type RunnerKind, type RunnerPendingInfo, type RunnerTrust, type RunnerYesList } from "../engine/runner-gate.js";
 import { getHarnessAdapter, getHarnessCatalog, resolveSafeWorkspaceCwd, type HarnessToolEvent } from "../engine/harnesses.js";
+import { extractOoxmlText, extractTextExcerpt, inferMimeType, originalFilename } from "../engine/media.js";
 import { HIDDEN_LINE, hasHiddenChars, visibleText } from "../engine/visible.js";
-import type { Card, FieldDocument } from "../types.js";
+import type { AttachmentItem, Card, FieldDocument } from "../types.js";
 import { cloudJson, loginWithPassword, readCloud } from "./cloud.js";
 import { askLine, askSecret } from "./prompt.js";
 
@@ -663,49 +664,152 @@ export async function runTink(
   const storeDir = path.join(cwd, ".field");
   fs.mkdirSync(path.join(storeDir, "fields"), { recursive: true, mode: 0o700 });
   const copy = fenced ? runnerCopy(doc, field, tinkId) : trustedCopy(doc, field, tinkId);
+  const SAFE_ASSET_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,160}$/;
+  const IMG_EXT_RE = /\.(?:png|jpe?g|webp|gif|avif)$/i;
+  const OOXML_EXT_RE = /\.(?:docx|pptx|xlsx)$/i;
+  const PDF_EXT_RE = /\.pdf$/i;
+  const TEXT_EXT_RE = /\.(?:svg|md|markdown|txt|csv|tsv|json|ya?ml|xml|html?|py|tsx?|jsx?|mjs|cjs|rs|go|sql|sh|toml|css)$/i;
   if (fetchImage) {
-    const IMG_RE = /^[A-Za-z0-9_.-]{1,160}\.(?:png|jpe?g|webp|gif|avif)$/i;
-    const seen = new Set<string>();
     const assetsDir = path.join(storeDir, "assets");
+    // Prioritize cards by graph topology: (0) target, (1) direct & transitively wired ancestors
+    // (expanding wired boxes), (2) same box, (3) remaining cards by Euclidean distance.
+    const wiredCardIds = new Set<string>();
+    const visitedNodes = new Set<string>([tinkId]);
+    const bfs: string[] = [tinkId];
+    while (bfs.length > 0) {
+      const cur = bfs.shift()!;
+      for (const w of copy.wires) {
+        if (w.toId !== cur) continue;
+        if (w.kind !== "context" && w.kind !== "flow" && w.kind !== "watch") continue;
+        if (visitedNodes.has(w.fromId)) continue;
+        visitedNodes.add(w.fromId);
+        bfs.push(w.fromId);
+        wiredCardIds.add(w.fromId);
+        for (const bc of copy.cards) {
+          if (bc.boxId === w.fromId && !visitedNodes.has(bc.id)) {
+            visitedNodes.add(bc.id);
+            bfs.push(bc.id);
+            wiredCardIds.add(bc.id);
+          }
+        }
+      }
+    }
     const cx = card.x + (card.w || 250) / 2;
     const cy = card.y + (card.h || 120) / 2;
+    const tierOf = (c: Card): number => {
+      if (c.id === tinkId) return 0;
+      if (wiredCardIds.has(c.id)) return 1;
+      if (card.boxId && c.boxId === card.boxId) return 2;
+      return 3;
+    };
     const ordered = [...copy.cards].sort((a, b) => {
+      const ta = tierOf(a);
+      const tb = tierOf(b);
+      if (ta !== tb) return ta - tb;
       const da = (a.x - cx) ** 2 + (a.y - cy) ** 2;
       const db = (b.x - cx) ** 2 + (b.y - cy) ** 2;
       return da - db;
     });
-    const toFetch: string[] = [];
-    for (const c of ordered) {
-      if (toFetch.length >= 8) break;
-      const atts = Array.isArray(c.meta?.attachments) ? c.meta.attachments : [];
-      for (const att of atts) {
-        if (toFetch.length >= 8) break;
-        if (att?.assetId && IMG_RE.test(att.assetId) && !seen.has(att.assetId)) {
-          seen.add(att.assetId);
-          toFetch.push(att.assetId);
+    const textNeedsHydration = (aid: string): boolean => {
+      let sawAtt = false;
+      for (const c of copy.cards) {
+        const atts = Array.isArray(c.meta?.attachments) ? c.meta.attachments : [];
+        for (const att of atts) {
+          if (att?.assetId !== aid) continue;
+          sawAtt = true;
+          const len = att.textExcerpt?.length ?? 0;
+          // Cloud published docs cap textExcerpt at 2,000 chars; re-fetch when missing or truncated.
+          if (len === 0 || len >= 1950) return true;
         }
       }
+      return !sawAtt;
+    };
+    const seen = new Set<string>();
+    const toFetch: string[] = [];
+    let imgCount = 0;
+    let docCount = 0;
+    const tryQueue = (aid: string): void => {
+      if (toFetch.length >= 12 || !aid || seen.has(aid) || !SAFE_ASSET_ID_RE.test(aid) || aid.includes("..")) return;
+      const isImg = IMG_EXT_RE.test(aid);
+      const isOoxml = OOXML_EXT_RE.test(aid);
+      const isPdf = PDF_EXT_RE.test(aid);
+      const isText = TEXT_EXT_RE.test(aid);
+      if (!isImg && !isOoxml && !isPdf && !isText) return;
+      if (isImg) {
+        if (imgCount >= 8) return;
+        imgCount++;
+      } else {
+        if (docCount >= 6) return;
+        if (isText && !isOoxml && !isPdf && !textNeedsHydration(aid)) return;
+        docCount++;
+      }
+      seen.add(aid);
+      toFetch.push(aid);
+    };
+    for (const c of ordered) {
+      if (toFetch.length >= 12) break;
+      const atts = Array.isArray(c.meta?.attachments) ? c.meta.attachments : [];
+      for (const att of atts) {
+        if (att?.assetId) tryQueue(att.assetId);
+      }
       for (const m of c.text.matchAll(/\[\[file:assets\/([^\]]+)\]\]/g)) {
-        if (toFetch.length >= 8) break;
-        const aid = m[1] || "";
-        if (IMG_RE.test(aid) && !seen.has(aid)) {
-          seen.add(aid);
-          toFetch.push(aid);
-        }
+        tryQueue(m[1] || "");
       }
     }
     if (toFetch.length > 0) {
       fs.mkdirSync(assetsDir, { recursive: true, mode: 0o700 });
+      const extractedByAsset = new Map<string, { text: string; sizeBytes: number }>();
       await Promise.all(
         toFetch.map(async (aid) => {
           try {
             const buf = await fetchImage(aid);
-            if (buf && buf.length > 0 && buf.length <= 5 * 1024 * 1024) {
-              fs.writeFileSync(path.join(assetsDir, aid), buf, { mode: 0o600 });
+            const maxBytes = IMG_EXT_RE.test(aid) ? 5 * 1024 * 1024 : 25 * 1024 * 1024;
+            if (!buf || buf.length === 0 || buf.length > maxBytes) return;
+            fs.writeFileSync(path.join(assetsDir, aid), buf, { mode: 0o600 });
+            if (OOXML_EXT_RE.test(aid) || TEXT_EXT_RE.test(aid)) {
+              const fullText = OOXML_EXT_RE.test(aid)
+                ? extractOoxmlText(aid, buf, 120_000)
+                : extractTextExcerpt(aid, inferMimeType(aid), buf);
+              if (fullText) {
+                fs.writeFileSync(path.join(assetsDir, `${aid}.txt`), fullText, { mode: 0o600 });
+                extractedByAsset.set(aid, { text: fullText, sizeBytes: buf.length });
+              }
             }
           } catch {}
         }),
       );
+      if (extractedByAsset.size > 0) {
+        copy.cards = copy.cards.map((c) => {
+          if (c.id === tinkId) return c;
+          const prevAtts = Array.isArray(c.meta?.attachments) ? c.meta.attachments : [];
+          let changed = false;
+          const nextAtts: AttachmentItem[] = prevAtts.map((att) => {
+            const got = att?.assetId ? extractedByAsset.get(att.assetId) : undefined;
+            if (!got) return att;
+            changed = true;
+            return { ...att, textExcerpt: got.text };
+          });
+          const present = new Set(nextAtts.map((a) => a.assetId));
+          for (const m of c.text.matchAll(/\[\[file:assets\/([^\]]+)\]\]/g)) {
+            const aid = m[1] || "";
+            const got = extractedByAsset.get(aid);
+            if (!got || present.has(aid)) continue;
+            present.add(aid);
+            changed = true;
+            nextAtts.push({
+              assetId: aid,
+              name: originalFilename(aid),
+              mimeType: inferMimeType(aid),
+              sizeBytes: got.sizeBytes,
+              kind: "document",
+              textExcerpt: got.text,
+              createdAt: c.createdAt,
+            });
+          }
+          if (!changed) return c;
+          return { ...c, meta: { ...(c.meta ?? {}), attachments: nextAtts } };
+        });
+      }
     }
   }
   const allowMode = allowExplicitMode ?? !fenced;
@@ -871,8 +975,16 @@ export async function runTink(
     for (const [group, list] of grouped) {
       md.push(`## ${group} (${list.length} cards)\n`);
       for (const c of list) {
-        const cleanText = c.text.replace(/\[\[file:assets\/([^\]]+)\]\]/g, (_m, aid: string) => `[Image: .field/assets/${aid}]`);
-        md.push(`### ${c.id}\n${cleanText.trim()}\n`);
+        const cleanText = c.text.replace(/\[\[file:assets\/([^\]]+)\]\]/g, (_m, aid: string) =>
+          IMG_EXT_RE.test(aid) ? `[Image: .field/assets/${aid}]` : `[Attachment: .field/assets/${aid}]`,
+        );
+        const attParts: string[] = [];
+        for (const att of c.meta?.attachments ?? []) {
+          if (att.textExcerpt) {
+            attParts.push(`\n#### Attachment: ${att.name}\n${att.textExcerpt.slice(0, 60_000)}`);
+          }
+        }
+        md.push(`### ${c.id}\n${cleanText.trim()}${attParts.join("")}\n`);
       }
     }
     if (linkedSections.length > 0) {
@@ -1198,7 +1310,7 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
           const url = `${cl.api}/api/live/${encodeURIComponent(c.handle)}/${encodeURIComponent(c.field)}/runner/file/${encodeURIComponent(assetId)}`;
           const r = await fetch(url, {
             headers: { authorization: `Bearer ${f.token}` },
-            signal: AbortSignal.timeout(10_000),
+            signal: AbortSignal.timeout(25_000),
           });
           if (!r.ok) return null;
           const ab = await r.arrayBuffer();

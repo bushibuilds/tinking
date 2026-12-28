@@ -4978,7 +4978,7 @@ export class FieldStore {
           existing.meta = {
             ...(existing.meta ?? {}),
             attachments: [...prevAtts, asset],
-            ...(input.transcript?.trim() ? { audioTranscript: input.transcript.trim() } : {}),
+            ...(asset.kind === "audio" && input.transcript?.trim() ? { audioTranscript: input.transcript.trim() } : {}),
           };
         }
         const prevText = existing.text;
@@ -5061,7 +5061,7 @@ export class FieldStore {
         updatedAt: now,
         meta: {
           attachments: [asset],
-          ...(input.transcript?.trim() ? { audioTranscript: input.transcript.trim() } : {}),
+          ...(asset.kind === "audio" && input.transcript?.trim() ? { audioTranscript: input.transcript.trim() } : {}),
         },
       };
       doc.cards.push(created);
