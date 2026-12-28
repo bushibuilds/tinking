@@ -42,8 +42,10 @@ import { decideRun, FIELD_ID_RE, fieldKey, RUNNER_HARNESSES, shellInputOf, textB
 import { getHarnessAdapter, getHarnessCatalog, resolveSafeWorkspaceCwd, type HarnessToolEvent } from "../engine/harnesses.js";
 import { extractOoxmlText, extractTextExcerpt, inferMimeType, originalFilename } from "../engine/media.js";
 import { HIDDEN_LINE, hasHiddenChars, visibleText } from "../engine/visible.js";
+import { buildVoicePrompt } from "../engine/voice-prompt.js";
 import type { AttachmentItem, Card, FieldDocument } from "../types.js";
 import { cloudJson, loginWithPassword, readCloud } from "./cloud.js";
+import { getSpeechManager, type ActiveVoiceState } from "./speech-process.js";
 import { askLine, askSecret } from "./prompt.js";
 
 export const RUNNER_LIMITS = {
@@ -444,6 +446,7 @@ interface FieldConn {
   open: boolean;
   asks: Ask[];
   busy: Set<string>;
+  aborts: Map<string, AbortController>;
   waits: Map<string, (m: Record<string, unknown>) => void>;
   n: number;
   lastSeen: number;
@@ -617,6 +620,8 @@ export async function runTink(
     fetchLinkedField,
     fetchLinkedImage,
     ownerHandle,
+    signal,
+    getVoiceState,
   }: {
     fenced?: boolean;
     allowExplicitMode?: boolean;
@@ -635,6 +640,8 @@ export async function runTink(
     } | null>;
     fetchLinkedImage?: (targetHandle: string, targetField: string, assetId: string) => Promise<Buffer | null>;
     ownerHandle?: string;
+    signal?: AbortSignal;
+    getVoiceState?: (fieldName: string, cardId: string) => ActiveVoiceState | null;
   } = {},
 ): Promise<{ out: RunOut; adds: RunAdds }> {
   const card = doc.cards.find((c) => c.id === tinkId)!;
@@ -1001,11 +1008,24 @@ export async function runTink(
     defaultCwd: workCwd,
     deferExternalFields: true,
     allowExplicitMode: allowMode,
+    ...(getVoiceState ? { getVoiceState } : {}),
     ...(onStream ? { onStream: (_f, _id, partial) => onStream(partial) } : {}),
     ...(onToolEvent ? { onToolEvent: (_f, _id, ev) => onToolEvent(ev) } : {}),
   });
-  await sup.enqueue(field, tinkId, { origin: "manual", cwd: workCwd });
-  await sup.waitForIdle(field);
+  const onAbort = () => {
+    try { sup.cancelCard(field, tinkId); } catch {}
+  };
+  if (signal?.aborted) {
+    onAbort();
+  } else {
+    signal?.addEventListener("abort", onAbort, { once: true });
+  }
+  try {
+    await sup.enqueue(field, tinkId, { origin: "manual", cwd: workCwd });
+    await sup.waitForIdle(field);
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+  }
   const after = store.loadReadOnly(field);
   const done = after.cards.find((c) => c.id === tinkId) ?? sup.lastFinished.get(`${field}:${tinkId}`) ?? card;
   return { out: outOf(done), adds: addsOf(before, after, storeDir, !fenced, tinkId) };
@@ -1254,6 +1274,8 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       : [];
     let shMirrorBuf = "";
     let shMirrorCmd = "";
+    const runCtrl = new AbortController();
+    c.aborts.set(a.tinkId, runCtrl);
     try {
       const lastChatMsg = Array.isArray(card.meta?.chatMessages) && card.meta.chatMessages.length
         ? card.meta.chatMessages[card.meta.chatMessages.length - 1]
@@ -1266,6 +1288,8 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
         fenced: c.handle !== cl.handle ? true : fencedFor(decision.grant),
         allowExplicitMode: c.handle === cl.handle ? !fencedFor(decision.grant) : isSharedOwnTink,
         ownerHandle: c.handle,
+        signal: runCtrl.signal,
+        getVoiceState: (fName, cid) => speech.getVoiceState(`chat:${c.handle}/${fName}:${cid}`) ?? speech.getVoiceState(`chat:${fName}:${cid}`),
         fetchLinkedField: async (targetHandle, targetField) => {
           const url = `${cl.api}/api/runner/read-field?handle=${encodeURIComponent(targetHandle)}&field=${encodeURIComponent(targetField)}`;
           const r = await fetch(url, {
@@ -1370,6 +1394,7 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       logged("did not finish");
       send(c, { t: "fail", tinkId: a.tinkId, why });
     } finally {
+      c.aborts.delete(a.tinkId);
       clearInterval(beat);
     }
   }
@@ -1416,7 +1441,7 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       error = e instanceof Error ? e.message : String(e);
       return;
     }
-    const c: FieldConn = { handle, field, key: connKey, ws, open: false, asks: [], busy: new Set(), waits: new Map(), n: 0, lastSeen: Date.now(), shown: "" };
+    const c: FieldConn = { handle, field, key: connKey, ws, open: false, asks: [], busy: new Set(), aborts: new Map(), waits: new Map(), n: 0, lastSeen: Date.now(), shown: "" };
     conns.set(connKey, c);
     ws.onopen = () => {
       c.open = true;
@@ -1442,6 +1467,10 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       }
       if (m.t === "runs" && Array.isArray(m.runs)) {
         c.asks = (m.runs as Ask[]).filter((a) => a && typeof a.tinkId === "string");
+        const activeIds = new Set(c.asks.map((a) => a.tinkId));
+        for (const [tid, ctrl] of c.aborts) {
+          if (!activeIds.has(tid)) ctrl.abort();
+        }
         if (m.trust && typeof m.trust === "object" && typeof (m.trust as { at?: unknown }).at === "number") trustAsked(c, (m.trust as { at: number }).at);
         review(c);
       } else if (m.t === "bye") {
@@ -1602,12 +1631,21 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     return [cleaned, ...notes].filter(Boolean).join("\n\n");
   }
 
+  const speech = getSpeechManager(dataDir, log);
   const sideBusy = new Set<string>();
-  function runSideChat(sr: { id: string; title?: string; prompt: string; harness?: string; model?: string }, cl: { api: string; handle: string }, f: ReturnType<typeof readRunner>): void {
+  const sideAborts = new Map<string, AbortController>();
+  function runSideChat(
+    sr: { id: string; title?: string; prompt: string; harness?: string; model?: string; voice?: boolean; voiceLang?: string; conv?: string },
+    cl: { api: string; handle: string },
+    f: ReturnType<typeof readRunner>,
+  ): void {
     if (!sr.id || sideBusy.has(sr.id)) return;
     sideBusy.add(sr.id);
+    const ctrl = new AbortController();
+    sideAborts.set(sr.id, ctrl);
     void (async () => {
       const doneUrl = `${cl.api}/api/runner/side-done`;
+      const streamUrl = `${cl.api}/api/runner/side-stream`;
       const postDone = async (payload: Record<string, unknown>) => {
         await fetch(doneUrl, {
           method: "POST",
@@ -1630,31 +1668,219 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
         const cwd = path.join(dataDir, "runner", "_sidechat");
         fs.mkdirSync(cwd, { recursive: true });
         log(`side-chat/${sr.id}: running (${adapter.id}, ${model})`);
+        const voiceSt = sr.conv ? speech.getVoiceState(sr.conv) : null;
+        const voiceActive = Boolean(sr.voice || voiceSt?.active);
+        const voiceNote = voiceActive ? `\n\n[Voice Mode Active]\n${buildVoicePrompt(sr.voiceLang || voiceSt?.language)}` : "";
         const sidePrompt =
-          `${sr.prompt}\n\n` +
+          `${sr.prompt}${voiceNote}\n\n` +
           `[Creating New Thoughts & Tinks]\n` +
           `- If the user asks you to create a new Thought (Field) with Tinks on their profile, include <new-field title="Thought Title">...</new-field> at the end of your reply (put --- on its own line between separate Tinks, optionally headed by === Box Title).\n` +
           `- If the user asks you to add Tinks to an existing Thought by id (e.g. f-abc12), include <to-field field="f-abc12">...</to-field> (optional handle="@name").`;
+        let lastStreamMs = 0;
         const res = await adapter.run({
+          cardId: sr.id,
+          fieldName: "_sidechat",
           prompt: sidePrompt,
           model,
           effort: adapter.defaultEffort ?? null,
+          sessionId: null,
+          resumed: false,
+          turn: 1,
           cwd,
-          signal: AbortSignal.timeout(180_000),
+          signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(180_000)]),
           withholdTools: ["write", "network"],
+          onStream: (partial) => {
+            if (ctrl.signal.aborted) return;
+            const nowMs = Date.now();
+            if (nowMs - lastStreamMs < 180) return;
+            lastStreamMs = nowMs;
+            void fetch(streamUrl, {
+              method: "POST",
+              headers: { ...auth(f), "content-type": "application/json" },
+              body: JSON.stringify({ id: sr.id, partial: partial.slice(0, 24_000) }),
+              signal: AbortSignal.timeout(5_000),
+            })
+              .then((r) => (r.ok ? r.json().catch(() => null) : null))
+              .then((j: { cancel?: boolean } | null) => {
+                if (j?.cancel) ctrl.abort();
+              })
+              .catch(() => {});
+          },
         });
+        if (ctrl.signal.aborted) {
+          log(`side-chat/${sr.id}: cancelled`);
+          return;
+        }
         const finalReply = /<(?:new-field|to-field)\b/i.test(res.output)
           ? await applyExternalFieldBlocks(res.output, cl, f, `agent:${adapter.id}`)
           : res.output;
         log(`side-chat/${sr.id}: ran`);
         await postDone({ id: sr.id, reply: finalReply, model, harness: adapter.id });
       } catch (e) {
-        log(`side-chat/${sr.id}: error`);
-        await postDone({ id: sr.id, error: e instanceof Error ? e.message : String(e) });
+        if (ctrl.signal.aborted) {
+          log(`side-chat/${sr.id}: cancelled`);
+        } else {
+          log(`side-chat/${sr.id}: error`);
+          await postDone({ id: sr.id, error: e instanceof Error ? e.message : String(e) });
+        }
       } finally {
+        sideAborts.delete(sr.id);
         sideBusy.delete(sr.id);
       }
     })();
+  }
+
+  // Persistent outbound Voice Hub socket to tinking.app so MacBook & iPhone browsers can setup/control
+  // pi-speech and open sub-20ms full-duplex voice rooms through the user's computer without port forwarding.
+  let voiceHubWs: (RunnerSocket & { binaryType?: string; send(d: string | Uint8Array): void }) | null = null;
+  let voiceHubOpen = false;
+  let voiceHubRetry: NodeJS.Timeout | null = null;
+  const activeVoiceBridges = new Set<() => void>();
+  const sendVoiceStatus = () => {
+    if (!voiceHubOpen || !voiceHubWs) return;
+    const f = readRunner(dataDir);
+    try {
+      voiceHubWs.send(JSON.stringify({ t: "status", runnerName: f.name, ...speech.status() }));
+    } catch {}
+  };
+  const offSpeechStatus = speech.onStatus(() => sendVoiceStatus());
+
+  function bridgeVoiceRoom(roomId: string, conv: string, user: string, cl: { api: string; handle: string }, f: RunnerFile): void {
+    const W = (globalThis as unknown as { WebSocket: new (u: string, o?: unknown) => RunnerSocket & { binaryType?: string; send(d: string | Uint8Array): void } }).WebSocket;
+    let relay: (RunnerSocket & { binaryType?: string; send(d: string | Uint8Array): void }) | null = null;
+    let upstream: ReturnType<typeof speech.openRoomUpstream> | null = null;
+    let closed = false;
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      activeVoiceBridges.delete(cleanup);
+      try { upstream?.close(1000, ""); } catch {}
+      try { relay?.close(); } catch {}
+    };
+    activeVoiceBridges.add(cleanup);
+    try {
+      const url = `${cl.api.replace(/^http/, "ws")}/api/voice/runner?room=${encodeURIComponent(roomId)}&conv=${encodeURIComponent(conv)}`;
+      relay = new W(url, { headers: auth(f) });
+      relay.binaryType = "arraybuffer";
+      const earlyOut: Array<string | Uint8Array> = [];
+      let relayOpen = false;
+      const toRelay = (data: string | Uint8Array) => {
+        if (closed || !relay) return;
+        if (relayOpen) {
+          try { relay.send(data); } catch {}
+        } else if (earlyOut.length < 64) {
+          earlyOut.push(data);
+        }
+      };
+      upstream = speech.openRoomUpstream({
+        roomId,
+        conv,
+        userId: user || cl.handle,
+        userName: user || cl.handle,
+        onText: (json) => toRelay(json),
+        onBinary: (buf) => toRelay(buf),
+        onClose: () => cleanup(),
+      });
+      relay.onopen = () => {
+        relayOpen = true;
+        for (const item of earlyOut.splice(0)) {
+          try { relay!.send(item); } catch {}
+        }
+      };
+      relay.onmessage = (ev: { data: unknown }) => {
+        if (closed || !upstream) return;
+        if (typeof ev.data === "string") {
+          upstream.sendText(ev.data);
+        } else if (ev.data instanceof ArrayBuffer) {
+          upstream.sendBinary(new Uint8Array(ev.data));
+        } else if (ArrayBuffer.isView(ev.data)) {
+          upstream.sendBinary(new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength));
+        }
+      };
+      relay.onclose = cleanup;
+      relay.onerror = cleanup;
+    } catch (e) {
+      log(`voice/room: ${e instanceof Error ? e.message : String(e)}`);
+      cleanup();
+    }
+  }
+
+  function ensureVoiceHub(): void {
+    if (stopped || deps !== nodeDeps || voiceHubWs || voiceHubRetry) return;
+    const f = readRunner(dataDir);
+    const cl = cloud();
+    if (!f.on || !f.token || !cl) return;
+    const url = `${cl.api.replace(/^http/, "ws")}/api/voice/hub`;
+    try {
+      const ws = deps.connect(url, auth(f)) as RunnerSocket & { binaryType?: string; send(d: string | Uint8Array): void };
+      voiceHubWs = ws;
+      ws.onopen = () => {
+        if (voiceHubWs !== ws) return;
+        voiceHubOpen = true;
+        sendVoiceStatus();
+      };
+      ws.onmessage = (ev: { data: unknown }) => {
+        if (typeof ev.data !== "string") return;
+        let m: Record<string, unknown>;
+        try { m = JSON.parse(ev.data); } catch { return; }
+        if (m.t === "side_cancel" && typeof m.id === "string") {
+          sideAborts.get(m.id)?.abort();
+          return;
+        }
+        if (m.t === "join_room" && typeof m.roomId === "string") {
+          const curF = readRunner(dataDir);
+          const curCl = cloud();
+          if (curF.token && curCl) {
+            bridgeVoiceRoom(m.roomId, typeof m.conv === "string" ? m.conv : m.roomId, typeof m.user === "string" ? m.user : curCl.handle, curCl, curF);
+          }
+          return;
+        }
+        if (m.t === "control" && typeof m.reqId === "string" && typeof m.action === "string") {
+          const reqId = m.reqId;
+          const action = m.action;
+          void (async () => {
+            try {
+              if (action === "accept") {
+                const st = await speech.accept();
+                ws.send(JSON.stringify({ t: "control_res", reqId, ok: true, status: { ...st, runnerName: readRunner(dataDir).name } }));
+              } else if (action === "remove") {
+                const st = await speech.removeModels();
+                ws.send(JSON.stringify({ t: "control_res", reqId, ok: true, status: { ...st, runnerName: readRunner(dataDir).name } }));
+              } else if (action === "sample") {
+                const wav = await speech.synthesizeSample({
+                  voice: typeof m.voice === "string" ? m.voice : undefined,
+                  language: typeof m.language === "string" ? m.language : undefined,
+                  speed: typeof m.speed === "number" ? m.speed : undefined,
+                });
+                ws.send(JSON.stringify({ t: "control_res", reqId, ok: true, wavBase64: wav.toString("base64") }));
+              } else {
+                ws.send(JSON.stringify({ t: "control_res", reqId, ok: false, error: "Unknown voice action." }));
+              }
+            } catch (e) {
+              ws.send(JSON.stringify({ t: "control_res", reqId, ok: false, error: e instanceof Error ? e.message : String(e) }));
+            }
+          })();
+        }
+      };
+      const gone = () => {
+        if (voiceHubWs === ws) {
+          voiceHubWs = null;
+          voiceHubOpen = false;
+        }
+        if (!stopped && !voiceHubRetry) {
+          voiceHubRetry = setTimeout(() => {
+            voiceHubRetry = null;
+            ensureVoiceHub();
+          }, 3_000);
+          voiceHubRetry.unref();
+        }
+      };
+      ws.onclose = gone;
+      ws.onerror = gone;
+    } catch {
+      voiceHubWs = null;
+      voiceHubOpen = false;
+    }
   }
 
   let lastTriggerScan = 0;
@@ -1753,6 +1979,7 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       }
     }
     tellShows(f.trust, cl.handle);
+    ensureVoiceHub();
     void scanTriggers();
   }
 
@@ -1779,8 +2006,19 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
   return {
     stop() {
       stopped = true;
+      offSpeechStatus();
       if (timer) clearTimeout(timer);
-      for (const c of conns.values()) c.ws.close();
+      if (voiceHubRetry) { clearTimeout(voiceHubRetry); voiceHubRetry = null; }
+      try { voiceHubWs?.close(); } catch {}
+      voiceHubWs = null;
+      voiceHubOpen = false;
+      for (const end of [...activeVoiceBridges]) end();
+      for (const ctrl of sideAborts.values()) ctrl.abort();
+      sideAborts.clear();
+      for (const c of conns.values()) {
+        for (const ctrl of c.aborts.values()) ctrl.abort();
+        c.ws.close();
+      }
       conns.clear();
     },
     status() {

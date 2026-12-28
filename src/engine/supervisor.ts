@@ -37,6 +37,7 @@ import {
 import { resolveFieldOverlaps } from "./spatial.js";
 import { newRunId, runEnds, runSaw, runStarts, sessionSaw, sessionSawCommand, sharedHarnessOf, sweepOldRuns } from "./run-sight.js";
 import { mediaLeftOutNotice, prepareAiMedia, sweepAiFiles, TOOLS_WITHHELD_NOTICE, type PreparedMedia } from "./ai-media.js";
+import { buildVoicePrompt } from "./voice-prompt.js";
 
 /**
  * The message a chat Tink answers: the last one the person typed here. A message that came with a
@@ -141,6 +142,7 @@ export class DispatchSupervisor {
   private readonly onUpdate?: (fieldName: string) => void;
   private readonly onStream?: (fieldName: string, cardId: string, partialText: string) => void;
   private readonly onToolEvent?: (fieldName: string, cardId: string, ev: HarnessToolEvent) => void;
+  private readonly getVoiceState?: (fieldName: string, cardId: string) => { active: boolean; language?: string } | null;
   private readonly defaultCwd: string;
   private readonly deferExternalFields: boolean;
   private readonly allowExplicitMode: boolean;
@@ -162,6 +164,7 @@ export class DispatchSupervisor {
       onUpdate?: (fieldName: string) => void;
       onStream?: (fieldName: string, cardId: string, partialText: string) => void;
       onToolEvent?: (fieldName: string, cardId: string, ev: HarnessToolEvent) => void;
+      getVoiceState?: (fieldName: string, cardId: string) => { active: boolean; language?: string } | null;
       defaultCwd?: string;
       deferExternalFields?: boolean;
       allowExplicitMode?: boolean;
@@ -171,6 +174,7 @@ export class DispatchSupervisor {
     this.onUpdate = opts?.onUpdate;
     this.onStream = opts?.onStream;
     this.onToolEvent = opts?.onToolEvent;
+    this.getVoiceState = opts?.getVoiceState;
     this.defaultCwd = opts?.defaultCwd ?? hostCwd();
     this.deferExternalFields = Boolean(opts?.deferExternalFields);
     this.allowExplicitMode = opts?.allowExplicitMode !== false;
@@ -638,6 +642,8 @@ export class DispatchSupervisor {
             : wantsBoardTinks
               ? "\n\n[Note: The user asked to add Tinks to their Thought. Put the clean Tink content inside <tinks>...</tinks> at the end of your reply, separated by --- if multiple.]"
               : "";
+          const voiceState = this.getVoiceState?.(job.fieldName, job.cardId);
+          const voiceSection = voiceState?.active ? `[Voice Mode Active]\n${buildVoicePrompt(voiceState.language)}` : "";
           const userPromptWithHint = `${userPrompt}${tinksHint}`;
           if (!resumed) {
             const parts: string[] = [];
@@ -674,14 +680,15 @@ export class DispatchSupervisor {
                 .join("\n\n");
               parts.push(`[Conversation So Far]\n${transcript}`);
             }
+            if (voiceSection) parts.push(voiceSection);
             parts.push(`[User Message]\n${userPromptWithHint}`);
             promptText = parts.join("\n\n");
             mediaForTurn = allMedia;
           } else if (hasWiredInputs && ctxHash !== card.meta?.lastSentContextHash) {
-            promptText = `[Updated Wired Field Inputs]\n${wiredContextText}\n\n${taggedPrefix}${userPromptWithHint}`;
+            promptText = `[Updated Wired Field Inputs]\n${wiredContextText}\n\n${voiceSection ? `${voiceSection}\n\n` : ""}${taggedPrefix}${userPromptWithHint}`;
             mediaForTurn = wiredMedia;
           } else {
-            promptText = `${taggedPrefix}${userPromptWithHint}`;
+            promptText = `${voiceSection ? `${voiceSection}\n\n` : ""}${taggedPrefix}${userPromptWithHint}`;
           }
         } else {
           const turns =

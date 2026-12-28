@@ -10896,6 +10896,7 @@ async function boot(): Promise<void> {
   updateFieldButton();
   if (__SITE__) setupSite();
   if (__SITE__ && LIVE) setupChrome(), loadMarks(LIVE);
+  else if (!__SITE__) liveInfo.onChange = () => renderAll();
 
   let qField: string | undefined;
   try {

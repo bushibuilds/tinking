@@ -18,6 +18,7 @@ import type { Visibility } from "./live.js";
 import type { FieldDocument } from "../types.js";
 import { faceOf } from "../engine/face.js";
 import type { LocalEngine } from "./transport.js";
+import { feedVoiceTurn, getVoiceLang, isVoiceOn, mountVoiceControl, openVoiceSettings } from "./voice-mode.js";
 
 /** What the app lends this file (no import of app.ts). */
 export interface ChromeHost {
@@ -941,15 +942,12 @@ a.card-mention:hover{background:color-mix(in srgb,var(--accent-text) 16%,transpa
 .tk-side-foot{display:flex;align-items:flex-end;gap:8px;padding:10px 12px;border-top:1px solid var(--border-subtle);background:color-mix(in srgb,var(--bg-subtle) 45%,transparent)}
 .tk-side-foot textarea{flex:1;min-height:38px;max-height:110px;resize:none;padding:9px 13px;border-radius:18px;border:1px solid var(--border-subtle);background:var(--bg-subtle);color:var(--text-primary);font:450 13.5px/1.38 var(--font-sans);outline:none}
 .tk-side-foot textarea:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
-.tk-side-foot button{width:36px;height:36px;flex:0 0 36px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;border:0;background:var(--accent);color:var(--on-accent,#fff);font:700 16px/1 var(--font-sans);cursor:pointer;transition:opacity .15s,transform .15s}
-.tk-side-foot button:hover:not([disabled]){transform:scale(1.05)}
-.tk-side-foot button[disabled]{opacity:.45;cursor:default}
-.tk-side-foot button.tk-side-mic{position:relative;background:transparent;color:var(--text-secondary);border:1px solid var(--border-strong)}
-.tk-side-foot button.tk-side-mic:hover:not([disabled]){border-color:var(--accent);color:var(--accent-text)}
-.tk-side-foot button.tk-side-mic.recording{background:var(--danger);border-color:var(--danger);color:var(--on-accent,#fff)}
-.tk-side-foot button.tk-side-mic.recording::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid var(--danger);pointer-events:none;animation:chatMicPulse 1.35s ease-out infinite}
-@media (prefers-reduced-motion:reduce){.tk-side-foot button.tk-side-mic.recording::after,.tk-side-dot,.cs-act.is-running .cs-act-dot{animation:none}}
-:is(.tk-side-btn,.tk-side-pill,.tk-side-close,.tk-side-acts button,.tk-side-foot button,.cs-dr-tab,.cs-mini-btn,.cs-act,.cs-dr-comp):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tk-side-foot > button{width:36px;height:36px;flex:0 0 36px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;border:0;background:var(--accent);color:var(--on-accent,#fff);font:700 16px/1 var(--font-sans);cursor:pointer;transition:opacity .15s,transform .15s}
+.tk-side-foot > button:hover:not([disabled]){transform:scale(1.05)}
+.tk-side-foot > button[disabled]{opacity:.45;cursor:default}
+.tk-side-foot > button.stop{background:var(--danger);font-size:13px}
+@media (prefers-reduced-motion:reduce){.tk-side-dot,.cs-act.is-running .cs-act-dot{animation:none}}
+:is(.tk-side-btn,.tk-side-pill,.tk-side-close,.tk-side-acts button,.tk-side-foot > button,.cs-dr-tab,.cs-mini-btn,.cs-act,.cs-dr-comp):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (max-width:719px){
 .tk-side-btn{left:12px;bottom:calc(122px + var(--sb,env(safe-area-inset-bottom,0px)));min-height:44px;padding:0 15px}
 body.tk-side-open .tk-side-btn{opacity:0;pointer-events:none}
@@ -960,7 +958,7 @@ body.tk-side-open .tk-side-btn{opacity:0;pointer-events:none}
 @media (max-width:719px),(pointer:coarse){
 .chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),.chrome-dialog .chrome-x{min-height:44px}
 .chrome-dialog a:not(.btn){display:inline-flex;align-items:center;min-height:44px}
-.tk-side-close,.tk-side-foot button{width:44px;height:44px;flex:0 0 44px}
+.tk-side-close,.tk-side-foot > button{width:44px;height:44px;flex:0 0 44px}
 .tk-side-pill,.tk-side-cfg select,.tk-side-cfg .tk-side-clr,.tk-side-acts button,.tk-msug-item,.cs-dr-tab,.cs-mini-btn{min-height:44px;padding-left:11px;padding-right:11px}
 .cs-dr-head .btn{min-width:44px;min-height:44px}
 }`;
@@ -1893,12 +1891,16 @@ function wireSideChat(): void {
   let pref = readPref();
   const msgs: Array<{ role: "user" | "assistant" | "error"; text: string; model?: string }> = [];
   let busy = false;
+  let activeRunId = "";
+  let cancelledRunId = "";
+  let livePartial = "";
   let pinnedBottom = true;
   let lastPrompt = "";
   let thinkStart = 0;
   let thinkStage = "";
   let thinkTick: number | null = null;
   let thinkSpan: HTMLElement | null = null;
+  const sideConv = `side:${host.live.h}/${host.live.s}`;
 
   const fabDot = h("span", { class: "cs-act-dot", "aria-hidden": "true" });
   const fab = h("button", {
@@ -1914,78 +1916,22 @@ function wireSideChat(): void {
   const cfg = h("div", { class: "tk-side-cfg", hidden: "" });
   const hSel = h("select", { "aria-label": "AI provider" }) as HTMLSelectElement;
   const mSel = h("select", { "aria-label": "Model" }) as HTMLSelectElement;
+  const voiceCfgB = h("button", { type: "button", class: "tk-side-clr", text: "Voice…" }) as HTMLButtonElement;
+  voiceCfgB.addEventListener("click", () => {
+    cfg.hidden = true;
+    pill.setAttribute("aria-expanded", "false");
+    openVoiceSettings();
+  });
   const clrB = h("button", { type: "button", class: "tk-side-clr", text: "Clear chat" }) as HTMLButtonElement;
-  cfg.append(hSel, mSel, clrB);
+  cfg.append(hSel, mSel, voiceCfgB, clrB);
   const log = h("div", { class: "tk-side-log", "aria-live": "polite" });
   const DEFAULT_PH = "Ask your AI about this thought…";
   const ta = h("textarea", { rows: "1", placeholder: DEFAULT_PH, "aria-label": "Message for your AI" }) as HTMLTextAreaElement;
   const sendB = h("button", { type: "button", "aria-label": "Send message", text: "↑" }) as HTMLButtonElement;
-  const SpeechRec = (globalThis as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown }).SpeechRecognition
-    || (globalThis as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
-  let sideRec: { stop?: () => void } | null = null;
-  let sideMicBtn: HTMLButtonElement | null = null;
-  const stopSideMic = () => {
-    if (!sideRec) return;
-    const r = sideRec;
-    sideRec = null;
-    ta.placeholder = DEFAULT_PH;
-    sideMicBtn?.classList.remove("recording");
-    sideMicBtn?.setAttribute("aria-pressed", "false");
-    try { r.stop?.(); } catch {}
-  };
-  const footNodes: Node[] = [ta];
-  if (SpeechRec) {
-    sideMicBtn = h("button", { type: "button", class: "tk-side-mic", title: "Voice dictation", "aria-label": "Voice dictation", "aria-pressed": "false" }) as HTMLButtonElement;
-    sideMicBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/></svg>`;
-    sideMicBtn.addEventListener("click", () => {
-      if (sideRec) { stopSideMic(); ta.focus(); return; }
-      try {
-        const rec = new SpeechRec() as {
-          continuous: boolean;
-          interimResults: boolean;
-          lang: string;
-          onresult: ((ev: { results: ArrayLike<{ isFinal: boolean; 0?: { transcript?: string } }> }) => void) | null;
-          onerror: ((ev: { error?: string }) => void) | null;
-          onend: (() => void) | null;
-          start: () => void;
-          stop: () => void;
-        };
-        rec.continuous = true;
-        rec.interimResults = true;
-        rec.lang = navigator.language || "en-US";
-        const base = ta.value.trimEnd();
-        sideRec = rec;
-        ta.placeholder = "Listening…";
-        sideMicBtn!.classList.add("recording");
-        sideMicBtn!.setAttribute("aria-pressed", "true");
-        rec.onresult = (ev) => {
-          if (sideRec !== rec) return;
-          let fin = "", inter = "";
-          for (let i = 0; i < ev.results.length; i++) {
-            const res = ev.results[i];
-            const txt = res?.[0]?.transcript || "";
-            if (res?.isFinal) fin += txt + " "; else inter += txt;
-          }
-          const spoken = [fin.trim(), inter.trim()].filter(Boolean).join(" ").trim();
-          ta.value = [base, spoken].filter(Boolean).join(" ");
-          ta.dispatchEvent(new Event("input"));
-        };
-        rec.onerror = (ev) => {
-          stopSideMic();
-          const code = ev?.error || "";
-          if (code === "not-allowed" || code === "service-not-allowed") host?.toast("Microphone access was blocked.");
-          else if (code === "no-speech") host?.toast("Didn't hear anything — try again.");
-        };
-        rec.onend = () => { if (sideRec === rec) { stopSideMic(); ta.focus(); } };
-        rec.start();
-      } catch { stopSideMic(); }
-    });
-    footNodes.push(sideMicBtn);
-  }
-  footNodes.push(sendB);
-  sendB.addEventListener("click", () => stopSideMic(), true);
+  const voiceSlot = h("span", { class: "tk-voice-slot" });
+  const voiceLine = h("div", { class: "tk-voice-line", hidden: "" });
   const titleWrap = h("div", { class: "tk-side-title" }, h("b", { text: "✦ Your AI" }), h("span", { class: "tk-side-badge", text: "private" }));
-  drawer.append(h("div", { class: "tk-side-hd" }, titleWrap, pill, closeB), cfg, log, h("div", { class: "tk-side-foot" }, ...footNodes));
+  drawer.append(h("div", { class: "tk-side-hd" }, titleWrap, pill, closeB), cfg, log, h("div", { class: "tk-side-foot" }, ta, voiceSlot, sendB), voiceLine);
 
   log.addEventListener("scroll", () => {
     pinnedBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
@@ -2005,8 +1951,19 @@ function wireSideChat(): void {
     const online = Boolean(myRunnerCache);
     fab.classList.toggle("is-online", online);
     fab.title = online ? `Private AI chat on ${myRunnerCache!.name}` : "Ask your AI (computer offline)";
-    sendB.disabled = busy || !online;
-    sendB.title = online ? "Send (Enter)" : "Connect your computer to chat";
+    if (busy) {
+      sendB.classList.add("stop");
+      sendB.disabled = false;
+      sendB.textContent = "■";
+      sendB.setAttribute("aria-label", "Stop response");
+      sendB.title = "Stop";
+    } else {
+      sendB.classList.remove("stop");
+      sendB.disabled = !online;
+      sendB.textContent = "↑";
+      sendB.setAttribute("aria-label", "Send message");
+      sendB.title = online ? "Send (Enter)" : "Connect your computer to chat";
+    }
   };
 
   const syncModels = () => {
@@ -2043,7 +2000,6 @@ function wireSideChat(): void {
 
   const setOpen = (open: boolean) => {
     if (!open) {
-      stopSideMic();
       cfg.hidden = true;
       pill.setAttribute("aria-expanded", "false");
     }
@@ -2180,7 +2136,14 @@ function wireSideChat(): void {
       }
     }
     thinkSpan = null;
-    if (thinking) {
+    if (thinking && livePartial) {
+      const turn = h("div", { class: "tk-side-turn a" });
+      turn.append(h("div", { class: "tk-side-who", text: `✦ ${modelLabel()}` }));
+      const body = h("div", { class: "tk-side-msg a chat-md" });
+      body.innerHTML = renderSideMd(livePartial);
+      turn.append(body);
+      kids.push(turn);
+    } else if (thinking) {
       thinkSpan = h("span", { text: formatThinking() });
       kids.push(h("div", { class: "tk-side-think", role: "status" }, h("span", { class: "tk-side-dot", "aria-hidden": "true" }), thinkSpan));
     }
@@ -2199,11 +2162,21 @@ function wireSideChat(): void {
     }
   };
 
+  const cancelActive = async () => {
+    if (!busy || !activeRunId) return;
+    const id = activeRunId;
+    cancelledRunId = id;
+    try {
+      await post("/api/side-chat/cancel", { id });
+    } catch {
+      // ignore cancel errors
+    }
+  };
+
   const send = async (overrideText?: string) => {
     const isRetry = typeof overrideText === "string";
     const text = (overrideText ?? ta.value).trim();
     if (!text || busy || !host) return;
-    stopSideMic();
     clearErrors();
     if (!myRunnerCache) await fetchMyRunner();
     syncModels();
@@ -2214,6 +2187,9 @@ function wireSideChat(): void {
       return;
     }
     busy = true;
+    activeRunId = "";
+    cancelledRunId = "";
+    livePartial = "";
     lastPrompt = text;
     thinkStart = Date.now();
     thinkStage = "queued";
@@ -2233,6 +2209,7 @@ function wireSideChat(): void {
     thinkTick = window.setInterval(() => {
       if (thinkSpan) thinkSpan.textContent = formatThinking();
     }, 1000);
+    const voiceActive = isVoiceOn(sideConv);
     try {
       const asked = await post<{ id: string }>("/api/side-chat/ask", {
         handle: host.live.h,
@@ -2242,34 +2219,60 @@ function wireSideChat(): void {
         history,
         harness: pref.harness || "",
         model: pref.model || "",
+        ...(voiceActive ? { voice: true, voiceLang: getVoiceLang(), conv: sideConv } : {}),
       });
+      activeRunId = asked.id;
+      feedVoiceTurn(sideConv, { turnId: asked.id, text: "", done: false, busy: true });
       const deadline = Date.now() + 180_000;
       let done = false;
       while (Date.now() < deadline) {
-        await new Promise((r) => window.setTimeout(r, 700));
+        await new Promise((r) => window.setTimeout(r, 350));
+        if (cancelledRunId === asked.id) {
+          done = true;
+          break;
+        }
         const r = await fetch(`/api/side-chat/status?id=${enc(asked.id)}`, { credentials: "same-origin", cache: "no-store" });
         if (!r.ok) break;
-        const st = (await r.json()) as { status?: string; reply?: string; error?: string; model?: string };
+        const st = (await r.json()) as { status?: string; reply?: string; partial?: string; error?: string; model?: string };
         if (st.status === "running" && thinkStage !== "running") {
           thinkStage = "running";
           if (thinkSpan) thinkSpan.textContent = formatThinking();
         }
+        if (typeof st.partial === "string" && st.partial !== livePartial) {
+          livePartial = st.partial;
+          feedVoiceTurn(sideConv, { turnId: asked.id, text: livePartial, done: false, busy: true });
+          renderLog(true);
+        }
         if (st.status === "done") {
-          msgs.push({ role: "assistant", text: st.reply || "(empty reply)", model: st.model || pref.model });
+          const finalText = st.reply || "(empty reply)";
+          livePartial = "";
+          msgs.push({ role: "assistant", text: finalText, model: st.model || pref.model });
+          feedVoiceTurn(sideConv, { turnId: asked.id, text: finalText, done: true, busy: false });
           done = true;
           break;
         }
         if (st.status === "error") {
-          msgs.push({ role: "error", text: st.error || "Could not finish the reply." });
+          livePartial = "";
+          if (cancelledRunId !== asked.id) {
+            msgs.push({ role: "error", text: st.error || "Could not finish the reply." });
+          }
+          feedVoiceTurn(sideConv, { turnId: asked.id, text: "", done: true, busy: false });
           done = true;
           break;
         }
       }
-      if (!done) msgs.push({ role: "error", text: "Timed out waiting for your computer. Check that Tinking is running there and retry." });
+      if (!done) {
+        livePartial = "";
+        msgs.push({ role: "error", text: "Timed out waiting for your computer. Check that Tinking is running there and retry." });
+        feedVoiceTurn(sideConv, { turnId: asked.id, text: "", done: true, busy: false });
+      }
     } catch (e) {
+      livePartial = "";
       msgs.push({ role: "error", text: ownWords(e) });
     } finally {
       busy = false;
+      activeRunId = "";
+      livePartial = "";
       stopThinkTimer();
       syncSendState();
       renderLog(false);
@@ -2278,7 +2281,10 @@ function wireSideChat(): void {
 
   fab.addEventListener("click", () => setOpen(drawer.hidden));
   closeB.addEventListener("click", () => setOpen(false));
-  sendB.addEventListener("click", () => void send());
+  sendB.addEventListener("click", () => {
+    if (busy) void cancelActive();
+    else void send();
+  });
   ta.addEventListener("input", () => {
     ta.style.height = "auto";
     ta.style.height = `${Math.min(110, ta.scrollHeight)}px`;
@@ -2294,12 +2300,20 @@ function wireSideChat(): void {
     if (e.key !== "Escape" || drawer.hidden) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (sideRec) { stopSideMic(); ta.focus(); }
-    else if (!cfg.hidden) { cfg.hidden = true; pill.setAttribute("aria-expanded", "false"); pill.focus(); }
+    if (!cfg.hidden) { cfg.hidden = true; pill.setAttribute("aria-expanded", "false"); pill.focus(); }
     else setOpen(false);
   }, true);
   syncModels();
   document.body.append(fab, drawer);
+  mountVoiceControl(voiceSlot, {
+    conv: sideConv,
+    target: {
+      send: (spoken) => send(spoken),
+      stop: () => cancelActive(),
+      isBusy: () => busy,
+    },
+    statusEl: voiceLine,
+  });
 }
 
 // ---- Thought Activity & History slideout drawer ----

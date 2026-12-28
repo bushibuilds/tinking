@@ -73,6 +73,7 @@ import { safeDrawing } from "../engine/drawing.js";
 import { resolveRunDefaults, type AgentDefaultsEntry } from "../engine/agent-defaults.js";
 import { findHarness, proposalSentence, receiptLine, scopeChip, uxMeta, type CardScope } from "./hints.js";
 import { VIEW } from "./view.js";
+import { rarePart } from "./part.js";
 import { LIVE, isMember, liveInfo, memberProposal, personOf, runStamp } from "./live.js";
 
 export const WIRE_BADGE_MAP: Record<WireKind, { symbol: string; colorVar: string }> = {
@@ -1152,8 +1153,11 @@ function syncWireEnds(svg: SVGSVGElement): void {
 let draftWirePathEl: SVGPathElement | null = null;
 
 export function clearRetainedDom(): void {
-  stopChatDictation();
-  for (const entry of mountedCards.values()) entry.el.remove();
+  for (const entry of mountedCards.values()) {
+    voiceUnmount.get(entry.el)?.();
+    voiceUnmount.delete(entry.el);
+    entry.el.remove();
+  }
   mountedCards.clear();
   for (const entry of mountedBoxes.values()) entry.el.remove();
   mountedBoxes.clear();
@@ -4145,139 +4149,9 @@ function renderShellCardContent(
 
 const openChatSettings = new Set<string>();
 const openPromptCards = new Set<string>();
+const voiceUnmount = new WeakMap<HTMLElement, () => void>();
 
-interface ActiveChatDictation {
-  cardId: string;
-  rec: any;
-  baseText: string;
-  origPlaceholder: string;
-  textarea: HTMLTextAreaElement;
-  micBtn: HTMLButtonElement;
-  autoGrow: () => void;
-  onDraftChange: (val: string) => void;
-  stopped: boolean;
-}
-let activeChatDictation: ActiveChatDictation | null = null;
-
-function stopChatDictation(cardId?: string, tempNotice?: string): void {
-  const cur = activeChatDictation;
-  if (!cur || (cardId && cur.cardId !== cardId)) return;
-  cur.stopped = true;
-  activeChatDictation = null;
-  cur.micBtn.classList.remove("recording");
-  cur.micBtn.setAttribute("aria-pressed", "false");
-  cur.micBtn.title = tempNotice || "Voice dictation";
-  cur.micBtn.setAttribute("aria-label", tempNotice || "Voice dictation");
-  if (tempNotice) {
-    const toast = typeof document !== "undefined" ? document.getElementById("toast") : null;
-    if (toast) {
-      toast.textContent = tempNotice;
-      toast.classList.add("show");
-      window.setTimeout(() => {
-        if (toast.textContent === tempNotice) toast.classList.remove("show");
-      }, 3200);
-    }
-    if (cur.textarea.isConnected) {
-      const ta = cur.textarea;
-      const orig = cur.origPlaceholder;
-      ta.placeholder = tempNotice;
-      const restore = () => {
-        if (ta.placeholder === tempNotice) ta.placeholder = orig;
-      };
-      window.setTimeout(restore, 3200);
-      ta.addEventListener("input", restore, { once: true });
-    }
-  } else if (cur.textarea.isConnected) {
-    cur.textarea.placeholder = cur.origPlaceholder;
-  }
-  try {
-    cur.rec.stop();
-  } catch {
-    // ignore already-stopped recognizer
-  }
-}
-
-function startChatDictation(
-  cardId: string,
-  textarea: HTMLTextAreaElement,
-  micBtn: HTMLButtonElement,
-  autoGrow: () => void,
-  onDraftChange: (val: string) => void,
-): void {
-  const SpeechRec =
-    (globalThis as any).SpeechRecognition || (globalThis as any).webkitSpeechRecognition;
-  if (!SpeechRec) return;
-  stopChatDictation();
-  try {
-    const rec = new SpeechRec();
-    rec.continuous = true;
-    rec.interimResults = true;
-    rec.lang = navigator.language || "en-US";
-    const origPlaceholder = textarea.placeholder;
-    const session: ActiveChatDictation = {
-      cardId,
-      rec,
-      baseText: textarea.value.trimEnd(),
-      origPlaceholder,
-      textarea,
-      micBtn,
-      autoGrow,
-      onDraftChange,
-      stopped: false,
-    };
-    activeChatDictation = session;
-    textarea.placeholder = "Listening…";
-    micBtn.classList.add("recording");
-    micBtn.setAttribute("aria-pressed", "true");
-    micBtn.title = "Listening… click to stop dictation";
-    micBtn.setAttribute("aria-label", "Stop voice dictation");
-    rec.onresult = (ev: any) => {
-      if (session.stopped || activeChatDictation !== session) return;
-      if (!session.textarea.isConnected) {
-        stopChatDictation(cardId);
-        return;
-      }
-      let finalParts = "";
-      let interimParts = "";
-      for (let i = 0; i < ev.results.length; i++) {
-        const res = ev.results[i];
-        const txt = res?.[0]?.transcript || "";
-        if (res.isFinal) finalParts += txt + " ";
-        else interimParts += txt;
-      }
-      const spoken = [finalParts.trim(), interimParts.trim()].filter(Boolean).join(" ").trim();
-      const next = [session.baseText, spoken].filter(Boolean).join(" ");
-      session.textarea.value = next;
-      session.autoGrow();
-      session.textarea.scrollTop = session.textarea.scrollHeight;
-      session.onDraftChange(next);
-    };
-    rec.onerror = (ev: any) => {
-      if (activeChatDictation !== session) return;
-      const err = ev?.error;
-      const msg =
-        err === "not-allowed" || err === "service-not-allowed"
-          ? "Mic blocked — allow mic in browser settings"
-          : err === "no-speech"
-            ? "No speech heard"
-            : err === "audio-capture"
-              ? "No microphone found"
-              : err === "network"
-                ? "Voice needs network"
-                : undefined;
-      stopChatDictation(cardId, msg);
-    };
-    rec.onend = () => {
-      if (activeChatDictation === session && !session.stopped) {
-        stopChatDictation(cardId);
-        if (session.textarea.isConnected) session.textarea.focus();
-      }
-    };
-    rec.start();
-  } catch {
-    stopChatDictation(cardId, "Voice dictation unavailable");
-  }
-}
+const VOICE_MIC_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/></svg>`;
 
 function renderChatCard(
   el: HTMLElement,
@@ -4289,6 +4163,8 @@ function renderChatCard(
   state: RenderState,
   handlers: RenderHandlers,
 ): void {
+  voiceUnmount.get(el)?.();
+  voiceUnmount.delete(el);
   const { doc } = state.snapshot;
   const harnesses = state.activeHarnesses ?? state.snapshot.harnesses;
   const messages: ChatMessage[] = Array.isArray(card.meta?.chatMessages)
@@ -4672,7 +4548,35 @@ function renderChatCard(
   }
 
   // Live Thinking / Streaming Indicator
-  const streamText = liveRun?.s === "running" ? liveInfo.streams[card.id] || "" : "";
+  const streamText =
+    liveRun?.s === "running" || (!__SITE__ && card.status === "running")
+      ? liveInfo.streams[card.id] || ""
+      : "";
+  const voiceConv = __SITE__ && LIVE
+    ? `chat:${LIVE.h}/${LIVE.s}:${card.id}`
+    : `chat:${state.snapshot.doc.name}:${card.id}`;
+  let lastUserMsgId = "";
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]!.role === "user") {
+      lastUserMsgId = messages[i]!.id || String(i);
+      break;
+    }
+  }
+  const voiceTurnId = `turn_${lastUserMsgId || "0"}`;
+  const lastChatMsg = messages[messages.length - 1];
+  const wVoice = window as unknown as {
+    __tinkVoiceMount?: (c: HTMLElement, opts: { conv: string; target: { send: (t: string) => void; stop: () => void; isBusy: () => boolean }; disabled?: boolean; statusEl?: HTMLElement | null }) => () => void;
+    __tinkVoiceFeed?: (conv: string, feed: { turnId: string; text: string; done: boolean; busy: boolean }) => void;
+  };
+  if (wVoice.__tinkVoiceFeed) {
+    if (streamText) {
+      wVoice.__tinkVoiceFeed(voiceConv, { turnId: voiceTurnId, text: streamText, done: false, busy: true });
+    } else if (lastChatMsg && lastChatMsg.role === "assistant" && !isBusy) {
+      wVoice.__tinkVoiceFeed(voiceConv, { turnId: voiceTurnId, text: textOf(lastChatMsg.text), done: true, busy: false });
+    } else if (isBusy) {
+      wVoice.__tinkVoiceFeed(voiceConv, { turnId: voiceTurnId, text: "", done: false, busy: true });
+    }
+  }
   if (streamText) {
     const aEl = document.createElement("div");
     aEl.className = "chat-turn-assistant";
@@ -4763,7 +4667,6 @@ function renderChatCard(
 
   const triggerSend = (forceAi = false) => {
     if (isProposal) return;
-    stopChatDictation(card.id);
     const text = textarea.value.trim();
     const wantsAi = forceAi || effAiMode === "auto" || /(?:^|\s)@ai\b/i.test(text);
     if (wantsAi && isBusy) return;
@@ -4780,49 +4683,59 @@ function renderChatCard(
       e.preventDefault();
       e.stopPropagation();
       triggerSend();
-    } else if (e.key === "Escape" && activeChatDictation?.cardId === card.id) {
-      e.preventDefault();
-      e.stopPropagation();
-      stopChatDictation(card.id);
     }
   });
   composer.appendChild(textarea);
 
-  const hasSpeechRec = Boolean(
-    (globalThis as any).SpeechRecognition || (globalThis as any).webkitSpeechRecognition,
-  );
-  if (hasSpeechRec) {
-    const micBtn = document.createElement("button");
-    micBtn.type = "button";
-    micBtn.className = "chat-mic-btn";
-    micBtn.disabled = isProposal;
-    micBtn.title = "Voice dictation";
-    micBtn.setAttribute("aria-label", "Voice dictation");
-    micBtn.setAttribute("aria-pressed", "false");
-    micBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/></svg>`;
-    if (activeChatDictation && activeChatDictation.cardId === card.id && !activeChatDictation.stopped) {
-      activeChatDictation.origPlaceholder = textarea.placeholder;
-      activeChatDictation.textarea = textarea;
-      activeChatDictation.micBtn = micBtn;
-      activeChatDictation.autoGrow = autoGrow;
-      activeChatDictation.onDraftChange = (val) => handlers.onChatDraftChange(card.id, val);
-      textarea.placeholder = "Listening…";
-      micBtn.classList.add("recording");
-      micBtn.setAttribute("aria-pressed", "true");
-      micBtn.title = "Listening… click to stop dictation";
-      micBtn.setAttribute("aria-label", "Stop voice dictation");
+  const voiceSlot = document.createElement("span");
+  voiceSlot.className = "tk-voice-slot";
+  const voiceLine = document.createElement("div");
+  voiceLine.className = "tk-voice-line";
+  voiceLine.hidden = true;
+  if (canSummonAi) {
+    const voiceTarget = {
+      send: (spoken: string) => {
+        el.querySelector(".card-error-banner")?.remove();
+        handlers.onChatSend(card.id, spoken, { askAi: true });
+      },
+      stop: () => handlers.onCancelCard(card.id),
+      isBusy: () => isBusy,
+    };
+    if (wVoice.__tinkVoiceMount) {
+      voiceUnmount.set(el, wVoice.__tinkVoiceMount(voiceSlot, { conv: voiceConv, target: voiceTarget, disabled: isProposal, statusEl: voiceLine }));
+    } else {
+      const micBtn = document.createElement("button");
+      micBtn.type = "button";
+      micBtn.className = "chat-mic-btn";
+      micBtn.disabled = isProposal;
+      micBtn.title = "Start live voice conversation";
+      micBtn.setAttribute("aria-label", "Start live voice conversation");
+      micBtn.innerHTML = VOICE_MIC_SVG;
+      micBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      micBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        void rarePart().then((r) => {
+          if (voiceSlot.isConnected) {
+            voiceUnmount.get(el)?.();
+            voiceUnmount.set(el, r.mountVoiceControl(voiceSlot, { conv: voiceConv, target: voiceTarget, disabled: isProposal, statusEl: voiceLine }));
+          }
+          if (lastChatMsg && lastChatMsg.role === "assistant" && !isBusy) {
+            r.feedVoiceTurn(voiceConv, { turnId: voiceTurnId, text: "", done: true, busy: false });
+          }
+          return r.tapVoice(voiceConv, voiceTarget);
+        }).catch(() => {});
+      });
+      voiceSlot.appendChild(micBtn);
+      void rarePart().then((r) => {
+        if (voiceSlot.isConnected && !voiceUnmount.has(el)) {
+          voiceUnmount.set(el, r.mountVoiceControl(voiceSlot, { conv: voiceConv, target: voiceTarget, disabled: isProposal, statusEl: voiceLine }));
+          if (lastChatMsg && lastChatMsg.role === "assistant" && !isBusy) {
+            r.feedVoiceTurn(voiceConv, { turnId: voiceTurnId, text: "", done: true, busy: false });
+          }
+        }
+      }).catch(() => {});
     }
-    micBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-    micBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (activeChatDictation?.cardId === card.id && !activeChatDictation.stopped) {
-        stopChatDictation(card.id);
-        textarea.focus();
-      } else {
-        startChatDictation(card.id, textarea, micBtn, autoGrow, (val) => handlers.onChatDraftChange(card.id, val));
-      }
-    });
-    composer.appendChild(micBtn);
+    composer.appendChild(voiceSlot);
   }
 
   if (effAiMode === "mention" && canSummonAi && !isBusy) {
@@ -4864,6 +4777,7 @@ function renderChatCard(
   }
   composer.appendChild(actionBtn);
   el.appendChild(composer);
+  if (canSummonAi) el.appendChild(voiceLine);
 }
 
 let anchorMemo: { cards: unknown; n: number; chosen: string | undefined; id: string | undefined } | null = null;
@@ -4893,7 +4807,8 @@ export function renderCards(
   // Unmount off-screen or deleted cards
   for (const [id, entry] of mountedCards.entries()) {
     if (!keepCardIds.has(id)) {
-      stopChatDictation(id);
+      voiceUnmount.get(entry.el)?.();
+      voiceUnmount.delete(entry.el);
       entry.el.remove();
       mountedCards.delete(id);
     }
@@ -4991,7 +4906,11 @@ export function renderCards(
       const isEditing = state.editingCardId === card.id;
       const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
       const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
-      const liveRunSig = __SITE__ && LIVE ? `${liveInfo.role}:${liveInfo.visibility}:${liveInfo.runs[card.id]?.s ?? ""}:${liveInfo.runs[card.id]?.name ?? ""}:${liveInfo.streams[card.id] ?? ""}:${liveInfo.runner?.name ?? ""}:${liveInfo.myRunner?.name ?? ""}:${state.activeHarnesses?.map((h) => h.id).join(",") ?? ""}` : "";
+      const liveRunSig = __SITE__ && LIVE
+        ? `${liveInfo.role}:${liveInfo.visibility}:${liveInfo.runs[card.id]?.s ?? ""}:${liveInfo.runs[card.id]?.name ?? ""}:${liveInfo.streams[card.id] ?? ""}:${liveInfo.runner?.name ?? ""}:${liveInfo.myRunner?.name ?? ""}:${state.activeHarnesses?.map((h) => h.id).join(",") ?? ""}`
+        : !__SITE__ && card.status === "running"
+          ? `local:${liveInfo.streams[card.id] ?? ""}`
+          : "";
       const browserSpec = kind === "idea" ? extractBrowserCardSpec(card.text) : null;
       const cardEffW = browserSpec && !card.meta?.userResized ? Math.max(card.w || 520, 520) : effW;
       const selFocusSig = browserSpec ? "" : `|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}`;

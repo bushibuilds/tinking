@@ -308,7 +308,7 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       liveInfo.onChange?.();
     } else if (m.t === "stream") {
       if (typeof m.tinkId === "string" && typeof m.text === "string") {
-        liveInfo.streams[m.tinkId] = m.text.slice(0, 2000);
+        liveInfo.streams[m.tinkId] = m.text.slice(0, 16000);
         liveInfo.onChange?.();
       }
     } else if (m.t === "held") {

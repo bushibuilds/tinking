@@ -54,6 +54,14 @@ export {
   type PresentationDocInput,
   type PresentationItem,
 } from "./present.js";
+export {
+  mountVoiceControl,
+  tapVoice,
+  feedVoiceTurn,
+  isVoiceOn,
+  getVoiceLang,
+  openVoiceSettings,
+} from "./voice-mode.js";
 
 const CSS = `dialog.fw-dialog.shortcuts{width:min(780px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 32px);margin:16px auto auto;overflow:auto;padding:18px 22px}
 .keys-top{display:grid;grid-template-columns:1fr 1fr;column-gap:28px;padding:8px 14px;margin:10px 0 14px;border-radius:12px;background:var(--chrome-hover)}

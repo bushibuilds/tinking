@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as http from "node:http";
+import type * as net from "node:net";
 import * as path from "node:path";
 import { BRAND, VERSION } from "../constants.js";
 import { BACKDROP_FITS } from "../types.js";
@@ -8,6 +10,7 @@ import { DispatchSupervisor, FieldStore, parseCard, computeCardTrust } from "../
 import { isTriggerDue } from "../engine/trigger.js";
 import { ensurePdfPreview, readPdfPageImage } from "./pdf-preview.js";
 import { answerPending, grantTrust, keepRunner, runnerOff, runnerOn, runnerState, takeTrustBack, type RunnerAnswer } from "../cli/runner.js";
+import { getSpeechManager } from "../cli/speech-process.js";
 import {
   type AppAdoptRequest,
   type AppSyncRequest,
@@ -224,9 +227,24 @@ export async function startWebServer(opts: {
     });
   };
 
+  const speech = getSpeechManager(opts.dataDir);
+  const voiceSockets = new Set<net.Socket>();
+  const lastStreamAt = new Map<string, number>();
+
   supervisor = new DispatchSupervisor(store, {
     defaultCwd: cwd,
     onUpdate: broadcastUpdate,
+    getVoiceState: (fieldName, cardId) => speech.getVoiceState(`chat:${fieldName}:${cardId}`),
+    onStream: (fieldName, cardId, partialText) => {
+      const key = `${fieldName}:${cardId}`;
+      const now = Date.now();
+      if (now - (lastStreamAt.get(key) ?? 0) < 120) return;
+      lastStreamAt.set(key, now);
+      const frame = `event: stream\ndata: ${JSON.stringify({ field: fieldName, cardId, text: partialText.slice(0, 12_000) })}\n\n`;
+      for (const client of sseClients) {
+        try { client.write(frame); } catch { sseClients.delete(client); }
+      }
+    },
     onToolEvent: (fieldName, sourceId, ev) => {
       try {
         const doc = store.load(fieldName);
@@ -491,6 +509,37 @@ export async function startWebServer(opts: {
 
       if (method === "GET" && pathname === "/health") {
         sendJson(res, 200, { ok: true, brand: BRAND, version: VERSION });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/voice/status") {
+        sendJson(res, 200, { online: true, runnerName: "This computer", ...speech.status() });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/voice/control") {
+        const body = await readJsonBody(req, 32 * 1024);
+        const action = typeof body.action === "string" ? body.action : "";
+        if (action === "accept") {
+          const st = await speech.accept();
+          sendJson(res, 200, { ok: true, status: { online: true, runnerName: "This computer", ...st } });
+          return;
+        }
+        if (action === "remove") {
+          const st = await speech.removeModels();
+          sendJson(res, 200, { ok: true, status: { online: true, runnerName: "This computer", ...st } });
+          return;
+        }
+        if (action === "sample") {
+          const wav = await speech.synthesizeSample({
+            voice: typeof body.voice === "string" ? body.voice : undefined,
+            language: typeof body.language === "string" ? body.language : undefined,
+            speed: typeof body.speed === "number" ? body.speed : undefined,
+          });
+          sendJson(res, 200, { ok: true, wavBase64: wav.toString("base64") });
+          return;
+        }
+        sendJson(res, 400, { error: "Unknown voice action" });
         return;
       }
 
@@ -777,6 +826,165 @@ export async function startWebServer(opts: {
     }
   });
 
+  const VOICE_CMDS = new Set(["reset", "vad", "config", "speak", "cancel"]);
+  const writeWsFrame = (sock: net.Socket, opcode: number, payload: Buffer) => {
+    if (sock.destroyed || !sock.writable) return;
+    const len = payload.length;
+    let header: Buffer;
+    if (len < 126) {
+      header = Buffer.alloc(2);
+      header[0] = 0x80 | opcode;
+      header[1] = len;
+    } else if (len < 65536) {
+      header = Buffer.alloc(4);
+      header[0] = 0x80 | opcode;
+      header[1] = 126;
+      header.writeUInt16BE(len, 2);
+    } else {
+      header = Buffer.alloc(10);
+      header[0] = 0x80 | opcode;
+      header[1] = 127;
+      header.writeBigUInt64BE(BigInt(len), 2);
+    }
+    sock.write(Buffer.concat([header, payload]));
+  };
+  const closeWs = (sock: net.Socket, code = 1000, reason = "") => {
+    try {
+      const rBuf = Buffer.from(reason.slice(0, 120), "utf8");
+      const body = Buffer.alloc(2 + rBuf.length);
+      body.writeUInt16BE(code, 0);
+      rBuf.copy(body, 2);
+      writeWsFrame(sock, 0x8, body);
+    } catch {}
+    try { sock.end(); } catch {}
+  };
+
+  server.on("upgrade", (req, socket, head) => {
+    const netSock = socket as net.Socket;
+    const reqUrl = new URL(req.url ?? "/", `http://127.0.0.1:${boundPort || port}`);
+    const origin = String(req.headers.origin ?? "").toLowerCase();
+    const own = ownHosts(boundPort || port);
+    const originOk = !origin || [...own].some((h) => origin === `http://${h}`);
+    const wsKey = req.headers["sec-websocket-key"];
+    if (
+      reqUrl.pathname !== "/api/voice/room" ||
+      !hostIsOwn(req, boundPort || port) ||
+      !originOk ||
+      typeof wsKey !== "string" ||
+      !wsKey
+    ) {
+      netSock.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      netSock.destroy();
+      return;
+    }
+    const accept = createHash("sha1")
+      .update(`${wsKey}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest("base64");
+    netSock.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+    if (speech.status().phase !== "ready") {
+      closeWs(netSock, 1013, "Voice service is not ready yet");
+      return;
+    }
+    const conv = (reqUrl.searchParams.get("conv") || "chat:main").slice(0, 160);
+    const roomId = `p2-local-${createHash("sha256").update(conv).digest("hex").slice(0, 32)}`;
+    voiceSockets.add(netSock);
+    let upstream: ReturnType<typeof speech.openRoomUpstream> | null = null;
+    const endBoth = (code = 1000, reason = "") => {
+      voiceSockets.delete(netSock);
+      try { upstream?.close(code, reason); } catch {}
+      upstream = null;
+      closeWs(netSock, code, reason);
+    };
+    try {
+      upstream = speech.openRoomUpstream({
+        roomId,
+        conv,
+        userId: "local",
+        userName: "You",
+        onText: (json) => writeWsFrame(netSock, 0x1, Buffer.from(json, "utf8")),
+        onBinary: (buf) => writeWsFrame(netSock, 0x2, Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength)),
+        onClose: (code, reason) => endBoth(code === 1005 || code === 1006 ? 1000 : code, reason),
+      });
+    } catch (e) {
+      endBoth(1013, e instanceof Error ? e.message : "Voice service unavailable");
+      return;
+    }
+    let buf: Buffer = head.length ? Buffer.from(head) : Buffer.alloc(0);
+    let fragOp = 0;
+    let fragChunks: Buffer[] = [];
+    const pumpFrames = () => {
+      while (buf.length >= 2) {
+        const b0 = buf[0]!;
+        const b1 = buf[1]!;
+        const fin = Boolean(b0 & 0x80);
+        const op = b0 & 0x0f;
+        const masked = Boolean(b1 & 0x80);
+        let len = b1 & 0x7f;
+        let off = 2;
+        if (len === 126) {
+          if (buf.length < 4) return;
+          len = buf.readUInt16BE(2);
+          off = 4;
+        } else if (len === 127) {
+          if (buf.length < 10) return;
+          len = Number(buf.readBigUInt64BE(2));
+          off = 10;
+        }
+        if (len > 65_536) { endBoth(1009, "Frame too large"); return; }
+        const total = off + (masked ? 4 : 0) + len;
+        if (buf.length < total) return;
+        const payload = Buffer.allocUnsafe(len);
+        if (masked) {
+          const mask = buf.subarray(off, off + 4);
+          const data = buf.subarray(off + 4, total);
+          for (let i = 0; i < len; i++) payload[i] = data[i]! ^ mask[i & 3]!;
+        } else {
+          buf.copy(payload, 0, off, total);
+        }
+        buf = buf.subarray(total);
+        if (op === 0x8) { endBoth(1000, ""); return; }
+        if (op === 0x9) { writeWsFrame(netSock, 0xa, payload); continue; }
+        if (op === 0xa) continue;
+        let finalOp = op;
+        let finalPayload = payload;
+        if (op === 0x0) {
+          fragChunks.push(payload);
+          if (!fin) continue;
+          finalOp = fragOp;
+          finalPayload = Buffer.concat(fragChunks);
+          fragChunks = [];
+          fragOp = 0;
+        } else if (!fin) {
+          fragOp = op;
+          fragChunks = [payload];
+          continue;
+        }
+        if (finalOp === 0x2) {
+          upstream?.sendBinary(finalPayload);
+        } else if (finalOp === 0x1) {
+          const text = finalPayload.toString("utf8");
+          try {
+            const cmd = JSON.parse(text) as { type?: string; text?: unknown };
+            if (cmd && typeof cmd.type === "string" && VOICE_CMDS.has(cmd.type)) {
+              if (cmd.type !== "speak" || (typeof cmd.text === "string" && cmd.text.length <= 2000)) {
+                upstream?.sendText(text);
+              }
+            }
+          } catch {}
+        }
+      }
+    };
+    netSock.on("data", (chunk: Buffer) => {
+      buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+      pumpFrames();
+    });
+    netSock.on("close", () => endBoth(1000, ""));
+    netSock.on("error", () => endBoth(1011, ""));
+    if (buf.length) pumpFrames();
+  });
+
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () => {
@@ -792,6 +1000,10 @@ export async function startWebServer(opts: {
 
   const close = async (): Promise<void> => {
     runner.stop();
+    for (const s of [...voiceSockets]) {
+      try { s.destroy(); } catch {}
+    }
+    voiceSockets.clear();
     store.close();
     clearInterval(keepalive);
     if (fieldDebounce) clearTimeout(fieldDebounce);

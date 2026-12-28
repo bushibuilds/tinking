@@ -14,6 +14,7 @@ import type {
   RunReport,
 } from "../types.js";
 import type { FieldSyncDelta } from "./spatial-index.js";
+import { liveInfo } from "./live.js";
 
 export interface PdfPageClientItem {
   page: number;
@@ -467,6 +468,17 @@ export class FieldTransport {
       };
       es.addEventListener("update", (ev) => scheduleRefresh(ev as MessageEvent));
       es.addEventListener("presence", (ev) => scheduleRefresh(ev as MessageEvent));
+      es.addEventListener("stream", (ev) => {
+        try {
+          const parsed = JSON.parse((ev as MessageEvent).data) as { field?: string; cardId?: string; text?: string };
+          if (parsed.cardId && typeof parsed.text === "string" && (!parsed.field || parsed.field === this.currentFieldGetter())) {
+            liveInfo.streams[parsed.cardId] = parsed.text.slice(0, 16000);
+            liveInfo.onChange?.();
+          }
+        } catch {
+          // ignore malformed stream frame
+        }
+      });
       es.onmessage = (ev) => scheduleRefresh(ev);
       es.onerror = () => this.cb.onConnection?.(false);
       es.onopen = () => this.cb.onConnection?.(true);
