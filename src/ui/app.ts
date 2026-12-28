@@ -5642,12 +5642,12 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   let target = e.target as HTMLElement;
   // The browser moves a finger that lands just off a Tink onto it: off a Tink, it is on what is under it.
   const under = finger ? document.elementFromPoint(e.clientX, e.clientY) : null;
-  if (under instanceof HTMLElement && viewport.contains(under) && !under.closest(".field-card") && target.closest(".field-card") && !target.closest("button, input, textarea, select, label, a")) target = under;
+  if (under instanceof HTMLElement && viewport.contains(under) && !under.closest(".field-card") && target.closest(".field-card") && !target.closest("button, input, textarea, select, label, a, :not(pre) > code")) target = under;
   const hitVideoEl = target.closest<HTMLVideoElement>("video");
   // A finger on a checklist row or a link in a Tink: a move takes the Tink, a tap is still the row's
   // or the link's own (the browser's click, so nothing selects and nothing captures the finger).
-  const control = target.closest("button, input, textarea, select, label, a");
-  fingerOnOwn = finger && !!control?.closest(".field-card label, .field-card a");
+  const control = target.closest("button, input, textarea, select, label, a, :not(pre) > code");
+  fingerOnOwn = finger && !!control?.closest(".field-card label, .field-card a, .field-card :not(pre) > code");
   if (hitVideoEl) {
     const vr = hitVideoEl.getBoundingClientRect();
     // Leave the bottom 44px native playback/scrub controls interactive; upper video body drags cleanly!
@@ -7007,7 +7007,7 @@ function onFieldDouble(target: HTMLElement, clientX: number, clientY: number, fi
   if (
     target.closest(
       // A wire's second press is its settings (onSelectWire), never a new Tink.
-      "button, input, textarea, select, a, video, .fw-media-img, .chat-transcript, .chat-composer, .box-header, [data-wire-id]",
+      "button, input, textarea, select, a, :not(pre) > code, video, .fw-media-img, .chat-transcript, .chat-composer, .box-header, [data-wire-id]",
     )
   ) {
     return;
@@ -10724,6 +10724,25 @@ cardLayer.addEventListener("click", (e) => {
       window.setTimeout(() => (copy.textContent = "Copy code"), 1400);
     });
   }
+});
+
+document.addEventListener("mouseover", (e) => {
+  const c = (e.target as HTMLElement | null)?.closest?.<HTMLElement>(":not(pre) > code");
+  if (c && !c.title && !c.closest("a, button, pre")) c.title = "Click to copy";
+});
+document.addEventListener("click", (e) => {
+  const code = (e.target as HTMLElement | null)?.closest?.<HTMLElement>(":not(pre) > code");
+  if (!code || code.closest("a, button, pre")) return;
+  const sel = window.getSelection();
+  if (sel && !sel.isCollapsed && sel.toString().trim()) return;
+  const txt = (code.textContent || "").trim();
+  if (!txt) return;
+  e.stopPropagation();
+  void copyTextToClipboard(txt).then(() => {
+    code.classList.add("is-copied");
+    window.setTimeout(() => code.classList.remove("is-copied"), 1100);
+    showToast("Copied");
+  });
 });
 
 cardLayer.addEventListener("pointerover", (e) => {

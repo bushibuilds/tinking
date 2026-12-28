@@ -466,6 +466,10 @@ button.kind-pill.kind-trigger{cursor:pointer;border:0}
 .chat-md blockquote{margin:8px 0;padding:4px 12px;border-left:3px solid var(--border-strong);color:var(--text-secondary)}
 .chat-md hr{border:none;border-top:1px solid var(--border-subtle);margin:12px 0}
 .chat-md code{font-family:var(--font-mono);font-size:12px;padding:1px 4px;border-radius:4px;background:var(--bg-subtle)}
+:not(pre)>code{cursor:pointer;transition:background .12s,color .12s,box-shadow .12s}
+.field-card.selected :not(pre)>code{cursor:pointer}
+@media (hover:hover){:not(pre)>code:hover{background:var(--accent-soft)!important;color:var(--accent-text)!important}}
+:not(pre)>code.is-copied{background:var(--success-soft,rgba(22,163,74,.16))!important;color:var(--success-text,#16a34a)!important;box-shadow:0 0 0 1px currentColor}
 .chat-md a{color:var(--accent-text);text-decoration:underline;text-underline-offset:2px}
 .chat-code-block{margin:9px 0;border-radius:8px;border:1px solid var(--border-subtle);background:var(--term-bg);color:var(--term-text);overflow:hidden}
 .chat-code-bar{display:flex;align-items:center;justify-content:space-between;padding:4px 10px;background:var(--term-header);border-bottom:1px solid rgba(255,255,255,0.08);font-family:var(--font-mono);font-size:10.5px;color:var(--term-muted)}
