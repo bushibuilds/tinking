@@ -109,7 +109,7 @@ export const COMMANDS: CommandInfo[] = [
     summary: "Web link card with AI-readable article text", hint: "Paste a web address to unfurl it and save the article's readable text for AI Tinks.",
     skeleton: "/web |", example: "/web en.wikipedia.org/wiki/..." },
   { name: "browser", aliases: ["preview", "site", "iframe"], kind: "rich", primary: true,
-    summary: "Live in-app browser frame (Desktop, Mobile, localhost)", hint: "Enter any web address or localhost:PORT to interact with a live page right on the thought.",
+    summary: "Live web page or localhost preview", hint: "Enter any web address or localhost:PORT to preview and interact right on the thought.",
     skeleton: "/browser |", example: "/browser localhost:3000" },
   { name: "button", aliases: ["btn"], kind: "rich", primary: true,
     summary: "A button that opens a link or a Tink", hint: "The label after /button; on the next line a web address, [[tink:id]] or [[field:name]].",

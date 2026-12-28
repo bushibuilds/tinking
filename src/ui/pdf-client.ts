@@ -117,7 +117,13 @@ window.__TINKING_PDF_RENDER__ = async (url: string, maxPages = 24): Promise<Clie
             if (item.hasEOL) parts.push("\n");
           }
         }
-        text = parts.join(" ").replace(/[ \t]+\n/g, "\n").replace(/\n[ \t]+/g, "\n").trim();
+        text = parts
+          .join(" ")
+          .replace(/[ \t]{2,}/g, " ")
+          .replace(/[ \t]+\n/g, "\n")
+          .replace(/\n[ \t]+/g, "\n")
+          .replace(/\n{3,}/g, "\n\n")
+          .trim();
       } catch {
         // text extraction is optional
       }
