@@ -14,8 +14,10 @@ export { extractOfficePagesFromZip } from "./wave3-cards.js";
 export { pickThought, retinkWall } from "./pickers.js";
 export { thoughtMenu } from "./thought-menu.js";
 export { receiptPop, scopePop, stampPop } from "./card-pops.js";
-export { drawStyle } from "./style-sheet.js";
-export { sketchBar } from "./sketch-bar.js";
+import { drawStyle as _drawStyle } from "./style-sheet.js";
+import { sketchBar as _sketchBar } from "./sketch-bar.js";
+export const drawStyle: typeof _drawStyle = (...a) => (css(), _drawStyle(...a));
+export const sketchBar: typeof _sketchBar = (...a) => (css(), _sketchBar(...a));
 export {
   BLUEPRINTS_STORAGE_KEY,
   STARTER_BLUEPRINTS,
@@ -63,6 +65,33 @@ const CSS = `dialog.fw-dialog.shortcuts{width:min(780px,calc(100vw - 24px));max-
 @media (max-width:560px){.keys-top{grid-template-columns:1fr}dialog.fw-dialog.shortcuts{padding:14px 16px}}
 .menu-note{font:500 12px var(--font-mono);color:var(--text-muted)}
 .menu-backdrop{display:flex;flex-direction:column;gap:6px;padding:6px 10px 8px}
+#style-sheet{position:fixed;z-index:96;width:320px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px - var(--st) - var(--sb));overflow-y:auto;overscroll-behavior:contain;padding:8px 10px 10px;display:flex;flex-direction:column;gap:4px;color:var(--ink)}
+#style-sheet.sheet{left:0;right:0;bottom:0;width:auto;max-width:none;max-height:min(68dvh,calc(var(--vvh,100dvh) - 48px));border-radius:20px 20px 0 0;padding:8px max(10px,var(--sr)) calc(10px + var(--sb)) max(10px,var(--sl))}
+#style-sheet .ts-row{display:flex;align-items:flex-start;gap:4px}
+#style-sheet .menu-seg-label{flex:0 0 52px;padding-top:8px;font-size:11px}
+#style-sheet .ts-opts{display:flex;flex-wrap:wrap;gap:2px;flex:1;min-width:0}
+#style-sheet .dialog-head{padding:2px 0 6px 2px}
+#style-sheet .ts-btn:not(.swatch,.ts-sw){min-height:32px;padding:0 8px;border:0;border-radius:999px;background:none;color:var(--ink);font:500 12.5px var(--font-mono);cursor:pointer}
+#style-sheet .ts-btn:not(.swatch,.ts-sw)[aria-pressed="true"]{background:var(--ink);color:var(--void)}
+#style-sheet :is(.ts-sw,.swatch){width:44px;height:44px;padding:0;border:6px solid transparent;border-radius:50%;background-clip:padding-box;box-shadow:inset 0 0 0 1px var(--rule)}
+#style-sheet .ts-sw{background-color:var(--sw)}
+html:not(.phone) #style-sheet :is(.ts-sw,.swatch){width:38px;height:38px;border-width:5px}
+#style-sheet :is(.ts-sw,.swatch)[aria-pressed="true"]{box-shadow:inset 0 0 0 3px var(--accent)}
+#style-sheet .ts-color{width:32px;height:32px;margin:6px}
+#style-sheet .ts-link{height:36px}
+html.phone #style-sheet .ts-btn:not(.swatch,.ts-sw){min-height:44px;min-width:44px}
+html.phone #style-sheet .ts-color{width:36px;height:36px;margin:4px}
+#sketch-toolbar{position:fixed;top:calc(56px + var(--st));left:50%;transform:translateX(-50%);z-index:56;display:none;align-items:center;gap:7px;padding:6px 10px;border-radius:999px;background:var(--chrome-bg);border:1px solid var(--chrome-border);backdrop-filter:blur(12px);max-width:calc(100vw - 16px - var(--sl) - var(--sr));flex-wrap:wrap;justify-content:center}
+#sketch-toolbar.open{display:flex}
+.fw-sketch-colors,.fw-sketch-tools{display:flex;align-items:center;gap:4px}
+.fw-sketch-swatch{width:19px;height:19px;border-radius:50%;border:2px solid rgba(0,0,0,0.2);cursor:pointer;padding:0;transition:transform 0.1s ease}
+:root[data-theme="dark"] .fw-sketch-swatch{border-color:rgba(255,255,255,0.28)}
+.fw-sketch-swatch[data-ink="#1e1e1c"]{background:#1e1e1c}
+:root[data-theme="dark"] .fw-sketch-swatch[data-ink="#1e1e1c"]{background:#f2f1ec}
+.fw-sketch-swatch.active{outline:2px solid var(--accent);outline-offset:1.5px;transform:scale(1.12)}
+.fw-sketch-btn{border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);border-radius:999px;padding:3px 9px;font-family:var(--font-mono);font-size:11px;font-weight:700;cursor:pointer}
+.fw-sketch-btn.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text)}
+.fw-sketch-btn.done{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .fw-anote-picker-status{font-size:11.5px;color:var(--text-muted)}
 /* local app only */
 .fw-anote-picker-list{max-height:190px;overflow-y:auto;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface);display:flex;flex-direction:column}

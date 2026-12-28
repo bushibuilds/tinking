@@ -539,23 +539,8 @@ button.kind-pill.kind-trigger{cursor:pointer;border:0}
 .is-button-card:hover .tk-btn-go,.is-button-card.selected .tk-btn-go,.tk-btn-go:focus-visible{visibility:visible}
 .ts-pre{font-family:var(--ts-font)!important;font-weight:var(--ts-weight,500)!important;text-transform:none}
 /* Style (app.ts): one sheet, every row wrapping; a bottom sheet on a phone, a popover on a desk. */
-#style-sheet{position:fixed;z-index:96;width:320px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px - var(--st) - var(--sb));overflow-y:auto;overscroll-behavior:contain;padding:8px 10px 10px;display:flex;flex-direction:column;gap:4px;color:var(--ink)}
-#style-sheet[hidden]{display:none}
-#style-sheet.sheet{left:0;right:0;bottom:0;width:auto;max-width:none;max-height:min(68dvh,calc(var(--vvh,100dvh) - 48px));border-radius:20px 20px 0 0;padding:8px max(10px,var(--sr)) calc(10px + var(--sb)) max(10px,var(--sl))}
-#style-sheet .ts-row{display:flex;align-items:flex-start;gap:4px}
-#style-sheet .menu-seg-label{flex:0 0 52px;padding-top:8px;font-size:11px}
+#style-sheet[hidden],#sketch-toolbar{display:none}
 .ts-opts{display:flex;flex-wrap:wrap;align-items:center;flex:1;min-width:0}
-#style-sheet .dialog-head{padding:2px 0 6px 2px}
-#style-sheet .ts-btn:not(.swatch,.ts-sw){min-height:32px;padding:0 8px;border:0;border-radius:999px;background:none;color:var(--ink);font:500 12.5px var(--font-mono);cursor:pointer}
-#style-sheet .ts-btn:not(.swatch,.ts-sw)[aria-pressed="true"]{background:var(--ink);color:var(--void)}
-#style-sheet :is(.ts-sw,.swatch){width:44px;height:44px;padding:0;border:6px solid transparent;border-radius:50%;background-clip:padding-box;box-shadow:inset 0 0 0 1px var(--rule)}
-#style-sheet .ts-sw{background-color:var(--sw)}
-html:not(.phone) #style-sheet :is(.ts-sw,.swatch){width:38px;height:38px;border-width:5px}
-#style-sheet :is(.ts-sw,.swatch)[aria-pressed="true"]{box-shadow:inset 0 0 0 3px var(--accent)}
-#style-sheet .ts-color{width:32px;height:32px;margin:6px}
-#style-sheet .ts-link{height:36px}
-html.phone #style-sheet .ts-btn:not(.swatch,.ts-sw){min-height:44px;min-width:44px}
-html.phone #style-sheet .ts-color{width:36px;height:36px;margin:4px}
 .ts-link{flex:1;min-width:0;height:26px;padding:0 9px;border:1px solid var(--rule);border-radius:999px;background:transparent;color:var(--ink);font:12px var(--font-mono)}
 .card-text-scroll{max-height:max(260px,calc(var(--ts-size,0px)*12));overflow-y:auto;overscroll-behavior:contain}
 .card-text-scroll.is-scrollable-text{user-select:text;cursor:text;padding-right:3px}
@@ -792,17 +777,6 @@ button.btn.recording{background:var(--danger-soft);border-color:var(--danger);co
 .field-card.user-resized-h .fw-glb-card,.field-card.user-resized-h .fw-glb-stage{aspect-ratio:auto;flex:1;height:100%;min-height:110px}
 .fw-glb-stage:active{cursor:grabbing}
 .fw-glb-status{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--text-muted);pointer-events:none;padding:12px;text-align:center}
-#sketch-toolbar{position:fixed;top:calc(56px + var(--st));left:50%;transform:translateX(-50%);z-index:56;display:none;align-items:center;gap:7px;padding:6px 10px;border-radius:999px;background:var(--chrome-bg);border:1px solid var(--chrome-border);backdrop-filter:blur(12px);max-width:calc(100vw - 16px - var(--sl) - var(--sr));flex-wrap:wrap;justify-content:center}
-#sketch-toolbar.open{display:flex}
-.fw-sketch-colors,.fw-sketch-tools{display:flex;align-items:center;gap:4px}
-.fw-sketch-swatch{width:19px;height:19px;border-radius:50%;border:2px solid rgba(0,0,0,0.2);cursor:pointer;padding:0;transition:transform 0.1s ease}
-:root[data-theme="dark"] .fw-sketch-swatch{border-color:rgba(255,255,255,0.28)}
-.fw-sketch-swatch[data-ink="#1e1e1c"]{background:#1e1e1c}
-:root[data-theme="dark"] .fw-sketch-swatch[data-ink="#1e1e1c"]{background:#f2f1ec}
-.fw-sketch-swatch.active{outline:2px solid var(--accent);outline-offset:1.5px;transform:scale(1.12)}
-.fw-sketch-btn{border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);border-radius:999px;padding:3px 9px;font-family:var(--font-mono);font-size:11px;font-weight:700;cursor:pointer}
-.fw-sketch-btn.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text)}
-.fw-sketch-btn.done{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 /* A portal is a plain frame holding a small still picture of the Field it opens. Nothing moves. */
 .field-card.is-portal-card > .card-body > .fw-media-stack{margin:0;flex:1;display:flex;flex-direction:column}
 .fw-portal-card{flex:1;display:flex;flex-direction:column;gap:7px;cursor:grab}
