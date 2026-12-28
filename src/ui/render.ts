@@ -517,6 +517,20 @@ export function copyTextToClipboard(text: string): Promise<void> {
   return fallbackCopy(text);
 }
 
+function mkBtn(cls: string, text: string, onClick: (e: MouseEvent, btn: HTMLButtonElement) => void, title?: string, stopPd = false): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = cls;
+  b.textContent = text;
+  if (title) b.title = title;
+  if (stopPd) b.addEventListener("pointerdown", (e) => e.stopPropagation());
+  b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onClick(e, b);
+  });
+  return b;
+}
+
 function flashBtnLabel(btn: HTMLElement, next: string, ms = 1400): void {
   const orig = btn.dataset.origLabel || btn.textContent || "";
   btn.dataset.origLabel = orig;
@@ -1991,29 +2005,13 @@ export function renderBoxes(
       });
       row.appendChild(styleBtn);
       if (handlers.onPresentBox) {
-        const presentBtn = document.createElement("button");
-        presentBtn.type = "button";
-        presentBtn.className = "box-style-btn box-present-btn";
+        const presentBtn = mkBtn("box-style-btn box-present-btn", "Present", () => handlers.onPresentBox?.(box.id), "Present this box (Shift P)");
         presentBtn.dataset.presentBox = box.id;
-        presentBtn.textContent = "Present";
-        presentBtn.title = "Present this box (Shift P)";
-        presentBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          handlers.onPresentBox?.(box.id);
-        });
         row.appendChild(presentBtn);
       }
       if (handlers.onSaveBoxBlueprint && !(VIEW && __SITE__)) {
-        const bpBtn = document.createElement("button");
-        bpBtn.type = "button";
-        bpBtn.className = "box-style-btn box-bp-btn";
+        const bpBtn = mkBtn("box-style-btn box-bp-btn", "Blueprint", () => handlers.onSaveBoxBlueprint?.(box.id), "Save this box as a reusable Blueprint");
         bpBtn.dataset.boxBlueprint = box.id;
-        bpBtn.textContent = "Blueprint";
-        bpBtn.title = "Save this box as a reusable Blueprint";
-        bpBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          handlers.onSaveBoxBlueprint?.(box.id);
-        });
         row.appendChild(bpBtn);
       }
       el.append(row, boxStylePanel(box.id, border ?? {}, handlers));
@@ -2633,25 +2631,12 @@ function renderBrowserCardSegment(
   const footHint = document.createElement("span");
   const footActions = document.createElement("span");
   footActions.className = "fw-browser-foot-actions";
-  const copyUrlBtn = document.createElement("button");
-  copyUrlBtn.type = "button";
-  copyUrlBtn.className = "fw-browser-foot-btn";
-  copyUrlBtn.textContent = "Copy URL";
-  copyUrlBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-  copyUrlBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    if (!currentUrl) return;
-    void copyTextToClipboard(currentUrl).then(() => flashBtnLabel(copyUrlBtn, "Copied ✓", 1300));
-  });
-  const footOpenBtn = document.createElement("button");
-  footOpenBtn.type = "button";
-  footOpenBtn.className = "fw-browser-foot-btn";
-  footOpenBtn.textContent = "Open ↗";
-  footOpenBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-  footOpenBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
+  const copyUrlBtn = mkBtn("fw-browser-foot-btn", "Copy URL", () => {
+    if (currentUrl) void copyTextToClipboard(currentUrl).then(() => flashBtnLabel(copyUrlBtn, "Copied ✓", 1300));
+  }, undefined, true);
+  const footOpenBtn = mkBtn("fw-browser-foot-btn", "Open ↗", () => {
     if (currentUrl) handlers.onOpenLink(currentUrl);
-  });
+  }, undefined, true);
   footActions.append(copyUrlBtn, footOpenBtn);
   foot.append(footHint, footActions);
 
@@ -3102,43 +3087,20 @@ function buildMediaFloatingTools(
   tools.className = "img-floating-tools";
   const isVid = hasVideoMedia(card);
   if (opts.isPlayingVideo && handlers.onTogglePlayVideo) {
-    const stopEmbedBtn = document.createElement("button");
-    stopEmbedBtn.type = "button";
-    stopEmbedBtn.className = "img-tool-btn";
-    stopEmbedBtn.textContent = "■ Stop";
-    stopEmbedBtn.title = "Stop embedded player";
-    stopEmbedBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      handlers.onTogglePlayVideo?.(card.id, false);
-    });
-    tools.appendChild(stopEmbedBtn);
+    tools.appendChild(mkBtn("img-tool-btn", "■ Stop", () => handlers.onTogglePlayVideo?.(card.id, false), "Stop embedded player"));
   }
   const preview = findPrimaryImagePreview(card, handlers);
   const vidSource = findPrimaryVideoSourceUrl(card);
   if (preview && !isVid) {
-    const zoomBtn = document.createElement("button");
-    zoomBtn.type = "button";
-    zoomBtn.className = "img-tool-btn";
-    zoomBtn.textContent = "⤢";
-    zoomBtn.title = "View full image";
+    const zoomBtn = mkBtn("img-tool-btn", "⤢", () => handlers.onOpenLightbox(preview.src, preview.alt), "View full image");
     zoomBtn.setAttribute("aria-label", "View full image");
-    zoomBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      handlers.onOpenLightbox(preview.src, preview.alt);
-    });
     tools.appendChild(zoomBtn);
   } else if (vidSource) {
-    const openVidBtn = document.createElement("button");
-    openVidBtn.type = "button";
-    openVidBtn.className = "img-tool-btn";
-    openVidBtn.textContent = "↗";
-    openVidBtn.title = "Open video link";
-    openVidBtn.setAttribute("aria-label", "Open video link");
-    openVidBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
+    const openVidBtn = mkBtn("img-tool-btn", "↗", () => {
       if (opts.useVideoPopout && handlers.onOpenVideoPopout) handlers.onOpenVideoPopout(vidSource);
       else handlers.onOpenLink(vidSource);
-    });
+    }, "Open video link");
+    openVidBtn.setAttribute("aria-label", "Open video link");
     tools.appendChild(openVidBtn);
   }
   if (opts.provLabel) {
@@ -4164,7 +4126,7 @@ function renderShellCardContent(
   bar.innerHTML = `
     <span class="term-focus-prompt" aria-hidden="true">$</span>
     <input class="term-focus-input" type="text" aria-label="Shell command" value="${escapeHtml(cmd.replace(/\n/g, " "))}" placeholder="Shell command…" />
-    <span class="term-focus-hint">↵ run · Esc×2 exit</span>
+    <span class="term-focus-hint">↵ run · Esc exit</span>
   `;
   const input = bar.querySelector<HTMLInputElement>(".term-focus-input")!;
   input.addEventListener("dblclick", (e) => e.stopPropagation());
@@ -5335,15 +5297,8 @@ export function renderCards(
       headRight.className = "card-head-right";
 
       if (card.status === "running") {
-        const stopBtn = document.createElement("button");
-        stopBtn.type = "button";
-        stopBtn.className = "card-inline-action stop";
+        const stopBtn = mkBtn("card-inline-action stop", "Stop ■", () => handlers.onCancelCard(card.id));
         stopBtn.setAttribute("aria-label", `Stop running card ${card.id}`);
-        stopBtn.textContent = "Stop ■";
-        stopBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          handlers.onCancelCard(card.id);
-        });
         headRight.appendChild(stopBtn);
       }
 
@@ -5386,30 +5341,13 @@ export function renderCards(
         headRight.appendChild(stamp);
       }
       if (isLongRawText && (kind === "idea" || kind === "data")) {
-        const copyRawBtn = document.createElement("button");
-        copyRawBtn.type = "button";
-        copyRawBtn.className = "card-inline-action";
-        copyRawBtn.textContent = "Copy";
-        copyRawBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-        copyRawBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          const cleanCopy = rawNonTokenLines.join("\n").trim();
-          void copyTextToClipboard(cleanCopy).then(() => flashBtnLabel(copyRawBtn, "✓", 1300));
-        });
-        headRight.appendChild(copyRawBtn);
+        headRight.appendChild(mkBtn("card-inline-action", "Copy", (_, b) => {
+          void copyTextToClipboard(rawNonTokenLines.join("\n").trim()).then(() => flashBtnLabel(b, "✓", 1300));
+        }, undefined, true));
       }
       if (kind === "shell") {
-        const shFs = document.createElement("button");
-        shFs.type = "button";
-        shFs.className = "chat-icon-btn";
+        const shFs = mkBtn("chat-icon-btn", isFocused ? "✕" : "⤢", () => handlers.onChatFocus(card), isFocused ? "Exit (Esc)" : "Fullscreen", true);
         shFs.setAttribute("aria-label", isFocused ? "Exit" : "Expand");
-        shFs.title = isFocused ? "Exit (Esc)" : "Fullscreen";
-        shFs.textContent = isFocused ? "✕" : "⤢";
-        shFs.addEventListener("pointerdown", (e) => e.stopPropagation());
-        shFs.addEventListener("click", (e) => {
-          e.stopPropagation();
-          handlers.onChatFocus(card);
-        });
         headRight.appendChild(shFs);
       }
       if (headRight.childElementCount > 0) head.appendChild(headRight);
@@ -5425,16 +5363,7 @@ export function renderCards(
         const rightSlot = document.createElement("span");
         rightSlot.className = "fw-anote-right";
         if (card.meta?.appleNote?.sharedUrl) {
-          const openBtn = document.createElement("button");
-          openBtn.type = "button";
-          openBtn.className = "fw-unfurl-open";
-          openBtn.textContent = "Open ↗";
-          openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-          openBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            handlers.onOpenLink(card.meta!.appleNote!.sharedUrl!);
-          });
-          rightSlot.appendChild(openBtn);
+          rightSlot.appendChild(mkBtn("fw-unfurl-open", "Open ↗", () => handlers.onOpenLink(card.meta!.appleNote!.sharedUrl!), undefined, true));
         }
         while (headRight.firstChild) rightSlot.appendChild(headRight.firstChild);
         if (rightSlot.childElementCount > 0) anBar.appendChild(rightSlot);
@@ -5809,27 +5738,14 @@ export function renderCards(
             if (answer) {
               const btns = document.createElement("div");
               btns.className = "chat-turn-btns";
-              const copyBtn = document.createElement("button");
-              copyBtn.type = "button";
-              copyBtn.className = "chat-action-btn";
-              copyBtn.textContent = "Copy";
-              copyBtn.addEventListener("click", (e) => {
-                e.stopPropagation();
-                void copyTextToClipboard(answer).then(() => flashBtnLabel(copyBtn, "Copied ✓"));
-              });
-              btns.appendChild(copyBtn);
-
+              btns.appendChild(mkBtn("chat-action-btn", "Copy", (_, b) => {
+                void copyTextToClipboard(answer).then(() => flashBtnLabel(b, "Copied ✓"));
+              }));
               if (handlers.onDropAgentAnswer) {
-                const dropBtn = document.createElement("button");
-                dropBtn.type = "button";
-                dropBtn.className = "chat-action-btn chat-action-drop";
-                dropBtn.textContent = "Make a Tink";
-                dropBtn.addEventListener("click", (e) => {
-                  e.stopPropagation();
-                  flashBtnLabel(dropBtn, "Added ✓");
+                btns.appendChild(mkBtn("chat-action-btn chat-action-drop", "Make a Tink", (_, b) => {
+                  flashBtnLabel(b, "Added ✓");
                   handlers.onDropAgentAnswer?.(card);
-                });
-                btns.appendChild(dropBtn);
+                }));
               }
               metaRow.appendChild(btns);
             }
@@ -5961,28 +5877,12 @@ export function renderCards(
           note.className = "proposal-note";
           note.textContent = __SITE__ && LIVE && isMember() ? memberProposal(who, trust === "changed_since_adopted") : proposalSentence(card.author, who, trust === "changed_since_adopted");
           bar.appendChild(note);
-          const adoptBtn = document.createElement("button");
-          adoptBtn.type = "button";
-          adoptBtn.className = "proposal-btn";
-          adoptBtn.textContent = "Adopt";
-          adoptBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            handlers.onAdoptCard(card);
-          });
-          bar.appendChild(adoptBtn);
+          bar.appendChild(mkBtn("proposal-btn", "Adopt", () => handlers.onAdoptCard(card)));
         }
 
         // Only an MCP host takes a message, and the site build never has one.
         if (!__SITE__ && showAgentSend) {
-          const sendBtn = document.createElement("button");
-          sendBtn.type = "button";
-          sendBtn.className = "mini-btn";
-          sendBtn.textContent = "Send to agent";
-          sendBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            handlers.onSendAgentCard(card);
-          });
-          bar.appendChild(sendBtn);
+          bar.appendChild(mkBtn("mini-btn", "Send to agent", () => handlers.onSendAgentCard(card)));
         }
 
         el.appendChild(bar);
@@ -6009,36 +5909,19 @@ export function renderCards(
       if (deep && handlers.onEnterField) {
         el.classList.add("is-deep");
         const n = handlers.resolveFieldPreview?.(deep)?.cardCount;
-        const open = document.createElement("button");
-        open.type = "button";
-        open.className = "deep-open";
+        const title = n === undefined ? "Open" : `Open: ${n} ${n === 1 ? "Tink" : "Tinks"} behind it`;
+        const open = mkBtn("deep-open", n === undefined ? "…" : String(n), () => handlers.onEnterField?.(deep), title, true);
         open.dataset.deepOpen = deep;
-        open.textContent = n === undefined ? "…" : String(n);
-        open.title = n === undefined ? "Open" : `Open: ${n} ${n === 1 ? "Tink" : "Tinks"} behind it`;
-        open.setAttribute("aria-label", open.title);
-        open.addEventListener("pointerdown", (e) => e.stopPropagation());
-        open.addEventListener("click", (e) => {
-          e.stopPropagation();
-          handlers.onEnterField?.(deep);
-        });
+        open.setAttribute("aria-label", title);
         el.appendChild(open);
       }
       // A re-tinked Tink: Open, where a deep Tink has its count, goes into the thought it came from (section 43).
       const toSource = !deep && pv ? handlers.openSource?.(card) : null;
       if (toSource) {
-        const open = document.createElement("button");
-        open.type = "button";
-        open.className = "deep-open";
-        open.dataset.sourceOpen = "1";
         el.classList.add("has-src");
-        open.textContent = "Open ↗";
-        open.title = "Open where it came from";
+        const open = mkBtn("deep-open", "Open ↗", toSource, "Open where it came from", true);
+        open.dataset.sourceOpen = "1";
         open.setAttribute("aria-label", open.title);
-        open.addEventListener("pointerdown", (e) => e.stopPropagation());
-        open.addEventListener("click", (e) => {
-          e.stopPropagation();
-          toSource();
-        });
         el.appendChild(open);
       }
 
