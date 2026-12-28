@@ -14,7 +14,8 @@ import {
   WIRE_KINDS,
 } from "../constants.js";
 import { cleanProvenance, cleanTextStyle, isDarkBackdrop, nextBoxBorder, parseButton, parseFieldBackdrop } from "../types.js";
-import { appendAgentFollowUp, collectWiredSubgraph } from "../engine/parser.js";
+import { appendAgentFollowUp, collectWiredSubgraph, parseCard } from "../engine/parser.js";
+import type { PdfPreviewClientData } from "./transport.js";
 import type {
   AttachmentItem,
   Box,
@@ -138,86 +139,87 @@ const MAX_ZOOM = 2.2;
 const FOCUS_ANIM_MS = 240;
 
 // ---- DOM References ----
-const viewport = document.getElementById("canvas-viewport") as HTMLElement;
-const macroCanvasEl = document.getElementById("macro-canvas") as HTMLCanvasElement | null;
+const $id = (id: string) => document.getElementById(id);
+const viewport = $id("canvas-viewport") as HTMLElement;
+const macroCanvasEl = $id("macro-canvas") as HTMLCanvasElement | null;
 const macroRenderer = macroCanvasEl ? new MacroCanvasRenderer(macroCanvasEl) : null;
-const world = document.getElementById("world") as HTMLElement;
-const boxLayer = document.getElementById("box-layer") as HTMLElement;
-const boxDrawPreview = document.getElementById("box-draw-preview") as HTMLElement;
-const wireLayer = document.getElementById("wire-layer") as unknown as SVGSVGElement;
-const cardLayer = document.getElementById("card-layer") as HTMLElement;
-const inkLayer = document.getElementById("ink-layer") as unknown as SVGSVGElement | null;
-const sketchToolbar = document.getElementById("sketch-toolbar") as HTMLElement | null;
-const bootLoader = document.getElementById("boot-loader") as HTMLElement | null;
-const dropOverlay = document.getElementById("drop-overlay") as HTMLElement;
+const world = $id("world") as HTMLElement;
+const boxLayer = $id("box-layer") as HTMLElement;
+const boxDrawPreview = $id("box-draw-preview") as HTMLElement;
+const wireLayer = $id("wire-layer") as unknown as SVGSVGElement;
+const cardLayer = $id("card-layer") as HTMLElement;
+const inkLayer = $id("ink-layer") as unknown as SVGSVGElement | null;
+const sketchToolbar = $id("sketch-toolbar") as HTMLElement | null;
+const bootLoader = $id("boot-loader") as HTMLElement | null;
+const dropOverlay = $id("drop-overlay") as HTMLElement;
 
-const btnField = document.getElementById("btn-field") as HTMLButtonElement;
-const btnUp = document.getElementById("btn-up") as HTMLButtonElement;
+const btnField = $id("btn-field") as HTMLButtonElement;
+const btnUp = $id("btn-up") as HTMLButtonElement;
 /** The key named in titles and the shortcuts list: ⌘ on a Mac, Ctrl elsewhere. */
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
-const presenceChips = document.getElementById("presence-chips") as HTMLElement;
-const btnZoomOut = document.getElementById("btn-zoom-out") as HTMLButtonElement;
-const btnZoomIn = document.getElementById("btn-zoom-in") as HTMLButtonElement;
-const btnFit = document.getElementById("btn-fit") as HTMLButtonElement;
-const zoomReadout = document.getElementById("zoom-readout") as HTMLElement;
+const presenceChips = $id("presence-chips") as HTMLElement;
+const btnZoomOut = $id("btn-zoom-out") as HTMLButtonElement;
+const btnZoomIn = $id("btn-zoom-in") as HTMLButtonElement;
+const btnFit = $id("btn-fit") as HTMLButtonElement;
+const zoomReadout = $id("zoom-readout") as HTMLElement;
 
-const focusBanner = document.getElementById("focus-banner") as HTMLElement;
-const btnExitFocus = document.getElementById("btn-exit-focus") as HTMLButtonElement;
+const focusBanner = $id("focus-banner") as HTMLElement;
+const btnExitFocus = $id("btn-exit-focus") as HTMLButtonElement;
 
 // Studio
-const studioPopover = document.getElementById("studio-popover") as HTMLElement;
-const studioHint = document.getElementById("studio-hint") as HTMLElement;
-const studioAgentBar = document.getElementById("studio-agent-bar") as HTMLElement | null;
-const studioScopeBar = document.getElementById("studio-scope-bar") as HTMLElement | null;
-const studioHarnessSelect = document.getElementById("studio-harness-select") as HTMLSelectElement | null;
-const studioModelSelect = document.getElementById("studio-model-select") as HTMLSelectElement | null;
-const studioEffortSelect = document.getElementById("studio-effort-select") as HTMLSelectElement | null;
-const studioModeSelect = document.getElementById("studio-mode-select") as HTMLSelectElement | null;
-const studioCwdInput = document.getElementById("studio-cwd-input") as HTMLInputElement | null;
-const studioTextarea = document.getElementById("studio-textarea") as HTMLTextAreaElement;
-const studioDelete = document.getElementById("studio-delete") as HTMLButtonElement;
-const studioCancel = document.getElementById("studio-cancel") as HTMLButtonElement;
-const studioSave = document.getElementById("studio-save") as HTMLButtonElement;
+const studioPopover = $id("studio-popover") as HTMLElement;
+const studioHint = $id("studio-hint") as HTMLElement;
+const studioAgentBar = $id("studio-agent-bar") as HTMLElement | null;
+const studioScopeBar = $id("studio-scope-bar") as HTMLElement | null;
+const studioHarnessSelect = $id("studio-harness-select") as HTMLSelectElement | null;
+const studioModelSelect = $id("studio-model-select") as HTMLSelectElement | null;
+const studioEffortSelect = $id("studio-effort-select") as HTMLSelectElement | null;
+const studioModeSelect = $id("studio-mode-select") as HTMLSelectElement | null;
+const studioCwdInput = $id("studio-cwd-input") as HTMLInputElement | null;
+const studioTextarea = $id("studio-textarea") as HTMLTextAreaElement;
+const studioDelete = $id("studio-delete") as HTMLButtonElement;
+const studioCancel = $id("studio-cancel") as HTMLButtonElement;
+const studioSave = $id("studio-save") as HTMLButtonElement;
 
 // Wire Pill
-const wirePill = document.getElementById("wire-pill") as HTMLElement;
-const wireRouteLabel = document.getElementById("wire-route-label") as HTMLElement;
-const wireMetaInfo = document.getElementById("wire-meta-info") as HTMLElement;
-const wireLiveBtn = document.getElementById("wire-live-btn") as HTMLButtonElement;
-const wireCloseBtn = document.getElementById("wire-close-btn") as HTMLButtonElement;
-const wireKindRow = document.getElementById("wire-kind-row") as HTMLElement;
-const wireKindDesc = document.getElementById("wire-kind-desc") as HTMLElement;
-const wireLabelInput = document.getElementById("wire-label-input") as HTMLInputElement;
-const wireAll = document.getElementById("wire-all") as HTMLInputElement;
+const wirePill = $id("wire-pill") as HTMLElement;
+const wireRouteLabel = $id("wire-route-label") as HTMLElement;
+const wireMetaInfo = $id("wire-meta-info") as HTMLElement;
+const wireLiveBtn = $id("wire-live-btn") as HTMLButtonElement;
+const wireCloseBtn = $id("wire-close-btn") as HTMLButtonElement;
+const wireKindRow = $id("wire-kind-row") as HTMLElement;
+const wireKindDesc = $id("wire-kind-desc") as HTMLElement;
+const wireLabelInput = $id("wire-label-input") as HTMLInputElement;
+const wireAll = $id("wire-all") as HTMLInputElement;
 /** Show all labels: this person's choice for this thought, in this browser (a view's reader keeps their own). */
 const labelsKey = () => `tinking:labels:${currentField}`;
-const wireDeleteBtn = document.getElementById("wire-delete-btn") as HTMLButtonElement;
-const wireReverseBtn = document.getElementById("wire-reverse-btn") as HTMLButtonElement;
-const wireArmBtn = document.getElementById("wire-arm-btn") as HTMLButtonElement;
-const wireSaveBtn = document.getElementById("wire-save-btn") as HTMLButtonElement;
+const wireDeleteBtn = $id("wire-delete-btn") as HTMLButtonElement;
+const wireReverseBtn = $id("wire-reverse-btn") as HTMLButtonElement;
+const wireArmBtn = $id("wire-arm-btn") as HTMLButtonElement;
+const wireSaveBtn = $id("wire-save-btn") as HTMLButtonElement;
 
 // Native <dialog> modals
-const mediaDialog = document.getElementById("media-dialog") as HTMLDialogElement;
-const mediaDialogTitle = document.getElementById("media-dialog-title") as HTMLElement;
-const mediaDialogClose = document.getElementById("media-dialog-close") as HTMLButtonElement;
-const mediaVoiceBtn = document.getElementById("media-voice-btn") as HTMLButtonElement | null;
-const mediaVideoBtn = document.getElementById("media-video-btn") as HTMLButtonElement | null;
-const mediaAppleNotesBtn = document.getElementById("media-apple-notes-btn") as HTMLButtonElement | null;
-const mediaUrlInput = document.getElementById("media-url-input") as HTMLInputElement;
-const mediaUrlSubmit = document.getElementById("media-url-submit") as HTMLButtonElement;
+const mediaDialog = $id("media-dialog") as HTMLDialogElement;
+const mediaDialogTitle = $id("media-dialog-title") as HTMLElement;
+const mediaDialogClose = $id("media-dialog-close") as HTMLButtonElement;
+const mediaVoiceBtn = $id("media-voice-btn") as HTMLButtonElement | null;
+const mediaVideoBtn = $id("media-video-btn") as HTMLButtonElement | null;
+const mediaAppleNotesBtn = $id("media-apple-notes-btn") as HTMLButtonElement | null;
+const mediaUrlInput = $id("media-url-input") as HTMLInputElement;
+const mediaUrlSubmit = $id("media-url-submit") as HTMLButtonElement;
 
-const lightboxDialog = document.getElementById("lightbox-dialog") as HTMLDialogElement;
-const lightboxCaption = document.getElementById("lightbox-caption") as HTMLElement;
-const lightboxImg = document.getElementById("lightbox-img") as HTMLImageElement;
-const lightboxClose = document.getElementById("lightbox-close") as HTMLButtonElement;
+const lightboxDialog = $id("lightbox-dialog") as HTMLDialogElement;
+const lightboxCaption = $id("lightbox-caption") as HTMLElement;
+const lightboxImg = $id("lightbox-img") as HTMLImageElement;
+const lightboxClose = $id("lightbox-close") as HTMLButtonElement;
 
-const docDialog = document.getElementById("doc-dialog") as HTMLDialogElement;
-const docDialogTitle = document.getElementById("doc-dialog-title") as HTMLElement;
-const docDownloadLink = document.getElementById("doc-download-link") as HTMLAnchorElement;
-const docDialogClose = document.getElementById("doc-dialog-close") as HTMLButtonElement;
-const docPreviewPre = document.getElementById("doc-preview-pre") as HTMLPreElement;
+const docDialog = $id("doc-dialog") as HTMLDialogElement;
+const docDialogTitle = $id("doc-dialog-title") as HTMLElement;
+const docDownloadLink = $id("doc-download-link") as HTMLAnchorElement;
+const docDialogClose = $id("doc-dialog-close") as HTMLButtonElement;
+const docPreviewPre = $id("doc-preview-pre") as HTMLPreElement;
 
-const transportBadge = document.getElementById("transport-badge") as HTMLElement;
+const transportBadge = $id("transport-badge") as HTMLElement;
 /** What the More menu's first line says: the Field's counts, its runs, its cost. */
 let statsLine = "";
 /** What the More menu offers besides its fixed rows (set from each snapshot). */
@@ -227,7 +229,7 @@ let stepsWaiting = 0;
 let runningAll = false;
 /** Why Run (everything) is off: nothing on the Field can run. */
 let runAllWhy = "";
-const toastEl = document.getElementById("toast") as HTMLElement;
+const toastEl = $id("toast") as HTMLElement;
 
 // ---- App State ----
 let currentField = "main";
@@ -531,7 +533,7 @@ function setSnapWireTarget(
     }
   }
   if (next && card) {
-    const other = spatialIndex.cardById.get(next.otherId);
+    const other = cardOf(next.otherId);
     if (other) {
       const oh = measuredCardHeights.get(other.id) || other.h || DEFAULT_CARD_H;
       const ch = cardH || measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H;
@@ -682,7 +684,7 @@ function maybeOfferSketchBoxPill(stroke: FieldStroke): void {
     };
     const updatedCards: Card[] = [];
     for (const cid of capturedIds) {
-      const c = spatialIndex.cardById.get(cid);
+      const c = cardOf(cid);
       if (c && !c.boxId) {
         c.boxId = boxId;
         updatedCards.push(c);
@@ -716,7 +718,7 @@ function maybeOfferSketchBoxPill(stroke: FieldStroke): void {
           }),
         );
         for (const c of updatedCards) {
-          const cur = spatialIndex.cardById.get(c.id);
+          const cur = cardOf(c.id);
           if (cur && cur.boxId !== boxId) {
             await transport.sync(
               withClientRev({
@@ -760,6 +762,9 @@ let spacePressed = false;
 let toastTimer: number | null = null;
 
 const spatialIndex = new ClientSpatialIndex();
+const cardOf = (id: string) => spatialIndex.cardById.get(id);
+const boxOf = (id: string) => spatialIndex.boxById.get(id);
+const wireOf = (id: string) => spatialIndex.wireById.get(id);
 let isMacroMode = false;
 let lastVisibleCardCount = 0;
 let viewportRaf: number | null = null;
@@ -978,7 +983,7 @@ function fewToLift(): boolean {
   const k = Math.max(1, camera.zoom) * (window.devicePixelRatio || 1);
   let bytes = 0, n = 0;
   for (const el of cardLayer.children) {
-    const c = spatialIndex.cardById.get((el as HTMLElement).dataset.cardId || "");
+    const c = cardOf((el as HTMLElement).dataset.cardId || "");
     if (c) bytes += c.w * (measuredCardHeights.get(c.id) ?? c.h) * k * k * 4;
     if (++n > 60 || bytes > 48 << 20) return false;
   }
@@ -1009,7 +1014,7 @@ function fitPictures(): void {
   if (pinch || touchPts.size || activeDrag) return fitPicturesSoon();
   const { x, y, zoom: z } = camera, w = viewportWidth, h = viewportHeight;
   for (const img of cardLayer.querySelectorAll<HTMLImageElement>("img[data-ps]")) {
-    const c = spatialIndex.cardById.get(img.closest<HTMLElement>(".field-card")?.dataset.cardId || "");
+    const c = cardOf(img.closest<HTMLElement>(".field-card")?.dataset.cardId || "");
     if (!c) continue;
     const l = x + c.x * z, t = y + c.y * z, r = l + c.w * z, b = t + (measuredCardHeights.get(c.id) ?? c.h) * z;
     const within = (m: number) => l < w * (1 + m) && r > -w * m && t < h * (1 + m) && b > -h * m;
@@ -1061,17 +1066,31 @@ window.addEventListener("tinking:camera", (e) => {
 });
 
 function animateCameraTo(target: CameraState, durationMs = FOCUS_ANIM_MS, onDone?: () => void): void {
-  if (cameraAnimRaf !== null) cancelAnimationFrame(cameraAnimRaf);
+  if (cameraAnimRaf !== null) {
+    cancelAnimationFrame(cameraAnimRaf);
+    cameraAnimRaf = null;
+  }
+  if (stillQuery.matches || durationMs <= 0) {
+    camera = { ...target };
+    applyCameraTransform();
+    renderAll();
+    onDone?.();
+    return;
+  }
   const start = { ...camera };
+  const zoomRatio = target.zoom / (start.zoom || 1);
+  const dz = target.zoom - start.zoom;
   const t0 = performance.now();
 
   const tick = (now: number) => {
     const rawT = Math.min(1, (now - t0) / durationMs);
     const t = 1 - Math.pow(1 - rawT, 3);
+    const zoom = Math.abs(dz) > 1e-4 ? start.zoom * Math.pow(zoomRatio, t) : start.zoom + dz * t;
+    const u = Math.abs(dz) > 1e-4 ? (zoom - start.zoom) / dz : t;
     camera = {
-      x: start.x + (target.x - start.x) * t,
-      y: start.y + (target.y - start.y) * t,
-      zoom: start.zoom + (target.zoom - start.zoom) * t,
+      x: start.x + (target.x - start.x) * u,
+      y: start.y + (target.y - start.y) * u,
+      zoom,
     };
     applyCameraTransform();
     if (rawT < 1) {
@@ -1080,7 +1099,7 @@ function animateCameraTo(target: CameraState, durationMs = FOCUS_ANIM_MS, onDone
     } else {
       cameraAnimRaf = null;
       renderAll();
-      if (onDone) onDone();
+      onDone?.();
     }
   };
   cameraAnimRaf = requestAnimationFrame(tick);
@@ -1092,10 +1111,42 @@ let viewportSettleTimer: number | null = null;
 // What the hand is carrying is lifted onto a sheet of its own, so moving it moves a finished picture
 // and nothing is drawn again: not the thing, and not the board under it. It is set down on release.
 const lifted = new Set<HTMLElement>();
+const dragTranslated = new Set<HTMLElement>();
 function lift(el: HTMLElement): void {
   if (flat || lifted.has(el)) return;
   lifted.add(el);
   el.style.willChange = "transform";
+}
+function dragTranslate(el: HTMLElement, x: number, y: number): void {
+  const bx = parseFloat(el.style.left) || 0;
+  const by = parseFloat(el.style.top) || 0;
+  el.style.translate = `${x - bx}px ${y - by}px`;
+  dragTranslated.add(el);
+  lift(el);
+}
+function flushDragTranslates(): void {
+  if (!dragTranslated.size) return;
+  for (const el of dragTranslated) {
+    el.style.translate = "";
+    const cid = el.dataset.cardId;
+    const bid = el.dataset.boxId;
+    const node = cid ? cardOf(cid) : bid ? boxOf(bid) : undefined;
+    if (node) {
+      el.style.left = `${node.x}px`;
+      el.style.top = `${node.y}px`;
+    }
+  }
+  dragTranslated.clear();
+}
+function syncMoveCard(c: Card, extra?: Partial<SyncPayload>, delayMs?: number): void {
+  scheduleCoalescedSync(
+    `card:${c.id}`,
+    { action: "move_card", field: currentField, cardId: c.id, x: c.x, y: c.y, w: c.w, h: c.h, ...extra },
+    delayMs,
+  );
+}
+function syncMoveBox(b: Box): void {
+  scheduleCoalescedSync(`box:${b.id}`, { action: "move_box", field: currentField, boxId: b.id, x: b.x, y: b.y, w: b.w, h: b.h });
 }
 function setDown(): void {
   for (const el of lifted) el.style.willChange = "";
@@ -1277,7 +1328,7 @@ function optimisticRemoveBox(boxId: string): void {
   const members = spatialIndex.membersByBoxId.get(boxId);
   if (members) {
     for (const cid of members) {
-      const c = spatialIndex.cardById.get(cid);
+      const c = cardOf(cid);
       if (c) c.boxId = null;
     }
   }
@@ -1320,7 +1371,7 @@ function optimisticRemoveWire(wireId: string): void {
 function keepHeld(cards: Card[] | undefined, boxes: Box[] | undefined): void {
   const held = new Map<string, { x: number; y: number; w?: number; h?: number }>();
   const d = activeDrag;
-  const mine = (id: string) => spatialIndex.cardById.get(id) ?? spatialIndex.boxById.get(id);
+  const mine = (id: string) => cardOf(id) ?? boxOf(id);
   if (d && (d.kind === "card" || d.kind === "resize_card")) held.set(d.cardId, mine(d.cardId)!);
   if (d && (d.kind === "box" || d.kind === "resize_box")) {
     held.set(d.boxId, mine(d.boxId)!);
@@ -1457,7 +1508,7 @@ const handlers: ConstructorParameters<typeof FieldTransport>[0] = {
     onConnection(ok, why) {
       transportBadge.textContent = why ?? (__SITE__ && LIVE ? "Offline. Your changes are sent when the connection is back." : "Offline. Changes may not save.");
       transportBadge.classList.toggle("hidden", ok);
-      document.getElementById("pill-bottom-left")?.classList.toggle("has-problem", !ok);
+      $id("pill-bottom-left")?.classList.toggle("has-problem", !ok);
     },
 };
 const transport = new FieldTransport(
@@ -1478,7 +1529,7 @@ const renderHandlers: RenderHandlers = {
   onAddAgain(cardId, att) {
     // A file the Tink names that never arrived: the one picked goes into the same Tink, where the old one was.
     chooseFiles(async ([f]) => {
-      const was = spatialIndex.cardById.get(cardId);
+      const was = cardOf(cardId);
       if (!f || !was) return;
       try {
         const snap = await transport.uploadAsset({ field: currentField, filename: f.name, mimeType: f.type || att.mimeType, base64Data: await fileToBase64(f), cardId });
@@ -1674,7 +1725,7 @@ const renderHandlers: RenderHandlers = {
   },
   onToggleTodo(cardId, lineIndex) {
     // Optimistic instant toggle (0ms)
-    const card = spatialIndex.cardById.get(cardId);
+    const card = cardOf(cardId);
     if (card) {
       const lines = card.text.split("\n");
       if (lines[lineIndex] !== undefined) {
@@ -1770,7 +1821,7 @@ const renderHandlers: RenderHandlers = {
   },
 
   onSetBox(boxId, patch) {
-    const box = spatialIndex.boxById.get(boxId);
+    const box = boxOf(boxId);
     if (box) {
       // Optimistic: the box shows the change at once; the engine's reply confirms it.
       if (patch.title !== undefined) box.title = patch.title;
@@ -1819,7 +1870,7 @@ const renderHandlers: RenderHandlers = {
         }
         spatialIndex.updateBoxCollapse(box);
         if (selectedWireId) {
-          const sw = spatialIndex.wireById.get(selectedWireId);
+          const sw = wireOf(selectedWireId);
           if (sw && spatialIndex.isWireHiddenByCollapse(sw)) {
             selectedWireId = null;
             closeWirePill(false);
@@ -1835,7 +1886,7 @@ const renderHandlers: RenderHandlers = {
   },
   onSaveBoxBlueprint: (boxId) => openSaveBlueprint({ boxId }),
   onFocusBox(boxId) {
-    const box = spatialIndex.boxById.get(boxId);
+    const box = boxOf(boxId);
     if (!box) return;
     if (box.collapsed) {
       renderHandlers.onSetBox(boxId, { collapsed: false });
@@ -1854,7 +1905,7 @@ const renderHandlers: RenderHandlers = {
     const zoom = clampZoom(Math.min(1.15, availW / Math.max(120, box.w), availH / Math.max(88, box.h)));
     const targetX = v.width / 2 - (box.x + box.w / 2) * zoom;
     const targetY = (padTop + v.height - padBottom) / 2 - (box.y + box.h / 2) * zoom;
-    animateCameraTo({ zoom, x: targetX, y: targetY }, stillQuery.matches ? 0 : 320);
+    animateCameraTo({ zoom, x: targetX, y: targetY }, 320);
   },
   onSelectWire(wireId, clientX, clientY) {
     // The first press selects (a phone's dock then offers its kind, Reverse and Delete); a press on the wire
@@ -1904,7 +1955,7 @@ const renderHandlers: RenderHandlers = {
       const prev = measuredCardHeights.get(cardId);
       if (prev !== el.offsetHeight) {
         measuredCardHeights.set(cardId, el.offsetHeight);
-        const c = spatialIndex.cardById.get(cardId);
+        const c = cardOf(cardId);
         if (c) spatialIndex.updateCardPosition(c, el.offsetHeight);
         renderWires(wireLayer, buildRenderState(), renderHandlers);
         positionCardActionBar();
@@ -1920,7 +1971,7 @@ const renderHandlers: RenderHandlers = {
   },
   onRunCard(cardId: string) {
     // A cloud Field's owner asks the owner's computer (its runner); a member can run their own Tinks on their own computer too.
-    const card = spatialIndex.cardById.get(cardId);
+    const card = cardOf(cardId);
     const memberOwnRun = Boolean(
       __SITE__ &&
         LIVE &&
@@ -1964,7 +2015,7 @@ const renderHandlers: RenderHandlers = {
   },
   onFollowUp(cardId: string, followUp: string) {
     if (__SITE__) {
-      const card = spatialIndex.cardById.get(cardId);
+      const card = cardOf(cardId);
       const isMemberOwn = Boolean(LIVE && liveInfo.role === "member" && liveInfo.me && card?.author === `agent:${liveInfo.me}`);
       if (!LIVE || (isMember() && !isMemberOwn)) return openInstallDialog();
       const clean = followUp.trim();
@@ -1997,7 +2048,7 @@ const renderHandlers: RenderHandlers = {
       .catch((e) => showToast(String(e)));
   },
   onChatSend(cardId, message, opts) {
-    const card = spatialIndex.cardById.get(cardId);
+    const card = cardOf(cardId);
     const clean = message.trim();
     if (!card) return;
     if (clean) chatPinnedBottom.set(cardId, true);
@@ -2193,7 +2244,7 @@ const renderHandlers: RenderHandlers = {
       .catch((e) => showToast(String(e)));
   },
   onJumpToPdfQuoteSource(quote) {
-    let source = quote.sourceCardId ? spatialIndex.cardById.get(quote.sourceCardId) : undefined;
+    let source = quote.sourceCardId ? cardOf(quote.sourceCardId) : undefined;
     if (!source && quote.assetId) {
       source = snapshot.doc.cards.find(
         (c) =>
@@ -2249,7 +2300,7 @@ if (__SITE__ && viewing) lockHandlers(renderHandlers);
 
 /** Site build: this card would need the person's computer to run. */
 function needsComputer(cardId: string): boolean {
-  const card = spatialIndex.cardById.get(cardId);
+  const card = cardOf(cardId);
   const parsed = snapshot.parsed[cardId];
   return Boolean(card && parsed && runsOnComputer(parsed.kind, parsed));
 }
@@ -2328,7 +2379,7 @@ function engineHasUx(): boolean {
 /** The anchor Tink of the open thought: the one chosen, or the oldest. */
 function anchorCard(): Card | undefined {
   const id = anchorIdOf(snapshot.doc);
-  return id ? spatialIndex.cardById.get(id) ?? snapshot.doc.cards.find((c) => c.id === id) : undefined;
+  return id ? cardOf(id) ?? snapshot.doc.cards.find((c) => c.id === id) : undefined;
 }
 
 /** The thought's heading: its anchor's face (point 23); with no Tinks yet, "Empty thought". Never a typed name. */
@@ -2743,7 +2794,7 @@ function syncViewportDomOrMacro(): void {
     const promotedCards: Card[] = [];
     for (const id of promotedIds) {
       if (spatialIndex.collapsedBoxOfCard(id)) continue;
-      const c = spatialIndex.cardById.get(id);
+      const c = cardOf(id);
       if (c) promotedCards.push(c);
     }
 
@@ -2775,17 +2826,17 @@ function syncViewportDomOrMacro(): void {
     for (let i = 0; i < q.cards.length; i++) detailCardMap.set(q.cards[i].id, q.cards[i]);
     for (const id of selectedCardIds) {
       if (spatialIndex.collapsedBoxOfCard(id)) continue;
-      const c = spatialIndex.cardById.get(id);
+      const c = cardOf(id);
       if (c) detailCardMap.set(id, c);
     }
     if (focusedCardId && !spatialIndex.collapsedBoxOfCard(focusedCardId)) {
-      const c = spatialIndex.cardById.get(focusedCardId);
+      const c = cardOf(focusedCardId);
       if (c) detailCardMap.set(focusedCardId, c);
     }
     if (snapshot.activeDispatches && snapshot.activeDispatches.length > 0) {
       for (const id of snapshot.activeDispatches) {
         if (spatialIndex.collapsedBoxOfCard(id)) continue;
-        const c = spatialIndex.cardById.get(id);
+        const c = cardOf(id);
         if (c && snapshot.parsed[id]?.kind === "chat") detailCardMap.set(id, c);
       }
     }
@@ -2839,6 +2890,7 @@ function syncViewportDomOrMacro(): void {
 }
 
 function renderAll(): void {
+  flushDragTranslates();
   applyBackdrop();
   updateFieldButton();
   syncViewportDomOrMacro();
@@ -2847,7 +2899,7 @@ function renderAll(): void {
   updateHudActions();
   positionCardActionBar();
   if (selectedWireId) {
-    const activeWire = spatialIndex.wireById.get(selectedWireId);
+    const activeWire = wireOf(selectedWireId);
     if (!activeWire) {
       closeWirePill(false);
     } else if (document.activeElement !== wireLabelInput) {
@@ -2863,7 +2915,7 @@ function renderAll(): void {
       `[data-card-id="${CSS.escape(focusedCardId)}"] .term-focus-input`,
     );
     if (input && document.activeElement !== input) {
-      input.focus();
+      input.focus({ preventScroll: true });
     }
   }
 }
@@ -2908,7 +2960,7 @@ function applyCardTextStyleChange(card: Card, next: TextStyle | undefined): void
 function setStudioTs(next: TextStyle | undefined): void {
   studioTextStyle = next;
   if (studioCardId) {
-    const c = spatialIndex.cardById.get(studioCardId);
+    const c = cardOf(studioCardId);
     if (c) {
       const m = { ...(c.meta ?? {}) };
       if (next) m.textStyle = next;
@@ -2994,7 +3046,7 @@ const editorStyle: StyleSrc = {
   color: () => studioColor,
   paint(c) {
     studioColor = c;
-    const card = studioCardId ? spatialIndex.cardById.get(studioCardId) : undefined;
+    const card = studioCardId ? cardOf(studioCardId) : undefined;
     if (card) {
       card.color = c;
       renderAll();
@@ -3014,12 +3066,12 @@ const editorStyle: StyleSrc = {
   back: studioTextarea,
 };
 const studioStyleBtn = h("button", { type: "button", class: "btn", id: "studio-style", text: "Style", "aria-haspopup": "dialog", "aria-expanded": "false" });
-document.getElementById("studio-cancel")?.before(studioStyleBtn);
+$id("studio-cancel")?.before(studioStyleBtn);
 studioStyleBtn.addEventListener("click", () => openStyle(editorStyle, studioStyleBtn));
 
 /** A Tink on the Field: each choice is saved at once. */
 function cardStyle(id: string, back: HTMLElement | null): StyleSrc {
-  const card = () => spatialIndex.cardById.get(id);
+  const card = () => cardOf(id);
   const parsed = snapshot.parsed[id];
   const c0 = card();
   return {
@@ -3289,7 +3341,7 @@ function draftScope(text: string): { scope: CardScope; wiredIn: number } {
         }).hits.length
       : wiredIn;
   if (transitiveCount > 0) wiredIn = transitiveCount;
-  const card = id ? spatialIndex.cardById.get(id) : null;
+  const card = id ? cardOf(id) : null;
   const boxId =
     card?.boxId ??
     (studioIsNewDraft
@@ -3325,7 +3377,7 @@ function syncStudioScopeBar(scope: CardScope | undefined, wiredIn: number): void
     studioScopeBar.classList.add("hidden");
     return;
   }
-  const card = studioCardId ? spatialIndex.cardById.get(studioCardId) : undefined;
+  const card = studioCardId ? cardOf(studioCardId) : undefined;
   const boxId = scope.boxId ?? null;
   const others = (n: number) => Math.max(0, n - (card ? 1 : 0));
   const fieldCount = others(spatialIndex.cardById.size);
@@ -3505,7 +3557,7 @@ function openStudioCommon(text: string, hasDraft: boolean): void {
   // A phone's editor opens under the top bar, where its keyboard never covers it: the browser has no reason
   // to scroll the page when the keyboard comes. Back closes it as Escape does, the words kept as a draft.
   if (dock?.on()) {
-    studioPopover.style.top = `${(document.getElementById("pill-top-left")?.getBoundingClientRect().bottom ?? 52) + 8}px`;
+    studioPopover.style.top = `${($id("pill-top-left")?.getBoundingClientRect().bottom ?? 52) + 8}px`;
     watchStudio();
   }
   studioTextarea.focus({ preventScroll: true });
@@ -3661,7 +3713,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
 
   if (!save) {
     if (editId && (color !== origColor || tsChanged)) {
-      const c = spatialIndex.cardById.get(editId);
+      const c = cardOf(editId);
       if (c) {
         c.color = origColor;
         const m = { ...(c.meta ?? {}) };
@@ -3678,8 +3730,8 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
   }
   storeDraft(key, null);
 
-  // Discard empty or untouched preset new drafts cleanly
-  if (isNew && (!trimmed || (preset && trimmed === preset))) {
+  // Discard empty or untouched preset new drafts cleanly (allow bare `/browser` so clicking Browser -> Save opens an empty browser Tink)
+  if (isNew && (!trimmed || (preset && trimmed === preset && !/^\/browser$/i.test(trimmed)))) {
     return;
   }
 
@@ -3891,24 +3943,29 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
           : [];
     const preAssignedId = autoContextSources.length > 0 ? `card_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` : undefined;
     if (preAssignedId) awaitingAutoWire = null;
+    const browserSpecNew = extractBrowserCardSpec(effectiveText);
     const initW =
       overrideW ??
-      (cmdKind === "shell"
-        ? Math.max(pos.w, DEFAULT_TERM_W)
-        : cmdKind === "agent"
-          ? Math.max(pos.w, DEFAULT_AGENT_W)
-          : cmdKind === "chat"
-            ? Math.max(pos.w, DEFAULT_CHAT_W)
-            : pos.w);
+      (browserSpecNew
+        ? Math.max(pos.w, browserSpecNew.vp === "mobile" ? 420 : browserSpecNew.vp === "tablet" ? 800 : 560)
+        : cmdKind === "shell"
+          ? Math.max(pos.w, DEFAULT_TERM_W)
+          : cmdKind === "agent"
+            ? Math.max(pos.w, DEFAULT_AGENT_W)
+            : cmdKind === "chat"
+              ? Math.max(pos.w, DEFAULT_CHAT_W)
+              : pos.w);
     const initH =
       overrideH ??
-      (cmdKind === "shell"
-        ? Math.max(pos.h, DEFAULT_TERM_H)
-        : cmdKind === "agent"
-          ? Math.max(pos.h, DEFAULT_AGENT_H)
-          : cmdKind === "chat"
-            ? Math.max(pos.h, DEFAULT_CHAT_H)
-            : pos.h);
+      (browserSpecNew
+        ? Math.max(pos.h, browserSpecNew.vp === "mobile" ? 600 : 460)
+        : cmdKind === "shell"
+          ? Math.max(pos.h, DEFAULT_TERM_H)
+          : cmdKind === "agent"
+            ? Math.max(pos.h, DEFAULT_AGENT_H)
+            : cmdKind === "chat"
+              ? Math.max(pos.h, DEFAULT_CHAT_H)
+              : pos.h);
     const placeX =
       wireToConnect?.toSide === "right"
         ? Math.round(wireToConnect.dropX - initW)
@@ -3972,7 +4029,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
         if (initialChatMsg && created) {
           renderHandlers.onChatSend(created.id, initialChatMsg, { askAi: true });
         }
-        if (autoLookupAppleNoteQuery && created && transport.mode !== "browser") {
+        if (!__SITE__ && autoLookupAppleNoteQuery && created && transport.mode !== "browser") {
           const q = autoLookupAppleNoteQuery;
           void rare().then((r) => r.hydrateAppleNote(appleApi(), created.id, q), () => {});
         }
@@ -3987,7 +4044,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
         .sync(withClientRev(based({ action: "delete_card", field: currentField, cardId: editId }, origText)))
         .catch((e) => showToast(String(e)));
     } else {
-      const existing = spatialIndex.cardById.get(editId);
+      const existing = cardOf(editId);
       // A live Field: the edit goes with the text it was begun on, and the Field keeps both when someone
       // else changed it meanwhile (it says so); deleted meanwhile, it comes back where it stood (live-engine.ts).
       if (existing) {
@@ -4063,11 +4120,11 @@ const WIRE_KIND_DESCRIPTIONS: Record<WireKind, string> = {
 };
 
 function getNodeDisplayName(nodeId: string): string {
-  const box = spatialIndex.boxById.get(nodeId);
+  const box = boxOf(nodeId);
   if (box) return `Box: ${box.title || box.id}`;
   const parsed = snapshot.parsed[nodeId];
   if (parsed?.title) return parsed.title;
-  const card = spatialIndex.cardById.get(nodeId);
+  const card = cardOf(nodeId);
   if (card) return card.text.split(/\r?\n/)[0]?.slice(0, 28) || card.id;
   return nodeId;
 }
@@ -4116,7 +4173,7 @@ function refreshWirePillUI(wire: Wire): void {
 }
 
 function openWirePill(wireId: string, clientX: number, clientY: number): void {
-  const wire = spatialIndex.wireById.get(wireId);
+  const wire = wireOf(wireId);
   if (!wire) return;
 
   wirePillKind = wire.kind;
@@ -4139,7 +4196,7 @@ function renderWireKindChips(): void {
     btn.setAttribute("aria-label", `Wire kind ${kind}`);
     btn.addEventListener("click", () => {
       wirePillKind = kind;
-      const wire = selectedWireId ? spatialIndex.wireById.get(selectedWireId) : undefined;
+      const wire = selectedWireId ? wireOf(selectedWireId) : undefined;
       if (wire) {
         if (wire.fromId === wire.toId && kind !== "loop") {
           showToast("Self-wires require loop kind");
@@ -4182,7 +4239,7 @@ function renderWireKindChips(): void {
 
 function reverseSelectedWire(): void {
   if (!selectedWireId) return;
-  const wire = spatialIndex.wireById.get(selectedWireId);
+  const wire = wireOf(selectedWireId);
   if (!wire) return;
   if (spatialIndex.boxById.has(wire.fromId)) {
     showToast("Box wires always flow from a Box into a Tink");
@@ -4233,7 +4290,7 @@ function reverseSelectedWire(): void {
 
 function closeWirePill(saveDirtyLabel = false): void {
   if (saveDirtyLabel && selectedWireId) {
-    const wire = spatialIndex.wireById.get(selectedWireId);
+    const wire = wireOf(selectedWireId);
     const nextLabel = wireLabelInput.value.trim();
     if (wire && (wire.label !== nextLabel || wire.kind !== wirePillKind)) {
       wire.kind = wirePillKind;
@@ -4399,7 +4456,7 @@ async function submitUrlToCanvas(
   } catch (e) {
     // Fallback if remote server blocked unfurl fetch: still place the link Tink cleanly on the Field!
     try {
-      const existing = opts.cardId ? spatialIndex.cardById.get(opts.cardId) : undefined;
+      const existing = opts.cardId ? cardOf(opts.cardId) : undefined;
       await transport.sync(
         withClientRev({
           action: "put_card",
@@ -4420,7 +4477,12 @@ async function submitUrlToCanvas(
   }
 }
 
-// ---- Terminal Focus Mode ----
+// ---- Terminal & Fullscreen Focus Mode ----
+function resetViewportScroll(): void {
+  viewport.scrollLeft = 0;
+  viewport.scrollTop = 0;
+  if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+}
 function enterFocusMode(card: Card): void {
   closeStudio(false);
   closeWirePill();
@@ -4431,22 +4493,24 @@ function enterFocusMode(card: Card): void {
   selectedCardIds.clear();
   selectedCardIds.add(card.id);
   const fk = snapshot.parsed[card.id]?.kind;
-  const isBrowserFs = Boolean(extractBrowserCardSpec(card.text));
-  if (fk === "chat" || fk === "shell" || isBrowserFs) {
-    if (!__SITE__ && !document.getElementById("fs-chat-css")) {
-      const s = document.createElement("style");
-      s.id = "fs-chat-css";
-      s.textContent = `body.fs #world{display:block!important;transform:none!important;inset:0;width:100%;height:100%;z-index:220}body.fs #card-layer{display:block!important;inset:0;width:100%;height:100%}body.fs #macro-canvas,body.fs #box-layer,body.fs #wire-layer,body.fs #wire-ends,body.fs #ink-layer,body.fs #phone-row,body.fs #phone-kinds,body.fs .corner-pill,body.fs #presence-chips,body.fs #focus-banner,body.fs .field-card:not(.focused-card),body.fs .resize-handle{display:none!important}body.fs .kind-chat.focused-card,body.fs .kind-shell.focused-card{position:fixed!important;inset:0!important;left:0!important;top:0!important;transform:none!important;width:100%!important;height:100dvh!important;max-width:none!important;max-height:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:var(--bg-canvas)!important;color:var(--text-primary)!important;z-index:225}body.fs .chat-card-header,body.fs .kind-shell.focused-card .card-head{padding:calc(10px + env(safe-area-inset-top)) 18px 10px;cursor:default;background:var(--bg-surface);border-bottom:1px solid var(--border-subtle)}body.fs .chat-transcript{width:100%;max-width:780px;margin:0 auto;padding:24px 20px 28px;gap:18px;-webkit-overflow-scrolling:touch}body.fs .chat-composer{width:100%;max-width:780px;margin:0 auto;border-top:0;background:transparent;padding:8px 18px calc(14px + env(safe-area-inset-bottom))}body.fs .chat-composer-input{padding:11px 16px;border-radius:22px;font-size:15px;max-height:160px}body.fs .chat-send-btn,body.fs .chat-ai-btn{width:40px;height:40px}body.fs .kind-shell.focused-card .term-face{flex:1;max-height:none;padding:16px 20px;font-size:13.5px;background:var(--bg-canvas);color:var(--text-primary)}body.fs .kind-shell.focused-card .term-focus-bar{padding:10px 16px calc(12px + env(safe-area-inset-bottom));background:var(--bg-surface);border-top:1px solid var(--border-subtle);border-radius:0}body.fs .kind-shell.focused-card .term-focus-input{color:var(--text-primary);font-size:14px}body.fs .kind-shell.focused-card .term-focus-prompt{color:var(--accent-text)}body.fs .kind-shell.focused-card .term-focus-hint{color:var(--text-muted)}@media (max-width:719px){body.fs .chat-transcript{padding:14px 12px 20px}body.fs .chat-msg-row{max-width:92%}body.fs .chat-composer{padding:6px 10px calc(10px + env(safe-area-inset-bottom))}body.fs .chat-composer-input,body.fs .kind-shell.focused-card .term-focus-input{font-size:16px}body.fs .chat-icon-btn{width:38px;height:38px;font-size:16px}}`;
-      document.head.appendChild(s);
-    }
+  const browserSpec = extractBrowserCardSpec(card.text);
+  if (fk === "chat" || fk === "shell" || browserSpec) {
+    resetViewportScroll();
+    cardLayer.classList.remove("zooming", "far");
     document.body.classList.add("fs");
     renderAll();
+    resetViewportScroll();
+    const escId = CSS.escape(card.id);
     const inp = cardLayer.querySelector<HTMLElement>(
       fk === "chat"
-        ? `textarea[data-chat-composer="${CSS.escape(card.id)}"]`
-        : `[data-card-id="${CSS.escape(card.id)}"] .term-focus-input`,
+        ? `textarea[data-chat-composer="${escId}"]`
+        : fk === "shell"
+          ? `[data-card-id="${escId}"] .term-focus-input`
+          : !browserSpec?.url
+            ? `[data-card-id="${escId}"] .fw-browser-url`
+            : `[data-card-id="${escId}"] .fw-browser-focus-btn`,
     );
-    if (inp && !(inp as HTMLInputElement).disabled) inp.focus();
+    if (inp && !(inp as HTMLInputElement).disabled) inp.focus({ preventScroll: true });
     return;
   }
   focusBanner.classList.add("show");
@@ -4468,7 +4532,7 @@ function enterFocusMode(card: Card): void {
       const input = cardLayer.querySelector<HTMLInputElement>(
         `[data-card-id="${CSS.escape(card.id)}"] .term-focus-input`,
       );
-      if (input) input.focus();
+      if (input) input.focus({ preventScroll: true });
     },
   );
 }
@@ -4477,6 +4541,7 @@ function exitFocusMode(): void {
   if (!focusedCardId) return;
   const wasFs = document.body.classList.contains("fs");
   document.body.classList.remove("fs");
+  resetViewportScroll();
   const restore = preFocusCamera;
   focusedCardId = null;
   preFocusCamera = null;
@@ -4486,6 +4551,7 @@ function exitFocusMode(): void {
       camera = { ...restore };
       applyCameraTransform();
       renderAll();
+      resetViewportScroll();
     } else {
       animateCameraTo(restore, FOCUS_ANIM_MS);
     }
@@ -4649,7 +4715,7 @@ function inkDown(e: PointerEvent, finger: boolean): boolean {
   const mode = corner || (inside && (hit ? selectedInk.has(hit.id) : !onThing) ? "move" : hit ? "tap" : onThing ? null : (e.shiftKey && !finger) || sketchSelect ? "box" : null);
   if (!mode) return false;
   const cards = mode === "move" ? [...selectedCardIds].flatMap((id) => {
-    const c = spatialIndex.cardById.get(id);
+    const c = cardOf(id);
     return c && !c.locked ? [{ id, x: c.x, y: c.y }] : [];
   }) : [];
   activeDrag = { kind: "ink", mode, sx: pt.x, sy: pt.y, cx: e.clientX, cy: e.clientY, orig: selInk(), cards, b, tap: hit?.id, shift: e.shiftKey, finger: e.pointerType === "touch", moved: false };
@@ -4679,24 +4745,30 @@ function inkMove(d: Extract<DragState, { kind: "ink" }>, e: PointerEvent): void 
       const hit = hitsBox({ x: c.x, y: c.y, w: c.w, h: measuredCardHeights.get(c.id) || c.h || DEFAULT_CARD_H }, m);
       el.classList.toggle("selected", hit || (d.shift && selectedCardIds.has(c.id)));
     }
+    for (const b of spatialIndex.boxById.values()) {
+      if (!b.collapsed) continue;
+      const bel = getMountedBoxEl(b.id);
+      if (bel) bel.classList.toggle("selected", hitsBox({ x: b.x, y: b.y, w: b.w, h: b.h }, m) || (d.shift && selectedBoxId === b.id));
+    }
     return renderFieldInkNow();
   }
   const next = d.mode === "move" ? inkMoved(d.orig, dx, dy) : inkMoved(d.orig, 0, 0, d.b!, d.mode, growth(d.b!, d.mode, pt.x, pt.y));
   const by = new Map(next.map((x) => [x.id, x]));
   snapshot.doc.strokes = (snapshot.doc.strokes ?? []).map((x) => by.get(x.id) ?? x);
   for (const o of d.cards) {
-    const c = spatialIndex.cardById.get(o.id), el = getMountedCardEl(o.id);
+    const c = cardOf(o.id), el = getMountedCardEl(o.id);
     if (!c) continue;
     c.x = Math.round(o.x + dx);
     c.y = Math.round(o.y + dy);
     spatialIndex.updateCardPosition(c, measuredCardHeights.get(c.id) || c.h);
-    if (el) (el.style.left = `${c.x}px`), (el.style.top = `${c.y}px`);
+    if (el) dragTranslate(el, c.x, c.y);
   }
   if (d.cards.length) updateIncidentWireDom(wireLayer, spatialIndex.drainChangedWires(), buildRenderState(), renderHandlers);
   renderFieldInkNow();
 }
 
 function inkUp(d: Extract<DragState, { kind: "ink" }>): void {
+  flushDragTranslates();
   const all = snapshot.doc.strokes ?? [];
   if (!d.moved && d.mode !== "box") {
     const hit = all.find((x) => x.id === d.tap);
@@ -4710,7 +4782,7 @@ function inkUp(d: Extract<DragState, { kind: "ink" }>): void {
     }
   } else if (d.mode === "box") {
     const m = d.now;
-    if (!d.shift) (selectedInk.clear(), selectedCardIds.clear());
+    if (!d.shift) (selectedInk.clear(), selectedCardIds.clear(), (selectedBoxId = null));
     if (m && d.moved) {
       for (const x of all) if (hitsBox(inkBounds([x])!, m)) for (const id of groupOf(all, x)) selectedInk.add(id);
       for (const c of spatialIndex.cardById.values()) {
@@ -4719,23 +4791,29 @@ function inkUp(d: Extract<DragState, { kind: "ink" }>): void {
         }
       }
       const hitCollapsedBoxes: string[] = [];
+      const hitEmptyBoxes: string[] = [];
       for (const b of spatialIndex.boxById.values()) {
         if (hitsBox({ x: b.x, y: b.y, w: b.w, h: b.h }, m)) {
           if (b.collapsed) hitCollapsedBoxes.push(b.id);
           const mems = spatialIndex.membersByBoxId.get(b.id);
-          if (mems) for (const cid of mems) selectedCardIds.add(cid);
+          if (mems && mems.size > 0) for (const cid of mems) selectedCardIds.add(cid);
+          else hitEmptyBoxes.push(b.id);
         }
       }
       if (hitCollapsedBoxes.length === 1 && selectedCardIds.size === (spatialIndex.membersByBoxId.get(hitCollapsedBoxes[0]!)?.size ?? 0)) {
         selectedCardIds.clear();
         selectedBoxId = hitCollapsedBoxes[0]!;
+      } else if (selectedCardIds.size === 0 && hitEmptyBoxes.length === 1) {
+        selectedBoxId = hitEmptyBoxes[0]!;
+      } else if (selectedCardIds.size > 0) {
+        selectedBoxId = null;
       }
     }
   } else if (d.moved) {
     putInk(selInk());
     for (const o of d.cards) {
-      const c = spatialIndex.cardById.get(o.id);
-      if (c) scheduleCoalescedSync(`card:${c.id}`, { action: "move_card", field: currentField, cardId: c.id, x: c.x, y: c.y, w: c.w, h: c.h });
+      const c = cardOf(o.id);
+      if (c) syncMoveCard(c);
     }
   }
   renderAll();
@@ -5036,6 +5114,7 @@ function placeCard(card: Card, x: number, y: number): void {
   spatialIndex.updateCardPosition(card, measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H);
   const el = getMountedCardEl(card.id);
   if (el) {
+    el.style.translate = "";
     el.style.left = `${x}px`;
     el.style.top = `${y}px`;
   }
@@ -5048,7 +5127,7 @@ const viewHomes = new Map<string, { x: number; y: number }>();
 
 /** A shared Field's Tink, let go: it glides back to its place (260 ms) and is set down. */
 function glideHome(cardId: string): void {
-  const card = spatialIndex.cardById.get(cardId);
+  const card = cardOf(cardId);
   const home = viewHomes.get(cardId);
   const el = getMountedCardEl(cardId);
   if (!card || !home) {
@@ -5128,33 +5207,52 @@ function abandonDrag(): void {
   wireTargetCardId = null;
   wireTargetSide = null;
   setDown();
+  flushDragTranslates();
   if (!drag) return;
   if (drag.kind === "card") {
     window.clearTimeout(drag.wait);
     getMountedCardEl(drag.cardId)?.classList.remove("tk-lift");
-    const card = spatialIndex.cardById.get(drag.cardId);
+    const card = cardOf(drag.cardId);
     const home = viewHomes.get(drag.cardId);
     viewHomes.delete(drag.cardId);
     getMountedCardEl(drag.cardId)?.classList.remove("tk-held");
     if (card) placeCard(card, home?.x ?? drag.origX, home?.y ?? drag.origY);
-  } else if (drag.kind === "box") {
-    const box = spatialIndex.boxById.get(drag.boxId);
-    if (box) {
-      box.x = drag.origX;
-      box.y = drag.origY;
-      const el = getMountedBoxEl(box.id);
-      if (el) {
-        el.style.left = `${box.x}px`;
-        el.style.top = `${box.y}px`;
+    for (const o of drag.others ?? []) {
+      const oc = cardOf(o.id);
+      if (oc) placeCard(oc, o.x, o.y);
+    }
+    for (const ob of drag.otherBoxes ?? []) {
+      const b = boxOf(ob.id);
+      if (b) {
+        b.x = ob.x;
+        b.y = ob.y;
+        const bel = getMountedBoxEl(b.id);
+        if (bel) (bel.style.left = `${b.x}px`), (bel.style.top = `${b.y}px`);
+        spatialIndex.updateBoxPosition(b, [], measuredCardHeights);
       }
-      for (const m of drag.memberOrigs) {
-        const c = spatialIndex.cardById.get(m.id);
+    }
+  } else if (drag.kind === "box") {
+    const restoreBox = (id: string, x: number, y: number, mems: Array<{ id: string; x: number; y: number }>) => {
+      const b = boxOf(id);
+      if (!b) return;
+      b.x = x;
+      b.y = y;
+      const el = getMountedBoxEl(b.id);
+      if (el) (el.style.left = `${b.x}px`), (el.style.top = `${b.y}px`);
+      for (const m of mems) {
+        const c = cardOf(m.id);
         if (c) placeCard(c, m.x, m.y);
       }
-      spatialIndex.updateBoxPosition(box, [], measuredCardHeights);
+      spatialIndex.updateBoxPosition(b, [], measuredCardHeights);
+    };
+    restoreBox(drag.boxId, drag.origX, drag.origY, drag.memberOrigs);
+    for (const ob of drag.otherBoxes ?? []) restoreBox(ob.id, ob.x, ob.y, ob.memberOrigs);
+    for (const ec of drag.extraCards ?? []) {
+      const c = cardOf(ec.id);
+      if (c) placeCard(c, ec.x, ec.y);
     }
   } else if (drag.kind === "resize_card") {
-    const card = spatialIndex.cardById.get(drag.cardId);
+    const card = cardOf(drag.cardId);
     if (card) {
       card.w = drag.was.w;
       card.h = drag.was.h;
@@ -5165,7 +5263,7 @@ function abandonDrag(): void {
       spatialIndex.updateCardPosition(card, h);
     }
   } else if (drag.kind === "resize_box") {
-    const box = spatialIndex.boxById.get(drag.boxId);
+    const box = boxOf(drag.boxId);
     if (box) {
       box.w = drag.origW;
       box.h = drag.origH;
@@ -5378,7 +5476,7 @@ function liftTouch(e: PointerEvent): boolean {
         // A brief second finger: the first goes on moving its Tink.
         activeDrag = held.drag;
         viewport.classList.add("is-dragging");
-        const card = spatialIndex.cardById.get(held.drag.cardId);
+        const card = cardOf(held.drag.cardId);
         if (__SITE__ && viewing && card) {
           viewHomes.set(card.id, { x: card.x, y: card.y });
           getMountedCardEl(card.id)?.classList.add("tk-held");
@@ -5464,7 +5562,7 @@ for (const type of ["click", "dblclick"]) {
 viewport.addEventListener("pointerdown", (e) => onFieldPointerDown(e));
 /** A long press: the Tink under the finger lifts (a light buzz, a shadow) and follows it. A locked one does not. */
 function liftCard(d: Extract<DragState, { kind: "card" }>): void {
-  if (spatialIndex.cardById.get(d.cardId)?.locked) return;
+  if (cardOf(d.cardId)?.locked) return;
   window.clearTimeout(d.wait);
   d.wait = 0;
   d.lifted = true;
@@ -5487,7 +5585,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
       const hitEl = targetEl?.closest<HTMLElement>(".field-card");
       const hitId = hitEl?.dataset.cardId || (isMacroMode ? spatialIndex.hitTestCardAt(screenToWorld(e.clientX, e.clientY).x, screenToWorld(e.clientX, e.clientY).y)?.id : undefined);
       const hostId = ae.closest<HTMLElement>(".field-card")?.dataset.cardId || (ae === studioTextarea ? studioCardId : null);
-      const tagged = hitId && hitId !== hostId ? spatialIndex.cardById.get(hitId) : undefined;
+      const tagged = hitId && hitId !== hostId ? cardOf(hitId) : undefined;
       if (tagged && !targetEl?.closest("textarea, input")) {
         e.preventDefault();
         e.stopPropagation();
@@ -5706,10 +5804,10 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   // 3. Universal Tink Resize Handle (e / s / se). A finger resizes only a selected Tink; on any
   // other, a drag from its edge or corner moves it.
   const resizeCard = target.closest<HTMLElement>("[data-resize-card]");
-  if (resizeCard && !spacePressed && (!finger || selectedCardIds.has(resizeCard.dataset.resizeCard!)) && !spatialIndex.cardById.get(resizeCard.dataset.resizeCard!)?.locked) {
+  if (resizeCard && !spacePressed && (!finger || selectedCardIds.has(resizeCard.dataset.resizeCard!)) && !cardOf(resizeCard.dataset.resizeCard!)?.locked) {
     const cardId = resizeCard.dataset.resizeCard!;
     const dir = (resizeCard.dataset.resizeDir as "e" | "s" | "se" | undefined) || "se";
-    const card = spatialIndex.cardById.get(cardId);
+    const card = cardOf(cardId);
     if (card) {
       const parsed = snapshot.parsed[card.id];
       const mountedEl = getMountedCardEl(card.id);
@@ -5741,7 +5839,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   const resizeBox = target.closest<HTMLElement>("[data-resize-box]");
   if (resizeBox && !spacePressed) {
     const boxId = resizeBox.dataset.resizeBox!;
-    const box = spatialIndex.boxById.get(boxId);
+    const box = boxOf(boxId);
     if (box && !box.locked && !box.collapsed) {
       activeDrag = {
         kind: "resize_box",
@@ -5779,7 +5877,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     const others = !(__SITE__ && viewing) && selectedCardIds.size > 1
       ? [...selectedCardIds]
           .filter((id) => id !== card.id)
-          .map((id) => spatialIndex.cardById.get(id))
+          .map((id) => cardOf(id))
           .filter((c): c is Card => Boolean(c && !c.locked))
           .map((c) => ({ id: c.id, x: c.x, y: c.y }))
       : undefined;
@@ -5814,7 +5912,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   const cardEl = target.closest<HTMLElement>(".field-card");
   if (cardEl && !spacePressed) {
     const cardId = cardEl.dataset.cardId!;
-    const card = spatialIndex.cardById.get(cardId);
+    const card = cardOf(cardId);
     if (card) {
       // A finger selects on its tap (pointerup), so a drag by finger leaves the selection as it was.
       activeDrag = startCardDrag(card, finger, {
@@ -5849,7 +5947,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     const memberOrigs: Array<{ id: string; x: number; y: number }> = [];
     if (memberIds) {
       for (const cid of memberIds) {
-        const c = spatialIndex.cardById.get(cid);
+        const c = cardOf(cid);
         if (c && !c.locked) {
           memberOrigs.push({ id: c.id, x: c.x, y: c.y });
           coveredCards.add(c.id);
@@ -5865,7 +5963,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
         if (om && om.size > 0 && [...om].every((cid) => selectedCardIds.has(cid))) {
           const obMems: Array<{ id: string; x: number; y: number }> = [];
           for (const cid of om) {
-            const c = spatialIndex.cardById.get(cid);
+            const c = cardOf(cid);
             if (c && !c.locked) {
               obMems.push({ id: c.id, x: c.x, y: c.y });
               coveredCards.add(c.id);
@@ -5876,7 +5974,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
       }
       for (const cid of selectedCardIds) {
         if (coveredCards.has(cid)) continue;
-        const c = spatialIndex.cardById.get(cid);
+        const c = cardOf(cid);
         if (c && !c.locked) extraCards.push({ id: c.id, x: c.x, y: c.y });
       }
     }
@@ -5905,7 +6003,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     const boxId = boxDragEl
       ? boxDragEl.dataset.boxDrag!
       : (collapsedBoxEl ?? selectedBoxBodyEl)!.dataset.boxId!;
-    const box = spatialIndex.boxById.get(boxId);
+    const box = boxOf(boxId);
     if (box && boxDragEl && target.closest(".box-title")) {
       const now = performance.now();
       const again = lastBoxTitleTap.id === boxId && now - lastBoxTitleTap.t < 450;
@@ -5919,6 +6017,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     if (box) {
       e.preventDefault();
       activeDrag = startBoxDrag(box);
+      viewport.classList.add("is-dragging");
       viewport.setPointerCapture(e.pointerId);
       renderAll();
       return;
@@ -6048,7 +6147,7 @@ viewport.addEventListener("pointermove", (e) => {
     }
     const dx = (e.clientX - drag.startClientX) / camera.zoom;
     const dy = (e.clientY - drag.startClientY) / camera.zoom;
-    const card = spatialIndex.cardById.get(drag.cardId);
+    const card = cardOf(drag.cardId);
     if (card?.locked) return;
     if (Math.abs(dx) > 2 || Math.abs(dy) > 2) drag.moved = true;
     if (card) {
@@ -6057,41 +6156,29 @@ viewport.addEventListener("pointermove", (e) => {
       const h = measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H;
       spatialIndex.updateCardPosition(card, h);
 
-      // O(1) direct DOM position update + O(deg) incident wire update — zero full renderAll() scan!
+      // O(1) GPU translate during drag + O(deg) incident wire update — zero layout thrash per frame!
       const el = getMountedCardEl(card.id);
-      if (el) {
-        el.style.left = `${card.x}px`;
-        el.style.top = `${card.y}px`;
-        lift(el);
-      }
+      if (el) dragTranslate(el, card.x, card.y);
       if (drag.others) {
         for (const o of drag.others) {
-          const oc = spatialIndex.cardById.get(o.id);
+          const oc = cardOf(o.id);
           if (!oc) continue;
           oc.x = Math.round(o.x + dx);
           oc.y = Math.round(o.y + dy);
           const oh = measuredCardHeights.get(oc.id) || oc.h || DEFAULT_CARD_H;
           spatialIndex.updateCardPosition(oc, oh);
           const oel = getMountedCardEl(oc.id);
-          if (oel) {
-            oel.style.left = `${oc.x}px`;
-            oel.style.top = `${oc.y}px`;
-            lift(oel);
-          }
+          if (oel) dragTranslate(oel, oc.x, oc.y);
         }
       }
       if (drag.otherBoxes) {
         for (const ob of drag.otherBoxes) {
-          const box = spatialIndex.boxById.get(ob.id);
+          const box = boxOf(ob.id);
           if (!box) continue;
           box.x = Math.round(ob.x + dx);
           box.y = Math.round(ob.y + dy);
           const bel = getMountedBoxEl(box.id);
-          if (bel) {
-            bel.style.left = `${box.x}px`;
-            bel.style.top = `${box.y}px`;
-            lift(bel);
-          }
+          if (bel) dragTranslate(bel, box.x, box.y);
           spatialIndex.updateBoxPosition(box, [], measuredCardHeights);
         }
       }
@@ -6170,76 +6257,56 @@ viewport.addEventListener("pointermove", (e) => {
   if (drag.kind === "box") {
     const dx = (e.clientX - drag.startClientX) / camera.zoom;
     const dy = (e.clientY - drag.startClientY) / camera.zoom;
-    const box = spatialIndex.boxById.get(drag.boxId);
+    const box = boxOf(drag.boxId);
     if (box?.locked) return;
     if (Math.abs(dx) > 2 || Math.abs(dy) > 2) drag.moved = true;
     if (box) {
       box.x = Math.round(drag.origX + dx);
       box.y = Math.round(drag.origY + dy);
       const boxEl = getMountedBoxEl(box.id);
-      if (boxEl) {
-        boxEl.style.left = `${box.x}px`;
-        boxEl.style.top = `${box.y}px`;
-        lift(boxEl);
-      }
+      if (boxEl) dragTranslate(boxEl, box.x, box.y);
       const movedMembers: Card[] = [];
       for (const m of drag.memberOrigs) {
-        const mc = spatialIndex.cardById.get(m.id);
+        const mc = cardOf(m.id);
         if (mc) {
           mc.x = Math.round(m.x + dx);
           mc.y = Math.round(m.y + dy);
           movedMembers.push(mc);
           const mcEl = getMountedCardEl(mc.id);
-          if (mcEl) {
-            mcEl.style.left = `${mc.x}px`;
-            mcEl.style.top = `${mc.y}px`;
-            lift(mcEl);
-          }
+          if (mcEl) dragTranslate(mcEl, mc.x, mc.y);
         }
       }
       spatialIndex.updateBoxPosition(box, movedMembers, measuredCardHeights);
       if (drag.otherBoxes) {
         for (const ob of drag.otherBoxes) {
-          const obox = spatialIndex.boxById.get(ob.id);
+          const obox = boxOf(ob.id);
           if (!obox) continue;
           obox.x = Math.round(ob.x + dx);
           obox.y = Math.round(ob.y + dy);
           const obEl = getMountedBoxEl(obox.id);
-          if (obEl) {
-            obEl.style.left = `${obox.x}px`;
-            obEl.style.top = `${obox.y}px`;
-            lift(obEl);
-          }
+          if (obEl) dragTranslate(obEl, obox.x, obox.y);
           const obMoved: Card[] = [];
           for (const m of ob.memberOrigs) {
-            const mc = spatialIndex.cardById.get(m.id);
+            const mc = cardOf(m.id);
             if (!mc) continue;
             mc.x = Math.round(m.x + dx);
             mc.y = Math.round(m.y + dy);
             obMoved.push(mc);
             const mcEl = getMountedCardEl(mc.id);
-            if (mcEl) {
-              mcEl.style.left = `${mc.x}px`;
-              mcEl.style.top = `${mc.y}px`;
-              lift(mcEl);
-            }
+            if (mcEl) dragTranslate(mcEl, mc.x, mc.y);
           }
           spatialIndex.updateBoxPosition(obox, obMoved, measuredCardHeights);
         }
       }
       if (drag.extraCards) {
         for (const ec of drag.extraCards) {
-          const c = spatialIndex.cardById.get(ec.id);
+          const c = cardOf(ec.id);
           if (!c) continue;
           c.x = Math.round(ec.x + dx);
           c.y = Math.round(ec.y + dy);
           spatialIndex.updateCardPosition(c, measuredCardHeights.get(c.id) || c.h || DEFAULT_CARD_H);
           const cel = getMountedCardEl(c.id);
-          if (cel) {
-            cel.style.left = `${c.x}px`;
-            cel.style.top = `${c.y}px`;
-            lift(cel);
-          }
+          if (cel) dragTranslate(cel, c.x, c.y);
         }
       }
       if (isMacroMode) {
@@ -6254,7 +6321,7 @@ viewport.addEventListener("pointermove", (e) => {
   if (drag.kind === "resize_card") {
     const dx = (e.clientX - drag.startClientX) / camera.zoom;
     const dy = (e.clientY - drag.startClientY) / camera.zoom;
-    const card = spatialIndex.cardById.get(drag.cardId);
+    const card = cardOf(drag.cardId);
     if (card) {
       const kind = snapshot.parsed[card.id]?.kind || "idea";
       const minW = kind === "chat" ? 280 : drag.isFramelessImg ? 88 : 150;
@@ -6295,7 +6362,7 @@ viewport.addEventListener("pointermove", (e) => {
   if (drag.kind === "resize_box") {
     const dx = (e.clientX - drag.startClientX) / camera.zoom;
     const dy = (e.clientY - drag.startClientY) / camera.zoom;
-    const box = spatialIndex.boxById.get(drag.boxId);
+    const box = boxOf(drag.boxId);
     if (box) {
       box.w = Math.max(200, Math.round(drag.origW + dx));
       box.h = Math.max(140, Math.round(drag.origH + dy));
@@ -6327,7 +6394,7 @@ viewport.addEventListener("pointermove", (e) => {
     const hit =
       (hoveredPort &&
         hoveredPort.dataset.portOut &&
-        spatialIndex.cardById.get(hoveredPort.dataset.portOut)) ||
+        cardOf(hoveredPort.dataset.portOut)) ||
       spatialIndex.hitTestCardAt(pt.x, pt.y);
     if (hit && hit.id !== drag.fromId) {
       wireTargetCardId = hit.id;
@@ -6422,6 +6489,7 @@ viewport.addEventListener("pointerup", (e) => {
   }
 
   if (drag.kind === "card") {
+    flushDragTranslates();
     window.clearTimeout(drag.wait);
     getMountedCardEl(drag.cardId)?.classList.remove("tk-lift");
     if (drag.lifted && !drag.moved && !(__SITE__ && viewing) && dock?.on()) {
@@ -6466,7 +6534,7 @@ viewport.addEventListener("pointerup", (e) => {
       const el = getMountedCardEl(drag.cardId);
       if (el) el.style.zIndex = "16";
     }
-    const card = spatialIndex.cardById.get(drag.cardId);
+    const card = cardOf(drag.cardId);
     const spliceWireId = dropTargetWireId;
     const snapTarget = spliceWireId ? null : snapWireTarget;
     dropTargetBoxId = null;
@@ -6482,7 +6550,7 @@ viewport.addEventListener("pointerup", (e) => {
     if (card && drag.moved) {
       const snapOther =
         snapTarget && !drag.others?.length && !drag.otherBoxes?.length
-          ? spatialIndex.cardById.get(snapTarget.otherId)
+          ? cardOf(snapTarget.otherId)
           : undefined;
       if (snapTarget && snapOther && snapOther.id !== card.id) {
         const otherH = measuredCardHeights.get(snapOther.id) || snapOther.h || DEFAULT_CARD_H;
@@ -6536,7 +6604,7 @@ viewport.addEventListener("pointerup", (e) => {
       const movedCards: Card[] = [card];
       if (drag.others) {
         for (const o of drag.others) {
-          const oc = spatialIndex.cardById.get(o.id);
+          const oc = cardOf(o.id);
           if (oc) movedCards.push(oc);
         }
       }
@@ -6562,33 +6630,15 @@ viewport.addEventListener("pointerup", (e) => {
       }
       saveLocalCache(snapshot);
       for (const ob of drag.otherBoxes ?? []) {
-        const b = spatialIndex.boxById.get(ob.id);
-        if (b) {
-          scheduleCoalescedSync(`box:${b.id}`, {
-            action: "move_box",
-            field: currentField,
-            boxId: b.id,
-            x: b.x,
-            y: b.y,
-            w: b.w,
-            h: b.h,
-          });
-        }
+        const b = boxOf(ob.id);
+        if (b) syncMoveBox(b);
       }
       for (const mc of movedCards) {
         if (mc.boxId && movedBoxIds.has(mc.boxId)) continue;
-        scheduleCoalescedSync(`card:${mc.id}`, {
-          action: "move_card",
-          field: currentField,
-          cardId: mc.id,
-          x: mc.x,
-          y: mc.y,
-          w: mc.w,
-          h: mc.h,
-        });
+        syncMoveCard(mc);
       }
       if (spliceWireId && !drag.others?.length && !drag.otherBoxes?.length) {
-        const origW = spatialIndex.wireById.get(spliceWireId) ?? snapshot.doc.wires.find((w) => w.id === spliceWireId);
+        const origW = wireOf(spliceWireId) ?? snapshot.doc.wires.find((w) => w.id === spliceWireId);
         if (origW && origW.fromId !== card.id && origW.toId !== card.id && origW.fromId !== origW.toId) {
           const fromId = origW.fromId;
           const toId = origW.toId;
@@ -6650,45 +6700,18 @@ viewport.addEventListener("pointerup", (e) => {
   }
 
   if (drag.kind === "box") {
-    const box = spatialIndex.boxById.get(drag.boxId);
+    flushDragTranslates();
+    const box = boxOf(drag.boxId);
     if (box && drag.moved) {
       saveLocalCache(snapshot);
-      scheduleCoalescedSync(`box:${box.id}`, {
-        action: "move_box",
-        field: currentField,
-        boxId: box.id,
-        x: box.x,
-        y: box.y,
-        w: box.w,
-        h: box.h,
-      });
+      syncMoveBox(box);
       for (const ob of drag.otherBoxes ?? []) {
-        const obox = spatialIndex.boxById.get(ob.id);
-        if (obox) {
-          scheduleCoalescedSync(`box:${obox.id}`, {
-            action: "move_box",
-            field: currentField,
-            boxId: obox.id,
-            x: obox.x,
-            y: obox.y,
-            w: obox.w,
-            h: obox.h,
-          });
-        }
+        const obox = boxOf(ob.id);
+        if (obox) syncMoveBox(obox);
       }
       for (const ec of drag.extraCards ?? []) {
-        const c = spatialIndex.cardById.get(ec.id);
-        if (c) {
-          scheduleCoalescedSync(`card:${c.id}`, {
-            action: "move_card",
-            field: currentField,
-            cardId: c.id,
-            x: c.x,
-            y: c.y,
-            w: c.w,
-            h: c.h,
-          });
-        }
+        const c = cardOf(ec.id);
+        if (c) syncMoveCard(c);
       }
     }
     renderAll();
@@ -6696,23 +6719,13 @@ viewport.addEventListener("pointerup", (e) => {
   }
 
   if (drag.kind === "resize_card") {
-    const card = spatialIndex.cardById.get(drag.cardId);
+    const card = cardOf(drag.cardId);
     // A press on the handle that changed nothing sends nothing.
     const w = drag.was;
     const tsDiff = !sameTextStyle(card?.meta?.textStyle, w.meta?.textStyle);
     if (card && (card.w !== w.w || card.h !== w.h || card.meta?.userResized !== w.meta?.userResized || card.meta?.userResizedH !== w.meta?.userResizedH || tsDiff)) {
       saveLocalCache(snapshot);
-      scheduleCoalescedSync(`card:${card.id}`, {
-        action: "move_card",
-        field: currentField,
-        cardId: card.id,
-        x: card.x,
-        y: card.y,
-        w: card.w,
-        h: card.h,
-        userResized: card.meta?.userResized,
-        userResizedH: card.meta?.userResizedH,
-      });
+      syncMoveCard(card, { userResized: card.meta?.userResized, userResizedH: card.meta?.userResizedH });
       if (tsDiff) {
         void transport
           .sync(
@@ -6729,18 +6742,10 @@ viewport.addEventListener("pointerup", (e) => {
   }
 
   if (drag.kind === "resize_box") {
-    const box = spatialIndex.boxById.get(drag.boxId);
+    const box = boxOf(drag.boxId);
     if (box && (box.w !== drag.origW || box.h !== drag.origH)) {
       saveLocalCache(snapshot);
-      scheduleCoalescedSync(`box:${box.id}`, {
-        action: "move_box",
-        field: currentField,
-        boxId: box.id,
-        x: box.x,
-        y: box.y,
-        w: box.w,
-        h: box.h,
-      });
+      syncMoveBox(box);
     }
     return;
   }
@@ -6866,7 +6871,7 @@ let lastBoxTitleTap = { id: "", t: 0 };
 
 function startBoxTitleEdit(boxId: string): void {
   const el = getMountedBoxEl(boxId);
-  const box = spatialIndex.boxById.get(boxId);
+  const box = boxOf(boxId);
   const span = el?.querySelector<HTMLElement>(".box-title");
   if (!el || !box || !span) return;
   const input = h("input", { class: "box-title-input", type: "text", "aria-label": "Box name", maxlength: "200" });
@@ -6958,7 +6963,7 @@ function clearOfTinks(x: number, y: number, px: number, py: number): { x: number
 function onFieldDouble(target: HTMLElement, clientX: number, clientY: number, finger = false): void {
   const resizeHandle = target.closest<HTMLElement>("[data-resize-card]");
   if (resizeHandle) {
-    const card = spatialIndex.cardById.get(resizeHandle.dataset.resizeCard || "");
+    const card = cardOf(resizeHandle.dataset.resizeCard || "");
     const dir = (resizeHandle.dataset.resizeDir as "e" | "s" | "se" | undefined) || "se";
     if (card && (card.meta?.userResizedH || card.meta?.userResized)) {
       const resetW = (dir === "e" || dir === "se") && Boolean(card.meta?.userResized);
@@ -7020,10 +7025,13 @@ function onFieldDouble(target: HTMLElement, clientX: number, clientY: number, fi
       return;
     }
     const cardId = cardEl.dataset.cardId!;
-    const card = spatialIndex.cardById.get(cardId);
+    const card = cardOf(cardId);
     if (!card) return;
     const parsed = snapshot.parsed[card.id];
-    if (parseButton(card.text)?.link) {
+    if (target.closest(".fw-browser-bar")) {
+      if (focusedCardId === card.id) exitFocusMode();
+      else enterFocusMode(card);
+    } else if (parseButton(card.text)?.link) {
       followButton(card.id);
     } else if (parsed?.kind === "shell") {
       enterFocusMode(card);
@@ -7142,7 +7150,7 @@ viewport.addEventListener(
             e.stopPropagation();
             return;
           }
-          const tr = host.querySelector<HTMLElement>(".chat-transcript, .term-body");
+          const tr = host.querySelector<HTMLElement>(".chat-transcript, .term-face, .term-body, .fw-browser-stage");
           if (tr) {
             const mult = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? 120 : 1;
             tr.scrollTop += e.deltaY * mult;
@@ -7415,14 +7423,14 @@ function setLock(t: Card | Box): void {
     .then(() => showToast(locked ? "Locked: it stays where it is" : "Unlocked"), (err) => showToast(String(err)));
 }
 function lockSelected(): void {
-  const t = (selectedBoxId && spatialIndex.boxById.get(selectedBoxId)) || getSingleSelectedCard();
+  const t = (selectedBoxId && boxOf(selectedBoxId)) || getSingleSelectedCard();
   if (t) setLock(t);
 }
 
 function getSingleSelectedCard(): Card | null {
   if (selectedCardIds.size !== 1) return null;
   const id = [...selectedCardIds][0];
-  return spatialIndex.cardById.get(id) ?? null;
+  return cardOf(id) ?? null;
 }
 
 /** Edit the one selected Tink (a terminal opens in focus). */
@@ -7509,7 +7517,7 @@ function filesChosen(files: File[], cardId = mediaTargetCardId): void {
   mediaDialog.close();
   void uploadFilesToCanvas(files, { cardId, words });
 }
-document.getElementById("media-choose")!.onclick = () => chooseFiles((f) => filesChosen(f));
+$id("media-choose")!.onclick = () => chooseFiles((f) => filesChosen(f));
 
 mediaUrlSubmit.addEventListener("click", () => {
   const url = mediaUrlInput.value.trim();
@@ -7628,6 +7636,26 @@ studioTextarea.addEventListener("keydown", (e) => {
     closeStudio(true);
     return;
   }
+  if (
+    e.key === "Enter" &&
+    !e.shiftKey &&
+    !e.metaKey &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    !e.isComposing
+  ) {
+    const v = studioTextarea.value;
+    if (
+      !v.includes("\n") &&
+      studioTextarea.selectionStart === v.length &&
+      studioTextarea.selectionEnd === v.length &&
+      /^\s*\/(?:browser|preview|site|iframe|web|article|link|social|post|tweet|bsky|reddit|music|podcast|spotify|soundcloud|map|location|place|geo|cite|paper|arxiv|doi|pubmed|portal|board|field|doorway)(?:\s*\[[^\]]*\])*\s+\S/i.test(v)
+    ) {
+      e.preventDefault();
+      closeStudio(true);
+      return;
+    }
+  }
   if (e.key === "Escape") {
     e.preventDefault();
     e.stopPropagation();
@@ -7664,7 +7692,7 @@ wireReverseBtn.addEventListener("click", () => {
 
 wireLiveBtn.addEventListener("click", () => {
   if (!selectedWireId) return;
-  const wire = spatialIndex.wireById.get(selectedWireId);
+  const wire = wireOf(selectedWireId);
   if (!wire) return;
   const nextLive = !wire.live;
   wire.live = nextLive;
@@ -7723,7 +7751,7 @@ wireLabelInput.addEventListener("keydown", (e) => {
 
 wireSaveBtn.addEventListener("click", () => {
   if (!selectedWireId) return;
-  const wire = spatialIndex.wireById.get(selectedWireId);
+  const wire = wireOf(selectedWireId);
   if (!wire) return;
   const id = wire.id;
   const fromId = wire.fromId;
@@ -7902,7 +7930,7 @@ function newCardInView(): void {
 let lastPointer: { x: number; y: number } | null = null;
 function pointerSpot(w: number, h: number): { x: number; y: number } | undefined {
   const p = lastPointer;
-  const top = (document.getElementById("pill-top-left")?.getBoundingClientRect().bottom ?? 50) + 8;
+  const top = ($id("pill-top-left")?.getBoundingClientRect().bottom ?? 50) + 8;
   if (!p || p.x - (w * camera.zoom) / 2 < 8 || p.x + (w * camera.zoom) / 2 > window.innerWidth - 8 || p.y - 20 < top || p.y - 20 + h * camera.zoom > window.innerHeight - 76) return undefined;
   const pt = screenToWorld(p.x, p.y);
   return clearOfTinks(pt.x - w / 2, pt.y - 20 / camera.zoom, pt.x, pt.y);
@@ -7916,6 +7944,10 @@ function makeKind(k: string): void {
     const spot = at ?? freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
     openStudioForNewCard(spot.x, spot.y, k === "more" ? "/" : "", false);
     if (k === "more") onStudioTextChanged();
+  } else if (k === "browser") {
+    const spot = at ?? freeSpotInView(560, 460);
+    openStudioForNewCard(spot.x, spot.y, "/browser ", false);
+    studioTextarea.placeholder = "Type a URL or localhost:3000 — press Enter";
   } else if (k === "button") {
     const spot = at ?? freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
     openStudioForNewCard(spot.x, spot.y, "/button Button", false);
@@ -7995,7 +8027,7 @@ async function toggleVoiceRecording(
 
 mediaVoiceBtn?.addEventListener("click", () => (mediaDialog.close(), recordVoice(mediaTargetCardId)));
 mediaVideoBtn?.addEventListener("click", () => (mediaDialog.close(), recordVideo(mediaTargetCardId)));
-document.getElementById("studio-file-btn")?.addEventListener("click", () => {
+$id("studio-file-btn")?.addEventListener("click", () => {
   if (!studioOpen) return;
   if (studioIsNewDraft) {
     const words = studioTextarea.value.trim();
@@ -8007,7 +8039,7 @@ document.getElementById("studio-file-btn")?.addEventListener("click", () => {
     openMediaDialog(id);
   }
 });
-document.getElementById("studio-voice-btn")?.addEventListener("click", () => {
+$id("studio-voice-btn")?.addEventListener("click", () => {
   if (!studioOpen) return;
   if (studioIsNewDraft) {
     const at = { x: studioDraftPos.x, y: studioDraftPos.y };
@@ -8021,7 +8053,7 @@ document.getElementById("studio-voice-btn")?.addEventListener("click", () => {
     recordVoice(id);
   }
 });
-document.getElementById("studio-video-btn")?.addEventListener("click", () => {
+$id("studio-video-btn")?.addEventListener("click", () => {
   if (!studioOpen) return;
   if (studioIsNewDraft) {
     const at = { x: studioDraftPos.x, y: studioDraftPos.y };
@@ -8140,7 +8172,7 @@ function placePending(): void {
   const p = pendingPlace;
   if (!p || p.field !== currentField) return;
   pendingPlace = null;
-  const card = spatialIndex.cardById.get(p.cardId);
+  const card = cardOf(p.cardId);
   if (!card) return;
   // The copy waits at a free spot near the middle of the screen.
   const spot = freeSpotInView(card.w || DEFAULT_CARD_W, measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H);
@@ -8226,7 +8258,7 @@ function phoneSpot(w: number, h: number): { x: number; y: number; w: number; h: 
 /** Create > Box on a phone: around the Tinks chosen, else a box in sight; chosen, its corners to pull. */
 function phoneBox(): void {
   const before = new Set(snapshot.doc.boxes.map((b) => b.id));
-  const sel = [...selectedCardIds].map((id) => spatialIndex.cardById.get(id)).filter((c) => c) as Card[];
+  const sel = [...selectedCardIds].map((id) => cardOf(id)).filter((c) => c) as Card[];
   // Room for its name above them, 24 around.
   const fitBox = (r: Array<{ x: number; y: number; w: number; h: number }>) => {
     const x = Math.min(...r.map((c) => c.x)) - 24, y = Math.min(...r.map((c) => c.y)) - 52;
@@ -8283,12 +8315,12 @@ const siteMake = {
   },
   /** The view eases so this Tink stands at the top, above a sheet. */
   lift(id: string): void {
-    const c = spatialIndex.cardById.get(id);
+    const c = cardOf(id);
     if (c) animateCameraTo({ zoom: camera.zoom, x: viewport.clientWidth / 2 - (c.x + c.w / 2) * camera.zoom, y: 84 - c.y * camera.zoom }, 260);
   },
-  text: (id: string) => spatialIndex.cardById.get(id)?.text ?? null,
+  text: (id: string) => cardOf(id)?.text ?? null,
   edit(id: string, text: string): void {
-    const c = spatialIndex.cardById.get(id);
+    const c = cardOf(id);
     if (!c || c.text === text) return;
     const base = c.text;
     c.text = text;
@@ -8373,7 +8405,7 @@ function openRetinkHere(draftSpot?: { x: number; y: number }): void {
           if (res.ok && j.placed?.cardId) return void landWhenHere(j.placed.cardId, at, j.id);
           throw new Error(j.error || "Could not re-tink. Try again.");
         }
-        const src = spatialIndex.cardById.get(it.cardId);
+        const src = cardOf(it.cardId);
         if (!src) throw new Error("That Tink is not here any more.");
         const id = `card_${Math.random().toString(16).slice(2, 10).padEnd(8, "0")}`;
         await transport.sync(withClientRev({
@@ -8470,7 +8502,7 @@ async function pasteTinks(list: TinkingAddress[], at: { x: number; y: number }, 
 
 /** A copy the service (or this page) just made here: once it has arrived, it moves to `at` and is placed. */
 function landWhenHere(id: string, at: { x: number; y: number }, retink?: string, tries = 0): void {
-  const card = spatialIndex.cardById.get(id);
+  const card = cardOf(id);
   if (!card) return void (tries < 40 ? window.setTimeout(() => landWhenHere(id, at, retink, tries + 1), 125) : showToast("The re-tinked Tink did not arrive. Look again in a moment."));
   if (card.x !== at.x || card.y !== at.y) {
     card.x = at.x;
@@ -8776,6 +8808,15 @@ window.addEventListener("keydown", (e) => {
       return;
     }
     if (focusedCardId) {
+      e.preventDefault();
+      if (document.body.classList.contains("fs")) {
+        lastEscTimestamp = 0;
+        if (document.activeElement instanceof HTMLElement && cardLayer.contains(document.activeElement)) {
+          document.activeElement.blur();
+        }
+        exitFocusMode();
+        return;
+      }
       const now = Date.now();
       if (now - lastEscTimestamp < 650) {
         lastEscTimestamp = 0;
@@ -8936,7 +8977,7 @@ window.addEventListener("keydown", (e) => {
 
   if (e.key === "Enter" && selectedCardIds.size === 1) {
     const id = [...selectedCardIds][0];
-    const card = spatialIndex.cardById.get(id);
+    const card = cardOf(id);
     if (card) {
       e.preventDefault();
       const selKind = snapshot.parsed[card.id]?.kind;
@@ -9111,7 +9152,7 @@ function arriveAtField(): void {
     if (!best || r.x + r.y < best.x + best.y) best = r;
   }
   const anchor = best ?? { x: bounds.minX, y: bounds.minY };
-  const top = (document.getElementById("pill-top-left")?.getBoundingClientRect().bottom ?? 50) + 28;
+  const top = ($id("pill-top-left")?.getBoundingClientRect().bottom ?? 50) + 28;
   camera = { x: 28 - anchor.x * 0.8, y: top - anchor.y * 0.8, zoom: 0.8 };
   applyCameraTransform();
   syncViewportDomOrMacro();
@@ -9120,7 +9161,7 @@ function arriveAtField(): void {
 /** A spot inside the visible area where a w x h card overlaps nothing. */
 function freeSpotInView(w: number, h: number, except?: string): { x: number; y: number } {
   const rect = viewport.getBoundingClientRect();
-  const top = (document.getElementById("pill-top-left")?.getBoundingClientRect().bottom ?? 50) + 12;
+  const top = ($id("pill-top-left")?.getBoundingClientRect().bottom ?? 50) + 12;
   const bottomBar = window.innerWidth <= 720 || dock ? 76 : 56;
   const a = screenToWorld(rect.left + 12, rect.top + top);
   const b = screenToWorld(rect.right - 12, rect.bottom - bottomBar);
@@ -9134,7 +9175,7 @@ function freeSpotInView(w: number, h: number, except?: string): { x: number; y: 
   // height). One pass over the cards already in the DOM, only when a card is added.
   const shown: Array<{ x: number; y: number; w: number; h: number }> = [];
   for (const el of cardLayer.querySelectorAll<HTMLElement>(".field-card[data-card-id]")) {
-    const c = spatialIndex.cardById.get(el.dataset.cardId || "");
+    const c = cardOf(el.dataset.cardId || "");
     if (c && c.id !== except) shown.push({ x: c.x, y: c.y, w: c.w, h: measuredCardHeights.get(c.id) || c.h });
   }
   // The Tink being placed is not in its own way.
@@ -9170,12 +9211,12 @@ const onButtonFace = (e: PointerEvent) => Boolean(document.elementFromPoint(e.cl
 
 /** A button Tink's way out: a web address in a new tab, a Tink on this Field brought to the middle, a Field entered. */
 function followButton(id: string): void {
-  const b = parseButton(spatialIndex.cardById.get(id)?.text ?? "");
+  const b = parseButton(cardOf(id)?.text ?? "");
   const link = b?.link;
   if (!link) return showToast(b?.refused ?? "This button has no link yet");
   if (link.kind === "web") return renderHandlers.onOpenLink(link.url);
   if (link.kind === "field") return renderHandlers.onEnterField?.(link.to);
-  const to = spatialIndex.cardById.get(link.id);
+  const to = cardOf(link.id);
   if (!to) return showToast("That Tink is not in this thought");
   centerOn(to.x, to.y, to.id);
   renderAll();
@@ -9184,7 +9225,7 @@ function followButton(id: string): void {
 let pendingCenter: { field: string; cardId?: string; x: number; y: number } | null = null;
 
 function centerOn(x: number, y: number, cardId?: string): void {
-  const card = cardId ? spatialIndex.cardById.get(cardId) : undefined;
+  const card = cardId ? cardOf(cardId) : undefined;
   const cb = card ? spatialIndex.collapsedBoxOfCard(card.id) : null;
   if (cb) renderHandlers.onSetBox(cb.id, { collapsed: false });
   const cw = card?.w ?? DEFAULT_CARD_W;
@@ -9243,7 +9284,7 @@ function arrived(): void {
   if (pendingPlace) requestAnimationFrame(placePending);
   if (landed) return;
   landed = true;
-  const card = spatialIndex.cardById.get(landing!.card);
+  const card = cardOf(landing!.card);
   if (!card) return showToast(landing!.placing ? "The re-tinked Tink is not here any more." : "That Tink is not in this thought any more.");
   if (landing!.placing) {
     // It lands on free room near the middle of the view, never on top of another Tink (the service places it blind).
@@ -9252,7 +9293,7 @@ function arrived(): void {
       card.x = at.x;
       card.y = at.y;
       spatialIndex.updateCardPosition(card, measuredCardHeights.get(card.id) || card.h);
-      scheduleCoalescedSync(`card:${card.id}`, { action: "move_card", field: currentField, cardId: card.id, x: at.x, y: at.y, w: card.w, h: card.h }, 0);
+      syncMoveCard(card, undefined, 0);
     }
     return startPlacing(card.id, landing!.retink ? { retink: landing!.retink } : {});
   }
@@ -9276,7 +9317,7 @@ function onScreen(id: string): boolean {
  */
 function startPlacing(id: string, undo: { retink?: string; back?: () => void; link?: string }): void {
   endPlacing();
-  const card = spatialIndex.cardById.get(id);
+  const card = cardOf(id);
   if (!card) return;
   selectOnly(id);
   renderAll();
@@ -9284,7 +9325,7 @@ function startPlacing(id: string, undo: { retink?: string; back?: () => void; li
     const rect = viewport.getBoundingClientRect();
     const ch = measuredCardHeights.get(id) || card.h || DEFAULT_CARD_H;
     const z = camera.zoom < 0.5 ? 0.8 : camera.zoom;
-    animateCameraTo({ x: rect.width / 2 - (card.x + card.w / 2) * z, y: rect.height * 0.42 - (card.y + ch / 2) * z, zoom: z }, stillQuery.matches ? 0 : 360);
+    animateCameraTo({ x: rect.width / 2 - (card.x + card.w / 2) * z, y: rect.height * 0.42 - (card.y + ch / 2) * z, zoom: z }, 360);
   }
   const sel = `.field-card[data-card-id="${CSS.escape(id)}"]`;
   // A 2 px ink outline and a 10 px soft halo that fades after 2 s; with reduced motion the halo stays still.
@@ -9354,7 +9395,7 @@ window.addEventListener("keydown", (e) => {
     return endPlacing();
   }
   const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-  const card = spatialIndex.cardById.get(p.id);
+  const card = cardOf(p.id);
   if (!d || !card || card.locked) return;
   e.preventDefault();
   e.stopImmediatePropagation();
@@ -9620,7 +9661,7 @@ function setupChrome(): void {
   liveInfo.onChange = onChange;
   onChange();
   // Hands (CONTRACT 68): the others editing here, and this person's pointer for them.
-  handsMoved = startHands({ viewport, cam: () => camera, editing: () => (studioOpen ? studioCardId : null), card: (id) => spatialIndex.cardById.get(id) ?? null });
+  handsMoved = startHands({ viewport, cam: () => camera, editing: () => (studioOpen ? studioCardId : null), card: (id) => cardOf(id) ?? null });
   withChrome((c) =>
     c.setup({
       live: LIVE!,
@@ -9637,10 +9678,10 @@ function setupChrome(): void {
       story: storyShow,
       rid: () => transport.engine?.rid?.() ?? "",
       // Story frames the thought (chrome.ts): where the camera is, and a move to somewhere else (at once when still).
-      cam: (to?: CameraState) => (to && animateCameraTo(to, stillQuery.matches ? 1 : 240), camera),
+      cam: (to?: CameraState) => (to && animateCameraTo(to, 240), camera),
       doc: () => snapshot.doc,
       focusCard: (id: string) => {
-        const c = spatialIndex.cardById.get(id);
+        const c = cardOf(id);
         if (!c) return;
         selectOnly(id);
         const z = Math.max(camera.zoom, 0.85);
@@ -9648,7 +9689,16 @@ function setupChrome(): void {
       },
       runCard: (id: string) => renderHandlers.onRunCard(id),
       cancelCard: (id: string) => renderHandlers.onCancelCard(id),
-    }),
+      addCard: (text: string) => {
+        const clean = text.trim();
+        if (!clean) return;
+        const spot = freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
+        void transport
+          .sync(withClientRev({ action: "put_card", field: currentField, card: { text: clean, x: spot.x, y: spot.y, w: DEFAULT_CARD_W, h: DEFAULT_CARD_H, color: "paper" } }))
+          .then(() => showToast("Added as Tink"))
+          .catch((e) => showToast(plainError(e)));
+      },
+    } as Parameters<ChromeApi["setup"]>[0]),
   );
 }
 
@@ -9790,7 +9840,7 @@ function askCloud(field: string): void {
   void fetch(`/api/cloud?field=${encodeURIComponent(field)}`).then((r) => r.json()).then((s) => {
     if (s?.configured !== true) return;
     if (window.__tinkingPublish) return window.__tinkingPublish.note(field, s);
-    if (document.getElementById("publish-js")) return;
+    if ($id("publish-js")) return;
     const el = h("script", { id: "publish-js", src: "/publish.js" });
     el.onload = () => {
       const api = window.__tinkingPublish as PublishApi;
@@ -9863,7 +9913,7 @@ function blueprintHost(): rareMod.BlueprintsHost {
     selection: () => ({ boxId: selectedBoxId, cardIds: [...selectedCardIds] }),
     viewWorldRect: () => {
       const rect = viewport.getBoundingClientRect();
-      const top = (document.getElementById("pill-top-left")?.getBoundingClientRect().bottom ?? 50) + 12;
+      const top = ($id("pill-top-left")?.getBoundingClientRect().bottom ?? 50) + 12;
       const bot = window.innerWidth <= 720 || dock ? 76 : 56;
       const a = screenToWorld(rect.left + 12, rect.top + top);
       const b = screenToWorld(rect.right - 12, rect.bottom - bot);
@@ -9912,7 +9962,7 @@ function openPresent(opts: { scope: "field" | "box" | "chain"; boxId?: string | 
     onOpenLink: renderHandlers.onOpenLink,
     onOpenLightbox: renderHandlers.onOpenLightbox,
     onShowOnCanvas: (id) => {
-      const c = spatialIndex.cardById.get(id);
+      const c = cardOf(id);
       if (!c) return;
       selectOnly(c.id);
       centerOn(c.x, c.y, c.id);
@@ -9935,7 +9985,7 @@ let palette: HTMLElement | null = null;
 /** A Tink's face in the results: its picture when it has one. */
 /** A search line as a face: this thought's Tinks by their own face, others' by the line (a picture shown small, a mark for a sound, clip or file). */
 function hitFace(r: { field: string; cardId: string; snippet: string }): { face: Face; el: HTMLElement } {
-  const own = r.field === currentField ? spatialIndex.cardById.get(r.cardId) : undefined;
+  const own = r.field === currentField ? cardOf(r.cardId) : undefined;
   const face = own ? faceOf(own) : snippetFace(r.snippet, !__SITE__);
   const words = face.kind === "text" ? { ...face, words: faceWords(r.snippet).replace(/\s+/g, " ").trim().slice(0, 90) || face.words } : face;
   return { face: words, el: faceEl(words, faceSrc(words), "tk-face palette-label") };
@@ -9946,7 +9996,7 @@ function hitFace(r: { field: string; cardId: string; snippet: string }): { face:
 function miniFace(box: HTMLElement, id: string): void {
   const el = getMountedCardEl(id);
   if (!el?.offsetWidth) {
-    const f = faceOf(spatialIndex.cardById.get(id));
+    const f = faceOf(cardOf(id));
     return void box.append(faceEl(f, faceSrc(f)));
   }
   const k = el.cloneNode(true) as HTMLElement;
@@ -9967,10 +10017,10 @@ function marked(text: string, q: string): Array<string | HTMLElement> {
 }
 
 // ---- Search, as X's: the top bar's input (template.html #search), its results a listbox hung under it ----
-const searchBox = document.getElementById("search")!;
-const input = document.getElementById("search-input") as HTMLInputElement;
-const list = document.getElementById("palette-list")!;
-const say = document.getElementById("search-say")!;
+const searchBox = $id("search")!;
+const input = $id("search-input") as HTMLInputElement;
+const list = $id("palette-list")!;
+const say = $id("search-say")!;
 searchBox.prepend(clearable(input));
 let rows: Array<{ el: HTMLElement; run: () => void }> = [];
 let active = 0;
@@ -10020,7 +10070,7 @@ const addRow = (label: string, run: () => void, face: HTMLElement | null = null,
 };
 /** A Tink of this thought (or of a thought inside one of its Tinks): as it looks, its words with the match marked, its kind said quietly. */
 const tinkRow = (id: string, text: string, q: string, run: () => void, inside = "") => {
-  const c = spatialIndex.cardById.get(id);
+  const c = cardOf(id);
   const { face, el } = hitFace({ field: c ? currentField : "", cardId: id, snippet: text });
   const mini = h("span", { class: "pal-mini", "aria-hidden": "true", "data-id": id });
   if (c) io.observe(mini);
@@ -10139,7 +10189,7 @@ searchBox.querySelector(".srch-cancel")!.addEventListener("click", closeSearch);
 // ---- A phone's dock (phone-dock.ts): what it reads and what its buttons do ----
 if (!(__SITE__ && viewing)) {
   const isMemberOwn = (id: string) =>
-    Boolean(__SITE__ && LIVE && liveInfo.role === "member" && liveInfo.me && spatialIndex.cardById.get(id)?.author === `agent:${liveInfo.me}`);
+    Boolean(__SITE__ && LIVE && liveInfo.role === "member" && liveInfo.me && cardOf(id)?.author === `agent:${liveInfo.me}`);
   const proposal = (id: string) => !(__SITE__ && LIVE && liveInfo.role === "collab") && !isMemberOwn(id) && ["proposal", "changed_since_adopted"].includes(snapshot.cardTrust[id] ?? "");
   const runCard = (id: string) => {
     const kind = snapshot.parsed[id]?.kind;
@@ -10170,14 +10220,14 @@ if (!(__SITE__ && viewing)) {
   };
   const askAiWithContext = (ids: string[], boxId?: string) => {
     if (boxId) {
-      const b = spatialIndex.boxById.get(boxId);
+      const b = boxOf(boxId);
       if (!b) return;
       selectedCardIds.clear();
       selectedBoxId = null;
       openStudioForNewCard(b.x + 28, b.y + 54, "/ai ");
       return;
     }
-    const cards = ids.map((id) => spatialIndex.cardById.get(id)).filter((c): c is Card => Boolean(c));
+    const cards = ids.map((id) => cardOf(id)).filter((c): c is Card => Boolean(c));
     if (!cards.length) return;
     const maxR = Math.max(...cards.map((c) => c.x + (c.w || DEFAULT_CARD_W)));
     const minY = Math.min(...cards.map((c) => c.y));
@@ -10187,7 +10237,7 @@ if (!(__SITE__ && viewing)) {
   };
   /** A Tink's core acts, in the one order (Run first when it can run): the bar's buttons and the menu's first row. */
   const acts = (id: string): Array<[string, string, (b: HTMLElement | null) => void, string?]> => {
-    const card = spatialIndex.cardById.get(id);
+    const card = cardOf(id);
     if (!card) return [];
     const deep = card.meta?.deep;
     const canConjure = !(__SITE__ && LIVE && liveInfo.role === "collab");
@@ -10220,7 +10270,7 @@ if (!(__SITE__ && viewing)) {
     noRun,
     social(id) {
       if (!__SITE__ || !LIVE || !liveInfo.public || !liveInfo.role) return false;
-      const card = spatialIndex.cardById.get(id);
+      const card = cardOf(id);
       if (!card) return false;
       // A collaborator's own Tinks come to their page as their own (author "user", no mark); everyone else's "imported".
       if (liveInfo.role === "collab" && card.author !== "imported") return false;
@@ -10230,23 +10280,23 @@ if (!(__SITE__ && viewing)) {
     },
     upvote: (id, button) => withChrome((c) => c.tinkUpvote?.(id, button)),
     opener(id) {
-      const deep = spatialIndex.cardById.get(id)?.meta?.deep;
+      const deep = cardOf(id)?.meta?.deep;
       if (deep) return () => enterSpace(deep);
-      const source = sourceOpen(spatialIndex.cardById.get(id));
+      const source = sourceOpen(cardOf(id));
       if (source) return source;
       const el = getMountedCardEl(id);
       const portal = el?.querySelector<HTMLElement>("[data-portal-target]")?.dataset.portalTarget;
       if (portal) return () => renderHandlers.onEnterField?.(portal);
-      if (parseButton(spatialIndex.cardById.get(id)?.text ?? "")?.link) return () => followButton(id);
+      if (parseButton(cardOf(id)?.text ?? "")?.link) return () => followButton(id);
       const own = el?.querySelector<HTMLElement>("img.fw-media-img, .fw-doc-btn");
       if (own) return () => (own.tagName === "IMG" ? own.dispatchEvent(new MouseEvent("dblclick")) : own.click());
       const url = snapshot.parsed[id]?.urls?.[0];
       return url ? () => renderHandlers.onOpenLink(url) : null;
     },
-    wireKind: (id) => spatialIndex.wireById.get(id)?.kind ?? "",
+    wireKind: (id) => wireOf(id)?.kind ?? "",
     core: acts,
     colors: CARD_COLORS,
-    color: () => (selectedBoxId ? spatialIndex.boxById.get(selectedBoxId)?.color : getSingleSelectedCard()?.color) ?? "",
+    color: () => (selectedBoxId ? boxOf(selectedBoxId)?.color : getSingleSelectedCard()?.color) ?? "",
     rows(of, close, core = true) {
       const row = (label: string, run: () => void, cls = "") => menuRow(label, () => (close(), run()), cls);
       const sep = () => h("div", { class: "menu-sep", role: "separator" });
@@ -10262,7 +10312,7 @@ if (!(__SITE__ && viewing)) {
           }, () => showToast("Nothing to paste")))] : []),
         ];
       }
-      const card = of ? spatialIndex.cardById.get(of) : undefined;
+      const card = of ? cardOf(of) : undefined;
       if (card) {
         // One order on both sizes: the four core acts, Edit · Copy link · Duplicate,
         // More › (the rare rows, in the menu's place), Delete; the owner's rows for a collaborator's Tink last.
@@ -10364,8 +10414,8 @@ if (!(__SITE__ && viewing)) {
         ...(__SITE__ && LIVE && phone && selectedCardIds.size > 1 ? [row(`Put ${selectedCardIds.size} Tinks in a box`, phoneBox)] : []),
         ...(__SITE__ ? [] : [row(paused ? "Resume automatic runs" : "Pause automatic runs", toggleAutoRun)]),
         ...(proposalsWaiting && !(__SITE__ && LIVE && liveInfo.role === "collab") ? [row("Adopt all", adoptAll)] : []),
-        ...(stepsWaiting ? [row(`Send ${stepsWaiting} step${stepsWaiting === 1 ? "" : "s"} to agent`, sendSteps)] : []),
-        ...(attachable ? [row("Attach the selection to your next prompt", attachSelection)] : []),
+        ...(!__SITE__ && stepsWaiting ? [row(`Send ${stepsWaiting} step${stepsWaiting === 1 ? "" : "s"} to agent`, sendSteps)] : []),
+        ...(!__SITE__ && attachable ? [row("Attach the selection to your next prompt", attachSelection)] : []),
         // Open collaboration: Upvote, Comments, Report, about this thought (chrome.ts).
         ...(__SITE__ && LIVE ? window.__tinkingChrome?.rows(close) ?? [] : []),
         ...(coarse() ? [] : [(() => {
@@ -10391,7 +10441,7 @@ if (!(__SITE__ && viewing)) {
       else if (what === "media") addMedia();
       else if (what === "make") makeKind(one);
       else if (what === "retink") {
-        const card = spatialIndex.cardById.get(one);
+        const card = cardOf(one);
         if (card) retinkCard(card);
       }
       else if (what === "search") openPalette();
@@ -10413,7 +10463,7 @@ if (!(__SITE__ && viewing)) {
       }
       else if (what === "copy") copyTinkLink(one);
       else if (what === "dup") {
-        const c = spatialIndex.cardById.get(one);
+        const c = cardOf(one);
         if (c) dup(c);
       }
       else if (what === "boxDraw") setBoxDrawMode(false);
@@ -10423,10 +10473,10 @@ if (!(__SITE__ && viewing)) {
       else if (what === "askAi") askAiWithContext(ids);
       else if (what === "askAiBox") askAiWithContext([], one);
     },
-    locked: (id) => Boolean((spatialIndex.cardById.get(id) ?? spatialIndex.boxById.get(id))?.locked),
+    locked: (id) => Boolean((cardOf(id) ?? boxOf(id))?.locked),
     paint(color, ids, box) {
       if (box) renderHandlers.onSetBox(box, { color });
-      else paintCards(ids.map((id) => spatialIndex.cardById.get(id)).filter((c): c is Card => Boolean(c)), color as CardColor);
+      else paintCards(ids.map((id) => cardOf(id)).filter((c): c is Card => Boolean(c)), color as CardColor);
     },
     kind(k) {
       if (!studioOpen || !studioIsNewDraft) return;
@@ -10440,6 +10490,13 @@ if (!(__SITE__ && viewing)) {
         // Every other kind is a command: the slash menu, the words kept after it.
         if (!words.startsWith("/")) studioTextarea.value = `/${words ? ` ${words}` : ""}`;
         studioTextarea.setSelectionRange(1, 1);
+        return onStudioTextChanged();
+      }
+      // A browser Tink: ready for a URL or localhost address.
+      if ((k as string) === "browser") {
+        studioTextarea.value = `/browser ${words}`;
+        studioTextarea.setSelectionRange(studioTextarea.value.length, studioTextarea.value.length);
+        studioTextarea.placeholder = "Type a URL or localhost:3000 — press Enter";
         return onStudioTextChanged();
       }
       // A button: the words its label, chosen to type over.
@@ -10489,7 +10546,7 @@ if (!(__SITE__ && viewing)) {
     },
     toast: showToast,
     rerender: renderAll,
-  }, viewport, document.getElementById("pill-top-left"));
+  }, viewport, $id("pill-top-left"));
 }
 
 // ---- Card details through one shared popover (no listeners per card) ----
@@ -10520,7 +10577,7 @@ function canScrollInnerTarget(
     return Boolean(inp && inp.scrollHeight > inp.clientHeight + 1);
   }
   const hScroll = t.closest<HTMLElement>(
-    ".chat-table-wrap, .chat-code-block pre, .fw-table-scroll, .fw-code-pre, .fw-math-block",
+    ".chat-table-wrap, .chat-code-block pre, .fw-table-scroll, .fw-code-pre, .fw-math-block, .fw-browser-stage",
   );
   if (hScroll && Math.abs(deltaX) > Math.abs(deltaY) && hScroll.scrollWidth > hScroll.clientWidth + 1) {
     if (midInnerGesture) return true;
@@ -10528,7 +10585,7 @@ function canScrollInnerTarget(
     if (deltaX > 0 && hScroll.scrollLeft + hScroll.clientWidth < hScroll.scrollWidth - 1) return true;
   }
   // The scrollers that go up and down: the same list as a finger's (SCROLL_Y and SCROLL_XY).
-  const ys = `${SCROLL_Y}, ${SCROLL_XY}`;
+  const ys = `${SCROLL_Y}, ${SCROLL_XY}, .fw-browser-stage`;
   let el = t.closest<HTMLElement>(ys);
   // If primarily horizontal swipe over a vertical-only scroller, let the canvas pan horizontally!
   if (el && Math.abs(deltaX) > Math.abs(deltaY) * 1.35 && el.scrollWidth <= el.clientWidth + 1) {
@@ -10591,7 +10648,7 @@ cardLayer.addEventListener("click", (e) => {
   const far = t.closest<HTMLElement>("[data-far-card]");
   if (far) {
     e.stopPropagation();
-    const card = spatialIndex.cardById.get(far.dataset.farCard || "");
+    const card = cardOf(far.dataset.farCard || "");
     if (!card) return;
     // Kept on the Tink, so the choice is there next time and for whoever else opens the Field.
     const farLines = !card.meta?.farLines;
@@ -10604,7 +10661,7 @@ cardLayer.addEventListener("click", (e) => {
   const jump = t.closest<HTMLElement>("[data-jump-card]");
   if (jump) {
     e.stopPropagation();
-    const jc = spatialIndex.cardById.get(jump.dataset.jumpCard || "");
+    const jc = cardOf(jump.dataset.jumpCard || "");
     if (jc) {
       selectedCardIds.clear();
       selectedCardIds.add(jc.id);
@@ -10630,13 +10687,13 @@ cardLayer.addEventListener("click", (e) => {
   const prov = t.closest<HTMLElement>("[data-prov-card]");
   if (prov) {
     e.stopPropagation();
-    openOriginal(spatialIndex.cardById.get(prov.dataset.provCard || ""));
+    openOriginal(cardOf(prov.dataset.provCard || ""));
     return;
   }
   const edit = t.closest<HTMLElement>("[data-edit-card]");
   if (edit) {
     e.stopPropagation();
-    const card = spatialIndex.cardById.get(edit.dataset.editCard || "");
+    const card = cardOf(edit.dataset.editCard || "");
     if (card) openStudioForExistingCard(card);
     return;
   }
@@ -10655,7 +10712,7 @@ cardLayer.addEventListener("click", (e) => {
     else if (msgBtn.dataset.action === "chat-drop-split") renderHandlers.onChatDropCard(cid, mid, true);
     else if (msgBtn.dataset.action === "chat-undo") undo();
     else {
-      const msg = spatialIndex.cardById.get(cid)?.meta?.chatMessages?.find((m) => m.id === mid);
+      const msg = cardOf(cid)?.meta?.chatMessages?.find((m) => m.id === mid);
       void copyTextToClipboard(msg?.text || "").then(() => {
         msgBtn.textContent = "Copied";
         window.setTimeout(() => (msgBtn.textContent = "Copy"), 1400);
@@ -10724,7 +10781,7 @@ function watchStorage(): void {
   };
   engine.onStorageStatus((s) => {
     if (s === "memory-only") {
-      if (document.getElementById("storage-banner")) return;
+      if ($id("storage-banner")) return;
       // Download is the thought menu's row (its face, top left): one place for it.
       const banner = h(
         "div",
@@ -10764,7 +10821,7 @@ function watchStorage(): void {
 /** Boot failed in a way nothing else caught: a plain message and a way out, never a blank page. */
 function showBootError(e: unknown): void {
   console.error("Tinking could not start:", e);
-  if (document.getElementById("boot-error")) return;
+  if ($id("boot-error")) return;
   try {
     setBootLoading(false);
   } catch {
