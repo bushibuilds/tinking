@@ -9,7 +9,7 @@ import { arrowNav, h } from "./kit.js";
 export const PHONE = "(pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px)";
 
 type Rect = { x: number; y: number; w: number; h: number };
-export type Kind = "chat" | "pull" | "file" | "voice" | "video" | "sketch" | "box" | "button" | "more";
+export type Kind = "chat" | "pull" | "file" | "voice" | "video" | "browser" | "sketch" | "box" | "button" | "more";
 export interface PhoneState {
   sel: ReadonlySet<string>;
   box: string | null;
@@ -109,16 +109,17 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   const keepKeys = (b: HTMLElement) => (b.addEventListener("pointerdown", (e) => e.preventDefault()), b);
   // A phone's while a new Tink is written (Tink marked: the kind it is now); a pointer's when Create is pressed.
   // Box is here on a phone too: More makes nothing (DESIGN-17 section 4), and a phone has no B key.
-  const MAKE = [["tink", "Tink", "N"], ["chat", "Chat", "C"], ["pull", "Re-tink", "P"], ["file", "File"], ["voice", "Voice"], ["video", "Video"], ["sketch", "Sketch", "D"], ["box", "Box", "B"], ["button", "Button"], ["more", "⋯"]] as const;
+  const MAKE = [["tink", "Tink", "N"], ["chat", "Chat", "C"], ["pull", "Re-tink", "P"], ["file", "File"], ["voice", "Voice"], ["video", "Video"], ["browser", "Browser"], ["sketch", "Sketch", "D"], ["box", "Box", "B"], ["button", "Button"], ["more", "⋯"]] as const;
   const KINDS = MAKE.slice(1);
+  const kindAria = (k: string) => (k === "more" ? "More kinds" : k === "pull" ? "Re-tink a Tink here" : k === "browser" ? "Live browser preview" : undefined);
   function kinds(phone: boolean): void {
     types.replaceChildren();
     if (phone) {
       keepKeys(types.appendChild(btn("btn", "Tink"))).setAttribute("aria-pressed", "true");
-      for (const [k, label] of KINDS) keepKeys(types.appendChild(btn("btn", label, k === "more" ? "More kinds" : k === "pull" ? "Re-tink a Tink here" : undefined))).addEventListener("click", () => app.kind(k as Kind));
+      for (const [k, label] of KINDS) keepKeys(types.appendChild(btn("btn", label, kindAria(k)))).addEventListener("click", () => app.kind(k as Kind));
     } else for (const [k, label, key] of MAKE) {
       const b = types.appendChild(btn("btn", label, k === "more" ? "More kinds: a slash command" : undefined));
-      b.title = k === "more" ? "Every other kind: a Tink that starts with a slash" : k === "pull" ? `Re-tink one of your Tinks here (${key})` : `New ${label === "Tink" ? "Tink" : label.toLowerCase()}${key ? ` (${key})` : ""}`;
+      b.title = k === "more" ? "Every other kind: a Tink that starts with a slash" : k === "pull" ? `Re-tink one of your Tinks here (${key})` : k === "browser" ? "New live browser preview (/browser)" : `New ${label === "Tink" ? "Tink" : label.toLowerCase()}${key ? ` (${key})` : ""}`;
       b.addEventListener("click", () => {
         creating = false;
         sync();
@@ -136,7 +137,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     closeMenu();
     // The kinds side by side above it: there is little height over a keyboard held sideways.
     const m = h("div", { id: "phone-kinds", class: "corner-pill", role: "group" });
-    for (const [k, label] of KINDS) keepKeys(m.appendChild(btn("btn", label, k === "more" ? "More kinds" : k === "pull" ? "Re-tink a Tink here" : undefined))).addEventListener("click", () => (closeMenu(), app.kind(k as Kind)));
+    for (const [k, label] of KINDS) keepKeys(m.appendChild(btn("btn", label, kindAria(k)))).addEventListener("click", () => (closeMenu(), app.kind(k as Kind)));
     show(m, fold, "Kind of Tink", false);
   });
   for (const c of app.colors) {
@@ -245,13 +246,13 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     if (at instanceof HTMLElement) {
       const r = at.getBoundingClientRect();
       const below = vh - r.bottom > r.top;
-      m.style.maxHeight = `${(below ? vh - r.bottom : Math.min(r.top, Math.round(vh * 0.72))) - 16}px`;
+      m.style.maxHeight = `${Math.max(120, (below ? vh - r.bottom : Math.min(r.top, Math.round(vh * 0.72))) - 16)}px`;
       mh = m.offsetHeight;
       const y = below ? r.bottom + 6 : r.top - 6 - mh;
       // No room either way (a row of kinds over a short editor): beside the button, in its line.
       const side = y < 4 && m.id === "phone-kinds";
       m.style.left = `${Math.max(8, Math.min(vw - mw - 8, side ? r.right + 6 : r.right - mw))}px`;
-      m.style.top = `${side ? r.top + (r.height - mh) / 2 : y}px`;
+      m.style.top = `${Math.max(4, Math.min(vh - mh - 8, side ? r.top + (r.height - mh) / 2 : y))}px`;
       menuOf = at;
       at.setAttribute("aria-expanded", "true");
     } else if (!q.matches) {
@@ -333,7 +334,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     const moreAt = (b: HTMLElement) => openMenu("", b, "More");
     // The Field's own acts stay put while one Tink is selected (its acts are on its bar); Run only when something can run.
     if (mode === "n" || mode === "t") fill([
-      ["Create", () => ((creating = !creating), sync(), creating && types.querySelector("button")?.focus()), creating ? "px" : "pu", "New Tink, chat, file, voice, video, sketch or box (N for a Tink)"],
+      ["Create", () => ((creating = !creating), sync(), creating && types.querySelector("button")?.focus()), creating ? "px" : "pu", "New Tink, chat, file, voice, video, browser, sketch or box (N for a Tink)"],
       ["Add file", () => app.act("media", []), "", "Add files, photos, video, voice note, or link"],
       ...(st.runAll ? [] : [["Run", () => app.act("runAll", []), "", "Run every Tink that is ready or out of date"] as Slot]),
       ["Undo", () => app.act("undo", []), "", `Undo (${MOD} Z)`],
@@ -590,6 +591,9 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     rowW = 0;
     measure();
     place();
+  });
+  window.visualViewport?.addEventListener("resize", () => {
+    if (q.matches) sync();
   });
   sync();
   return {
