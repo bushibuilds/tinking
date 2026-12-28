@@ -1,7 +1,7 @@
 import type { Card, FieldStroke, GitHubMeta, UnfurledLink } from "../types.js";
 import { trimEnds } from "../engine/parser.js";
 
-function esc(v: unknown): string {
+export function escapeHtml(v: unknown): string {
   const s = typeof v === "string" ? v : v === null || v === undefined ? "" : String(v);
   return s
     .replace(/&/g, "&amp;")
@@ -10,6 +10,7 @@ function esc(v: unknown): string {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 }
+const esc = escapeHtml;
 
 // ============================================================================
 // 1. Zero-Dependency Code Syntax Highlighter & GitHub Native Cards
@@ -417,7 +418,7 @@ export function renderFieldPortalSegment(
     ? preview.exists
       ? `${preview.cardCount} Tink${preview.cardCount === 1 ? "" : "s"}${preview.boxCount ? ` · ${preview.boxCount} box${preview.boxCount === 1 ? "" : "es"}` : ""}${preview.wireCount ? ` · ${preview.wireCount} wire${preview.wireCount === 1 ? "" : "s"}` : ""}`
       : "Not made yet · step through to make it"
-    : "Opening…";
+    : "Loading preview…";
 
   // A small still picture of the Field it opens: its boxes, Tinks and lines.
   const frame = document.createElement("div");
@@ -436,19 +437,19 @@ export function renderFieldPortalSegment(
     const vy = Math.round(minY - pad);
     const vw = Math.max(240, Math.round(maxX - minX + pad * 2));
     const vh = Math.max(240, Math.round(maxY - minY + pad * 2));
+    const strokeColor = "var(--text-primary,#1d1d1b)";
     const rectsSvg = preview.miniNodes
       .map((n) => {
         const fill = MINI_WASH[n.color] || "#ffffff";
         return n.isBox
-          ? `<rect x="${Math.round(n.x)}" y="${Math.round(n.y)}" width="${Math.round(n.w)}" height="${Math.round(n.h)}" rx="16" fill="${fill}" fill-opacity="0.58" stroke="#1d1d1b" stroke-width="5" stroke-dasharray="12 9"/>`
-          : `<rect x="${Math.round(n.x)}" y="${Math.round(n.y)}" width="${Math.round(n.w)}" height="${Math.round(n.h)}" rx="12" fill="${fill}" stroke="#1d1d1b" stroke-width="4.5"/>`;
+          ? `<rect x="${Math.round(n.x)}" y="${Math.round(n.y)}" width="${Math.round(n.w)}" height="${Math.round(n.h)}" rx="16" fill="${fill}" fill-opacity="0.58" stroke="${strokeColor}" stroke-width="5" stroke-dasharray="12 9"/>`
+          : `<rect x="${Math.round(n.x)}" y="${Math.round(n.y)}" width="${Math.round(n.w)}" height="${Math.round(n.h)}" rx="12" fill="${fill}" stroke="${strokeColor}" stroke-width="4.5"/>`;
       })
       .join("");
-    const wireColor = "#1d1d1b";
     const wiresSvg = preview.miniWires
       .map(
         (w) =>
-          `<line x1="${Math.round(w.x1)}" y1="${Math.round(w.y1)}" x2="${Math.round(w.x2)}" y2="${Math.round(w.y2)}" stroke="${wireColor}" stroke-width="6" stroke-opacity="0.88"/>`,
+          `<line x1="${Math.round(w.x1)}" y1="${Math.round(w.y1)}" x2="${Math.round(w.x2)}" y2="${Math.round(w.y2)}" stroke="${strokeColor}" stroke-width="6" stroke-opacity="0.88"/>`,
       )
       .join("");
     frame.innerHTML = `<svg viewBox="${vx} ${vy} ${vw} ${vh}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${wiresSvg}${rectsSvg}</svg>`;
@@ -470,6 +471,7 @@ export function renderFieldPortalSegment(
   enterBtn.type = "button";
   enterBtn.className = "fw-portal-enter";
   enterBtn.dataset.portalEnter = targetField;
+  enterBtn.setAttribute("aria-label", `Open ${title}`);
   enterBtn.textContent = "Step through →";
   enterBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
   enterBtn.addEventListener("click", (e) => {

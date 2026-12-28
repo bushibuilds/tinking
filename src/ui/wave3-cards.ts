@@ -1,16 +1,7 @@
 import type { AttachmentItem, MapMeta, UnfurledLink } from "../types.js";
 import { lastBreak } from "../engine/parser.js";
 import { rarePart } from "./part.js";
-
-function esc(v: unknown): string {
-  const s = typeof v === "string" ? v : v === null || v === undefined ? "" : String(v);
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
+import { escapeHtml as esc } from "./wave2-cards.js";
 
 // ============================================================================
 // 1. Zero-Dependency LaTeX -> Browser-Native <math> MathML Renderer
@@ -43,9 +34,6 @@ const LATEX_SYMBOLS: Record<string, string> = {
 };
 
 const BIG_OPS = new Set(["∑", "∏", "∐", "lim", "max", "min", "sup", "inf"]);
-const FUNC_WORDS = new Set([
-  "sin", "cos", "tan", "cot", "sec", "csc", "ln", "log", "exp", "lim", "max", "min", "sup", "inf", "arg", "det", "dim", "gcd",
-]);
 const ACCENTS: Record<string, string> = {
   hat: "^", widehat: "^", bar: "¯", overline: "¯", vec: "→", overrightarrow: "→",
   tilde: "~", widetilde: "~", dot: "˙", ddot: "¨",
@@ -201,7 +189,7 @@ export function latexToMathMl(rawTex: string, display = false, depth = 0): strin
       const sym = LATEX_SYMBOLS[cmd];
       if (sym !== undefined) {
         const isBig = BIG_OPS.has(sym);
-        if (FUNC_WORDS.has(sym)) return { html: `<mi>${esc(sym)}</mi>`, bigOp: isBig };
+        if (/^[a-z]+$/.test(sym)) return { html: `<mi>${esc(sym)}</mi>`, bigOp: isBig };
         if (/^[α-ωΑ-Ωℏℓℜℑ℘∞∂∇∀∃∅]$/.test(sym)) return { html: `<mi>${esc(sym)}</mi>` };
         return { html: `<mo>${esc(sym)}</mo>`, bigOp: isBig };
       }
@@ -409,6 +397,19 @@ export function buildAudioEmbedSrc(rawUrl: string): { provider: string; embedSrc
   return null;
 }
 
+function mkOpenBtn(label: string, onClick: () => void): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "fw-unfurl-open";
+  b.textContent = label;
+  b.addEventListener("pointerdown", (e) => e.stopPropagation());
+  b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onClick();
+  });
+  return b;
+}
+
 export function renderEmbedAudioSegment(
   cardId: string,
   rawUrl: string,
@@ -438,14 +439,7 @@ export function renderEmbedAudioSegment(
   stopBtn.textContent = "■ Close";
   rightBtns.appendChild(stopBtn);
 
-  const openBtn = document.createElement("button");
-  openBtn.type = "button";
-  openBtn.className = "fw-unfurl-open";
-  openBtn.textContent = "↗";
-  openBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    onOpenLink(rawUrl);
-  });
+  const openBtn = mkOpenBtn("↗", () => onOpenLink(rawUrl));
   rightBtns.appendChild(openBtn);
   grip.appendChild(rightBtns);
   wrap.appendChild(grip);
@@ -570,16 +564,7 @@ export function renderMapSegment(
   bar.className = "fw-music-bar";
   bar.dataset.cardDrag = cardId;
   bar.innerHTML = `<span class="fw-map-badge">📍 MAP</span><span class="fw-music-title" title="${esc(map.label)}">${esc(map.label)}</span>`;
-  const openBtn = document.createElement("button");
-  openBtn.type = "button";
-  openBtn.className = "fw-unfurl-open";
-  openBtn.textContent = "Open ↗";
-  openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-  openBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    onOpenLink(rawUrl);
-  });
-  bar.appendChild(openBtn);
+  bar.appendChild(mkOpenBtn("Open ↗", () => onOpenLink(rawUrl)));
   wrap.appendChild(bar);
 
   if (typeof map.lat === "number" && typeof map.lon === "number") {
@@ -939,16 +924,7 @@ export function renderOfficeStripSegment(
   `;
   bar.querySelector(".fw-pdf-title-wrap")!.appendChild(countSpan);
 
-  const openBtn = document.createElement("button");
-  openBtn.type = "button";
-  openBtn.className = "fw-unfurl-open";
-  openBtn.textContent = "Download ↗";
-  openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-  openBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    onOpen();
-  });
-  bar.appendChild(openBtn);
+  bar.appendChild(mkOpenBtn("Download ↗", onOpen));
   viewer.appendChild(bar);
 
   const strip = document.createElement("div");
@@ -1051,16 +1027,7 @@ export function renderGoogleDocStripSegment(
       <span class="fw-pdf-name" title="${esc(link.title)}">${esc(link.title || "Google Workspace")}</span>
     </span>
   `;
-  const openBtn = document.createElement("button");
-  openBtn.type = "button";
-  openBtn.className = "fw-unfurl-open";
-  openBtn.textContent = "Open ↗";
-  openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-  openBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    onOpenLink(link.url);
-  });
-  bar.appendChild(openBtn);
+  bar.appendChild(mkOpenBtn("Open ↗", () => onOpenLink(link.url)));
   viewer.appendChild(bar);
 
   const strip = document.createElement("div");
@@ -1115,18 +1082,9 @@ export function renderAppleNoteUnfurlSegment(
   bar.className = "fw-anote-head";
   bar.dataset.cardDrag = cardId;
   const folder = link.appleNote?.folder || "iCloud Shared";
-  bar.innerHTML = `<span class="fw-anote-head-left"><span class="fw-anote-badge">📝 APPLE NOTE</span><span class="fw-anote-folder">${esc(folder)}</span></span>`;
+  bar.innerHTML = `<span class="fw-anote-head-left"><span class="fw-anote-badge">Apple Note</span><span class="fw-anote-folder">${esc(folder)}</span></span>`;
 
-  const openBtn = document.createElement("button");
-  openBtn.type = "button";
-  openBtn.className = "fw-unfurl-open";
-  openBtn.textContent = "Open in Notes ↗";
-  openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-  openBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    onOpenLink(link.url);
-  });
-  bar.appendChild(openBtn);
+  bar.appendChild(mkOpenBtn("Open in Notes ↗", () => onOpenLink(link.url)));
   wrap.appendChild(bar);
 
   const body = document.createElement("div");

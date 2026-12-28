@@ -29,6 +29,7 @@ import { renderGlbModelSegment } from "./glb-load.js";
 import { anchorOf } from "../engine/anchor.js";
 import { faceLabel, faceOf, readableName } from "../engine/face.js";
 import {
+  escapeHtml,
   extractFieldPortalTargets,
   highlightCodeHtml,
   isCodeFilename,
@@ -279,78 +280,45 @@ export function populateAgentSelects(
   const { model: defaultModel } = effectiveAgentDefaults(entry, fieldDefaults);
   const { effort: defaultEffort } = effectiveAgentDefaults(entry, fieldDefaults, { model: parsed.model });
 
+  const addOpt = (sel: HTMLSelectElement, val: string, label: string, selected = false) => {
+    const o = document.createElement("option");
+    o.value = val;
+    o.textContent = label;
+    o.selected = selected;
+    sel.appendChild(o);
+  };
+
   harnessSel.innerHTML = "";
   for (const h of harnesses) {
-    const opt = document.createElement("option");
-    opt.value = h.id;
-    opt.textContent = h.available ? h.name : `${h.name} (offline)`;
-    if (h.id === entry.id) opt.selected = true;
-    harnessSel.appendChild(opt);
+    addOpt(harnessSel, h.id, h.available ? h.name : `${h.name} (offline)`, h.id === entry.id);
   }
 
   modelSel.innerHTML = "";
-  const defModelOpt = document.createElement("option");
-  defModelOpt.value = "";
-  defModelOpt.textContent = `model: ${defaultModel} (default)`;
-  if (!parsed.model) defModelOpt.selected = true;
-  modelSel.appendChild(defModelOpt);
-
+  addOpt(modelSel, "", `${defaultModel} (default)`, !parsed.model);
   let modelMatched = !parsed.model;
   for (const m of entry.models) {
-    const opt = document.createElement("option");
-    opt.value = m.id;
-    opt.textContent = m.label || m.id;
-    if (parsed.model && parsed.model.toLowerCase() === m.id.toLowerCase()) {
-      opt.selected = true;
-      modelMatched = true;
-    }
-    modelSel.appendChild(opt);
+    const hit = Boolean(parsed.model && parsed.model.toLowerCase() === m.id.toLowerCase());
+    if (hit) modelMatched = true;
+    addOpt(modelSel, m.id, m.label || m.id, hit);
   }
-  if (parsed.model && !modelMatched) {
-    const invalidOpt = document.createElement("option");
-    invalidOpt.value = parsed.model;
-    invalidOpt.textContent = `(invalid: ${parsed.model})`;
-    invalidOpt.selected = true;
-    modelSel.appendChild(invalidOpt);
-  }
+  if (parsed.model && !modelMatched) addOpt(modelSel, parsed.model, `(invalid: ${parsed.model})`, true);
 
   const activeModelInfo = entry.models.find(
     (m) => m.id.toLowerCase() === (parsed.model || defaultModel).toLowerCase(),
   );
   const efforts = activeModelInfo?.efforts ?? entry.efforts ?? [];
 
-  if (efforts.length === 0) {
-    effortSel.classList.add("hidden");
-    effortSel.innerHTML = "";
-  } else {
-    effortSel.classList.remove("hidden");
-    effortSel.innerHTML = "";
-    const defEffOpt = document.createElement("option");
-    defEffOpt.value = "";
-    defEffOpt.textContent = defaultEffort
-      ? `effort: ${defaultEffort} (default)`
-      : "effort: default";
-    if (!parsed.effort) defEffOpt.selected = true;
-    effortSel.appendChild(defEffOpt);
-
+  effortSel.innerHTML = "";
+  effortSel.classList.toggle("hidden", efforts.length === 0);
+  if (efforts.length > 0) {
+    addOpt(effortSel, "", defaultEffort ? `${defaultEffort} (default)` : "Default effort", !parsed.effort);
     let effortMatched = !parsed.effort;
     for (const eff of efforts) {
-      const opt = document.createElement("option");
-      opt.value = eff;
-      opt.textContent = `effort: ${eff}`;
-      if (parsed.effort && parsed.effort.toLowerCase() === eff.toLowerCase()) {
-        opt.selected = true;
-        effortMatched = true;
-      }
-      effortSel.appendChild(opt);
+      const hit = Boolean(parsed.effort && parsed.effort.toLowerCase() === eff.toLowerCase());
+      if (hit) effortMatched = true;
+      addOpt(effortSel, eff, eff, hit);
     }
-    if (parsed.effort && !effortMatched) {
-      const invalidOpt = document.createElement("option");
-      invalidOpt.value = parsed.effort;
-      invalidOpt.textContent = `(invalid: ${parsed.effort})`;
-      invalidOpt.selected = true;
-      effortSel.appendChild(invalidOpt);
-    }
+    if (parsed.effort && !effortMatched) addOpt(effortSel, parsed.effort, `(invalid: ${parsed.effort})`, true);
   }
 
   return parsed;
@@ -542,22 +510,20 @@ export interface RenderHandlers {
   onInstall?: () => void;
 }
 
-/** Escapes any value for HTML text or a quoted attribute. Engine data is never trusted to be a string. */
-function escapeHtml(v: unknown): string {
-  const s = typeof v === "string" ? v : v === null || v === undefined ? "" : String(v);
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
 export function copyTextToClipboard(text: string): Promise<void> {
   if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
     return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
   }
   return fallbackCopy(text);
+}
+
+function flashBtnLabel(btn: HTMLElement, next: string, ms = 1400): void {
+  const orig = btn.dataset.origLabel || btn.textContent || "";
+  btn.dataset.origLabel = orig;
+  btn.textContent = next;
+  window.setTimeout(() => {
+    if (btn.textContent === next) btn.textContent = orig;
+  }, ms);
 }
 
 function fallbackCopy(text: string): Promise<void> {
@@ -581,6 +547,7 @@ function fallbackCopy(text: string): Promise<void> {
 function formatChatEmojiAndEmphasis(s: string): string {
   let out = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   out = out.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+  out = out.replace(/~~([^~\n]+)~~/g, "<del>$1</del>");
   return out;
 }
 
@@ -740,14 +707,17 @@ export function renderChatMarkdown(raw: string): string {
           .trim()
           .replace(/^\|/, "")
           .replace(/\|$/, "")
+          .replace(/\\\|/g, "\u0001")
           .split("|")
-          .map((c) => formatChatInline(c.trim()));
+          .map((c) => formatChatInline(c.replace(/\u0001/g, "|").trim()));
 
       const headerCells = parseRow(lines[i]);
       i += 2; // skip header + separator
       const bodyRows: string[][] = [];
       while (i < lines.length && lines[i].trim().includes("|") && lines[i].trim() !== "") {
-        bodyRows.push(parseRow(lines[i]));
+        const row = parseRow(lines[i]);
+        while (row.length < headerCells.length) row.push("");
+        bodyRows.push(row.slice(0, headerCells.length));
         i++;
       }
       const thead = `<thead><tr>${headerCells.map((c) => `<th>${c}</th>`).join("")}</tr></thead>`;
@@ -790,7 +760,7 @@ export function renderChatMarkdown(raw: string): string {
       !/^[-*]\s+/.test(lines[i].trim()) &&
       !/^\d+[.)]\s+/.test(lines[i].trim()) &&
       !lines[i].trim().startsWith("&gt;") &&
-      !/^---+$/.test(lines[i].trim()) &&
+      !/^(?:---+|\*\*\*+)$/.test(lines[i].trim()) &&
       !isTableStart(i)
     ) {
       pLines.push(formatChatInline(lines[i].trim()));
@@ -928,9 +898,9 @@ function fmtCountdown(targetMs: number): string {
   const h = Math.floor((sec % 86400) / 3600);
   const m = Math.floor((sec % 3600) / 60);
   const s = sec % 60;
-  if (d > 0) return `⏱ ${d}d ${h}h`;
-  if (h > 0) return `⏱ ${h}h ${String(m).padStart(2, "0")}m`;
-  return `⏱ ${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  if (d > 0) return `⏱ in ${d}d ${h}h`;
+  if (h > 0) return `⏱ in ${h}h ${String(m).padStart(2, "0")}m`;
+  return `⏱ in ${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
 let trigTickerId: number | null = null;
@@ -938,7 +908,11 @@ function ensureTrigTicker(): void {
   if (trigTickerId !== null || typeof window === "undefined") return;
   trigTickerId = window.setInterval(() => {
     const els = document.querySelectorAll<HTMLElement>("[data-trig-at]");
-    if (!els.length) return;
+    if (!els.length) {
+      window.clearInterval(trigTickerId!);
+      trigTickerId = null;
+      return;
+    }
     els.forEach((el) => {
       const t = Number(el.dataset.trigAt);
       if (Number.isFinite(t)) el.textContent = fmtCountdown(t);
@@ -982,9 +956,11 @@ export function formatInlineMarkdown(line: string): string {
   let out = escapeHtml(prepped);
   // Unescape literal \$ in prose when escaped by user
   out = out.replace(/\\\$/g, "$");
-  // **bold**, *italic*, ~~strikethrough~~
+  // **bold**, *italic*, ~~strikethrough~~ (no regex lookbehind so Safari < 16.4 parses cleanly)
   out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  out = out.replace(/(^|[\s(\[])\*(?!\s)([^*\n]+?)(?<!\s)\*(?=[\s).,!?:;\]"']|$)/g, "$1<em>$2</em>");
+  out = out.replace(/(^|[\s(\[])\*([^\s*\n][^*\n]*?)\*(?=[\s).,!?:;\]"']|$)/g, (m, pre, inner) =>
+    /\s$/.test(inner) ? m : `${pre}<em>${inner}</em>`,
+  );
   out = out.replace(/~~([^~\n]+)~~/g, "<del>$1</del>");
   // [[file:…]] tokens point at an attachment, which the card shows as the picture or file
   // itself: never as text on the face. [[tink:id|label]] renders as a clickable jump chip.
@@ -1162,6 +1138,7 @@ function syncWireEnds(svg: SVGSVGElement): void {
 let draftWirePathEl: SVGPathElement | null = null;
 
 export function clearRetainedDom(): void {
+  stopChatDictation();
   for (const entry of mountedCards.values()) entry.el.remove();
   mountedCards.clear();
   for (const entry of mountedBoxes.values()) entry.el.remove();
@@ -1198,6 +1175,15 @@ function lineD(curve: WireCurveResult): string {
   return curve.d.replace(/-?[\d.]+,? -?[\d.]+\s*$/, `${(curve.p3.x + curve.n1.x * 11).toFixed(1)} ${(curve.p3.y + curve.n1.y * 11).toFixed(1)}`);
 }
 
+function svgNode<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string>,
+): SVGElementTagNameMap[K] {
+  const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  return n;
+}
+
 function buildWireGroupElement(
   wire: Wire,
   curve: WireCurveResult,
@@ -1209,69 +1195,30 @@ function buildWireGroupElement(
   isSelected: boolean,
   tintVar?: string,
 ): SVGGElement {
-  const ns = "http://www.w3.org/2000/svg";
   const meta = WIRE_BADGE_MAP[wire.kind] || WIRE_BADGE_MAP.flow;
   const strokeVar = isUnarmed ? "var(--warning)" : tintVar || meta.colorVar;
 
-  const g = document.createElementNS(ns, "g");
-  g.setAttribute("class", `wire-group${isSelected ? " selected" : ""}${wire.live ? " is-live" : ""}`);
+  const g = svgNode("g", { class: `wire-group${isSelected ? " selected" : ""}${wire.live ? " is-live" : ""}` });
   g.dataset.wireId = wire.id;
   g.dataset.fromId = wire.fromId;
   g.dataset.toId = wire.toId;
   g.style.setProperty("--wc", strokeVar);
 
-  const hit = document.createElementNS(ns, "path");
-  hit.setAttribute("class", "wire-hit");
-  hit.setAttribute("d", curve.d);
+  // The arrowhead is a plain triangle on the end of the line (SVG markers are slow to redraw on Safari zoom).
+  g.append(
+    svgNode("path", { class: "wire-hit", d: curve.d }),
+    svgNode("path", { class: "wire-halo", d: curve.d }),
+    svgNode("path", { class: "wire-path", d: lineD(curve), stroke: strokeVar }),
+    svgNode("path", { class: "wire-arrow", d: arrowPath(curve), fill: strokeVar }),
+  );
 
-  const halo = document.createElementNS(ns, "path");
-  halo.setAttribute("class", "wire-halo");
-  halo.setAttribute("d", curve.d);
-
-  const path = document.createElementNS(ns, "path");
-  path.setAttribute("class", "wire-path");
-  path.setAttribute("d", lineD(curve));
-  path.setAttribute("stroke", strokeVar);
-
-  // The arrowhead is a plain triangle on the end of the line. (An SVG marker is redrawn by Safari
-  // at every step of a zoom at several times the cost of the line it sits on.)
-  const arrow = document.createElementNS(ns, "path");
-  arrow.setAttribute("class", "wire-arrow");
-  arrow.setAttribute("d", arrowPath(curve));
-  arrow.setAttribute("fill", strokeVar);
-
-  g.appendChild(hit);
-  g.appendChild(halo);
-  g.appendChild(path);
-  g.appendChild(arrow);
-
-  const badgeG = document.createElementNS(ns, "g");
-  badgeG.setAttribute("class", "wire-badge-group");
-  badgeG.setAttribute("transform", `translate(${badgePos.x}, ${badgePos.y})`);
-
-  const rect = document.createElementNS(ns, "rect");
-  rect.setAttribute("class", "wire-badge-bg");
-  rect.setAttribute("x", String(-badgeW / 2));
-  rect.setAttribute("y", String(-badgeH / 2));
-  rect.setAttribute("width", String(badgeW));
-  rect.setAttribute("height", String(badgeH));
-  rect.setAttribute("rx", "10.5");
-
-  const text = document.createElementNS(ns, "text");
-  text.setAttribute("class", "wire-badge-text");
-  text.setAttribute("x", isUnarmed ? "4" : "0");
-  text.setAttribute("y", "0.5");
-  text.textContent = badgeTextStr;
-
-  badgeG.appendChild(rect);
+  const badgeG = svgNode("g", { class: "wire-badge-group", transform: `translate(${badgePos.x}, ${badgePos.y})` });
+  badgeG.appendChild(svgNode("rect", { class: "wire-badge-bg", x: String(-badgeW / 2), y: String(-badgeH / 2), width: String(badgeW), height: String(badgeH), rx: "10.5" }));
   if (isUnarmed) {
-    const dot = document.createElementNS(ns, "circle");
-    dot.setAttribute("class", "wire-unarmed-dot");
-    dot.setAttribute("cx", String(-badgeW / 2 + 8));
-    dot.setAttribute("cy", "0");
-    dot.setAttribute("r", "3.2");
-    badgeG.appendChild(dot);
+    badgeG.appendChild(svgNode("circle", { class: "wire-unarmed-dot", cx: String(-badgeW / 2 + 8), cy: "0", r: "3.2" }));
   }
+  const text = svgNode("text", { class: "wire-badge-text", x: isUnarmed ? "4" : "0", y: "0.5" });
+  text.textContent = badgeTextStr;
   badgeG.appendChild(text);
   g.appendChild(badgeG);
   return g;
@@ -1735,24 +1682,18 @@ function appendFourSidePorts(
 }
 
 function appendCardResizeHandles(el: HTMLElement, cardId: string): void {
-  const re = document.createElement("div");
-  re.className = "resize-edge resize-e";
-  re.dataset.resizeCard = cardId;
-  re.dataset.resizeDir = "e";
-  el.appendChild(re);
-
-  const rs = document.createElement("div");
-  rs.className = "resize-edge resize-s";
-  rs.dataset.resizeCard = cardId;
-  rs.dataset.resizeDir = "s";
-  el.appendChild(rs);
-
-  const rh = document.createElement("div");
-  rh.className = "resize-handle";
-  rh.dataset.resizeCard = cardId;
-  rh.dataset.resizeDir = "se";
-  rh.title = "Resize";
-  el.appendChild(rh);
+  for (const [cls, dir, title] of [
+    ["resize-edge resize-e", "e", ""],
+    ["resize-edge resize-s", "s", ""],
+    ["resize-handle", "se", "Resize"],
+  ] as const) {
+    const d = document.createElement("div");
+    d.className = cls;
+    d.dataset.resizeCard = cardId;
+    d.dataset.resizeDir = dir;
+    if (title) d.title = title;
+    el.appendChild(d);
+  }
 }
 
 /** The ink that reads on a colour: white on a dark one, black on a light one. */
@@ -2353,38 +2294,18 @@ export function parseEmbedVideoUrl(rawUrl: string): EmbedVideoInfo | null {
   return null;
 }
 
-export function extractDirectImageUrls(text: string): string[] {
+function extractDirectUrls(text: string, re: RegExp, deny?: RegExp): string[] {
   const out: string[] = [];
   for (const line of text.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (direct(DIRECT_IMAGE_URL_RE, trimmed) && !/\/wiki\/(?:File|Image|Special):/i.test(trimmed)) {
-      out.push(trimmed);
-    }
+    const t = line.trim();
+    if (direct(re, t) && (!deny || !deny.test(t))) out.push(t);
   }
   return out;
 }
-
-export function extractDirectVideoUrls(text: string): string[] {
-  const out: string[] = [];
-  for (const line of text.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (direct(DIRECT_VIDEO_URL_RE, trimmed)) {
-      out.push(trimmed);
-    }
-  }
-  return out;
-}
-
-export function extractDirectAudioUrls(text: string): string[] {
-  const out: string[] = [];
-  for (const line of text.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (direct(DIRECT_AUDIO_URL_RE, trimmed)) {
-      out.push(trimmed);
-    }
-  }
-  return out;
-}
+export const extractDirectImageUrls = (text: string): string[] =>
+  extractDirectUrls(text, DIRECT_IMAGE_URL_RE, /\/wiki\/(?:File|Image|Special):/i);
+export const extractDirectVideoUrls = (text: string): string[] => extractDirectUrls(text, DIRECT_VIDEO_URL_RE);
+export const extractDirectAudioUrls = (text: string): string[] => extractDirectUrls(text, DIRECT_AUDIO_URL_RE);
 
 /** A stranger's Tink (copied, not adopted): the web pictures, clips and sounds in its text. Drawing
  *  them would call the stranger's server, so they stay links until the person adopts the Tink. */
@@ -2459,213 +2380,84 @@ function parseClientRichLinkFallback(rawLine: string): UnfurledLink | null {
   }
   const host = u.hostname.toLowerCase().replace(/^(?:www|m|mobile|old)\./, "");
   const parts = u.pathname.split("/").filter(Boolean);
+  const mk = (
+    kind: UnfurledLink["kind"],
+    title: string,
+    extra: Partial<UnfurledLink> = {},
+    description = "",
+    domain = host,
+  ): UnfurledLink => ({ url: trimmed, domain, title, description, kind, fetchedAt: "", ...extra });
+
   if ((host === "x.com" || host === "twitter.com") && parts[1] === "status" && parts[2]) {
-    return {
-      url: trimmed,
-      domain: host,
-      title: `Post by @${parts[0]}`,
-      description: trimmed,
-      kind: "social",
-      social: { platform: "x", authorName: parts[0]!, authorHandle: `@${parts[0]}`, text: "" },
-      fetchedAt: "",
-    };
+    return mk("social", `Post by @${parts[0]}`, { social: { platform: "x", authorName: parts[0]!, authorHandle: `@${parts[0]}`, text: "" } }, trimmed);
   }
   if (host === "bsky.app" && parts[0] === "profile" && parts[2] === "post" && parts[3]) {
-    return {
-      url: trimmed,
-      domain: host,
-      title: `Post by @${parts[1]}`,
-      description: trimmed,
-      kind: "social",
-      social: { platform: "bluesky", authorName: parts[1]!, authorHandle: `@${parts[1]}`, text: "" },
-      fetchedAt: "",
-    };
+    return mk("social", `Post by @${parts[1]}`, { social: { platform: "bluesky", authorName: parts[1]!, authorHandle: `@${parts[1]}`, text: "" } }, trimmed);
   }
   if ((host === "reddit.com" || host === "redd.it") && (parts.includes("comments") || host === "redd.it")) {
     const sub = parts[0] === "r" && parts[1] ? `r/${parts[1]}` : "Reddit";
-    return {
-      url: trimmed,
-      domain: host,
-      title: `${sub} discussion`,
-      description: trimmed,
-      kind: "social",
-      social: { platform: "reddit", authorName: sub, text: parts[4]?.replace(/_/g, " ") || "" },
-      fetchedAt: "",
-    };
+    return mk("social", `${sub} discussion`, { social: { platform: "reddit", authorName: sub, text: parts[4]?.replace(/_/g, " ") || "" } }, trimmed);
   }
   if (host.endsWith("tiktok.com") && (parts.includes("video") || parts[0]?.startsWith("@"))) {
     const handle = parts[0]?.startsWith("@") ? parts[0] : "@tiktok";
-    return {
-      url: trimmed,
-      domain: host,
-      title: `TikTok by ${handle}`,
-      description: trimmed,
-      kind: "social",
-      social: { platform: "tiktok", authorName: handle.replace(/^@/, ""), authorHandle: handle, text: "" },
-      fetchedAt: "",
-    };
+    return mk("social", `TikTok by ${handle}`, { social: { platform: "tiktok", authorName: handle.replace(/^@/, ""), authorHandle: handle, text: "" } }, trimmed);
   }
   if (host === "instagram.com" && (parts[0] === "p" || parts[0] === "reel" || parts[0] === "reels") && parts[1]) {
-    return {
-      url: trimmed,
-      domain: host,
-      title: `Instagram ${parts[0] === "p" ? "p" : "Reel"}`,
-      description: trimmed,
-      kind: "social",
-      social: { platform: "instagram", authorName: "Instagram", text: "" },
-      fetchedAt: "",
-    };
+    return mk("social", `Instagram ${parts[0] === "p" ? "p" : "Reel"}`, { social: { platform: "instagram", authorName: "Instagram", text: "" } }, trimmed);
   }
   if (host === "arxiv.org" && (parts[0] === "abs" || parts[0] === "html") && parts[1]) {
     const id = parts.slice(1).join("/").replace(/\.pdf$/i, "");
-    return {
-      url: trimmed,
-      domain: host,
-      title: `arXiv:${id}`,
-      description: "",
-      kind: "citation",
+    return mk("citation", `arXiv:${id}`, {
       citation: {
-        source: "arxiv",
-        identifier: `arXiv:${id}`,
-        title: `arXiv:${id}`,
-        authors: [],
-        venue: "arXiv",
+        source: "arxiv", identifier: `arXiv:${id}`, title: `arXiv:${id}`, authors: [], venue: "arXiv",
         pdfUrl: `${u.protocol}//arxiv.org/pdf/${id}.pdf`,
         apa: `arXiv:${id}. ${trimmed}`,
         bibtex: `@misc{arxiv_${id.replace(/[^a-zA-Z0-9]/g, "_")},\n  eprint = {${id}},\n  archivePrefix = {arXiv},\n  url = {${trimmed}}\n}`,
       },
-      fetchedAt: "",
-    };
+    });
   }
   if ((host === "doi.org" || host === "dx.doi.org") && /^10\.\d{4,9}\/\S+/i.test(decodeURIComponent(u.pathname.slice(1)))) {
     const doi = decodeURIComponent(u.pathname.slice(1));
-    return {
-      url: trimmed,
-      domain: host,
-      title: `DOI ${doi}`,
-      description: "",
-      kind: "citation",
+    return mk("citation", `DOI ${doi}`, {
       citation: {
-        source: "doi",
-        identifier: doi,
-        title: `DOI: ${doi}`,
-        authors: [],
-        apa: `${trimmed}`,
+        source: "doi", identifier: doi, title: `DOI: ${doi}`, authors: [], apa: trimmed,
         bibtex: `@article{doi_${doi.replace(/[^a-zA-Z0-9]/g, "_")},\n  doi = {${doi}},\n  url = {${trimmed}}\n}`,
       },
-      fetchedAt: "",
-    };
+    });
   }
   if (host === "pubmed.ncbi.nlm.nih.gov" && /^\d+$/.test(parts[0] || "")) {
     const pmid = parts[0]!;
-    return {
-      url: trimmed,
-      domain: host,
-      title: `PubMed PMID:${pmid}`,
-      description: "",
-      kind: "citation",
+    return mk("citation", `PubMed PMID:${pmid}`, {
       citation: {
-        source: "pubmed",
-        identifier: `PMID:${pmid}`,
-        title: `PubMed Paper (PMID: ${pmid})`,
-        authors: [],
-        venue: "PubMed",
+        source: "pubmed", identifier: `PMID:${pmid}`, title: `PubMed Paper (PMID: ${pmid})`, authors: [], venue: "PubMed",
         apa: `PMID: ${pmid}. ${trimmed}`,
         bibtex: `@article{pmid_${pmid},\n  note = {PMID: ${pmid}},\n  url = {${trimmed}}\n}`,
       },
-      fetchedAt: "",
-    };
+    });
   }
   if (host === "github.com" && parts.length >= 2) {
-    const owner = parts[0]!;
-    const repo = parts[1]!.replace(/\.git$/i, "");
-    const repoFull = `${owner}/${repo}`;
+    const repoFull = `${parts[0]!}/${parts[1]!.replace(/\.git$/i, "")}`;
     if ((parts[2] === "pull" || parts[2] === "issues") && /^\d+$/.test(parts[3] || "")) {
       const num = Number(parts[3]);
-      return {
-        url: trimmed,
-        domain: host,
-        title: `${repoFull}#${num}`,
-        description: "",
-        kind: "github",
-        github: {
-          kind: parts[2] === "pull" ? "pr" : "issue",
-          repo: repoFull,
-          title: `${repoFull} #${num}`,
-          number: num,
-        },
-        fetchedAt: "",
-      };
+      return mk("github", `${repoFull}#${num}`, { github: { kind: parts[2] === "pull" ? "pr" : "issue", repo: repoFull, title: `${repoFull} #${num}`, number: num } });
     }
     if (parts[2] === "blob" && parts.length >= 5) {
       const fp = parts.slice(4).join("/");
       const lm = u.hash.match(/^#L(\d+)(?:-L?(\d+))?$/i);
       const lineStart = lm ? Number(lm[1]) : undefined;
-      const lineEnd = lm && lm[2] ? Number(lm[2]) : lineStart;
-      return {
-        url: trimmed,
-        domain: host,
-        title: fp,
-        description: repoFull,
-        kind: "github",
-        github: { kind: "blob", repo: repoFull, title: fp, filePath: fp, lineStart, lineEnd },
-        fetchedAt: "",
-      };
+      return mk("github", fp, { github: { kind: "blob", repo: repoFull, title: fp, filePath: fp, lineStart, lineEnd: lm && lm[2] ? Number(lm[2]) : lineStart } }, repoFull);
     }
-    if (parts.length === 2) {
-      return {
-        url: trimmed,
-        domain: host,
-        title: repoFull,
-        description: "",
-        kind: "github",
-        github: { kind: "repo", repo: repoFull, title: repoFull },
-        fetchedAt: "",
-      };
-    }
+    if (parts.length === 2) return mk("github", repoFull, { github: { kind: "repo", repo: repoFull, title: repoFull } });
   }
   const audEmbed = buildAudioEmbedSrc(trimmed);
-  if (audEmbed) {
-    return {
-      url: trimmed,
-      domain: host,
-      title: audEmbed.provider,
-      kind: "embed_audio",
-      fetchedAt: "",
-    };
-  }
+  if (audEmbed) return mk("embed_audio", audEmbed.provider);
   const mapInfo = parseClientMapUrl(trimmed);
-  if (mapInfo) {
-    return {
-      url: trimmed,
-      domain: host,
-      title: mapInfo.label,
-      kind: "map",
-      map: mapInfo,
-      fetchedAt: "",
-    };
-  }
+  if (mapInfo) return mk("map", mapInfo.label, { map: mapInfo });
   if (host === "icloud.com" && parts[0] === "notes" && parts[1]) {
-    return {
-      url: trimmed,
-      domain: "icloud.com",
-      title: "Shared Apple Note",
-      description: "Shared iCloud Apple Note",
-      kind: "apple_note",
-      appleNote: { title: "Shared Apple Note", folder: "iCloud Shared", sharedUrl: trimmed },
-      fetchedAt: "",
-    };
+    return mk("apple_note", "Shared Apple Note", { appleNote: { title: "Shared Apple Note", folder: "iCloud Shared", sharedUrl: trimmed } }, "Shared iCloud Apple Note", "icloud.com");
   }
   const gdoc = parseGoogleWorkspaceDocUrl(trimmed);
-  if (gdoc) {
-    return {
-      url: trimmed,
-      domain: host,
-      title: gdoc.kind === "slides" ? "Google Slides" : gdoc.kind === "sheets" ? "Google Sheets" : "Google Doc",
-      kind: "webpage",
-      fetchedAt: "",
-    };
-  }
+  if (gdoc) return mk("webpage", gdoc.kind === "slides" ? "Google Slides" : gdoc.kind === "sheets" ? "Google Sheets" : "Google Doc");
   return null;
 }
 
@@ -2681,12 +2473,12 @@ export interface BrowserCardSpec {
 }
 
 export function normalizeBrowserUrl(raw: string): string {
-  const s = (raw || "").trim();
+  const s = (raw || "").trim().replace(/^[<"']+|[>"']+$/g, "").trim();
   if (!s) return "";
   if (/^(?:javascript|data|vbscript|file|blob):/i.test(s)) return "";
-  let candidate = s;
+  let candidate = s.startsWith("//") ? `https:${s}` : s;
   if (!/^https?:\/\//i.test(candidate)) {
-    if (/^(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?(?:\/|$)/i.test(candidate)) {
+    if (/^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(candidate)) {
       candidate = `http://${candidate}`;
     } else if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:[/?#]|$)/i.test(candidate)) {
       candidate = `https://${candidate}`;
@@ -2697,7 +2489,7 @@ export function normalizeBrowserUrl(raw: string): string {
   try {
     const u = new URL(candidate);
     if (u.protocol === "https:") return u.toString();
-    if (u.protocol === "http:" && /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0)$/i.test(u.hostname)) return u.toString();
+    if (u.protocol === "http:" && /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i.test(u.hostname)) return u.toString();
     if (!__SITE__ && u.protocol === "http:") return u.toString();
     return "";
   } catch {
@@ -2717,20 +2509,52 @@ export function extractBrowserCardSpec(text: string): BrowserCardSpec | null {
   return { url, vp };
 }
 
+interface BrowserCardController {
+  getUrl: () => string;
+  isBlocked: () => boolean;
+  sync: (card: Card, spec: BrowserCardSpec, isFocused: boolean) => void;
+}
+
 const browserHistories = new Map<string, { stack: string[]; idx: number }>();
+const browserControllers = new WeakMap<HTMLElement, BrowserCardController>();
+let browserKeyBound = false;
+
+function ensureBrowserKeyShortcut(): void {
+  if (browserKeyBound || typeof document === "undefined") return;
+  browserKeyBound = true;
+  document.addEventListener("keydown", (e) => {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "l") return;
+    const focused = document.querySelector<HTMLElement>(".field-card.is-browser-card.focused-card");
+    const targetCard =
+      focused ||
+      (() => {
+        const ae = document.activeElement as HTMLElement | null;
+        if (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && !ae.closest(".is-browser-card")) return null;
+        const sels = document.querySelectorAll<HTMLElement>(".field-card.is-browser-card.selected");
+        return sels.length === 1 ? sels[0]! : null;
+      })();
+    const urlInp = targetCard?.querySelector<HTMLInputElement>(".fw-browser-url");
+    if (!urlInp) return;
+    e.preventDefault();
+    urlInp.focus();
+    urlInp.select();
+  });
+}
 
 function renderBrowserCardSegment(
   card: Card,
   spec: BrowserCardSpec,
   handlers: RenderHandlers,
   isFocused: boolean,
+  cardEl: HTMLElement,
 ): HTMLElement {
+  ensureBrowserKeyShortcut();
   const wrap = document.createElement("div");
   wrap.className = "fw-media is-resizable-doc";
-
   const root = document.createElement("div");
   root.className = "fw-browser-card";
 
+  let curCard = card;
   let hist = browserHistories.get(card.id);
   if (!hist) {
     hist = { stack: spec.url ? [spec.url] : [], idx: spec.url ? 0 : -1 };
@@ -2743,31 +2567,26 @@ function renderBrowserCardSegment(
 
   let currentUrl = spec.url;
   let currentVp: BrowserViewportMode = spec.vp;
+  let lastSyncedVp: BrowserViewportMode = spec.vp;
   const blockedStranger = Boolean(__SITE__ && isStrangers(card));
 
   const bar = document.createElement("div");
   bar.className = "fw-browser-bar";
 
-  const backBtn = document.createElement("button");
-  backBtn.type = "button";
-  backBtn.className = "fw-browser-btn";
-  backBtn.textContent = "‹";
-  backBtn.title = "Back";
-  backBtn.setAttribute("aria-label", "Back");
+  const mkBarBtn = (label: string, title: string, extraCls = ""): HTMLButtonElement => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `fw-browser-btn${extraCls ? ` ${extraCls}` : ""}`;
+    b.textContent = label;
+    b.title = title;
+    b.setAttribute("aria-label", title);
+    b.addEventListener("pointerdown", (e) => e.stopPropagation());
+    return b;
+  };
 
-  const fwdBtn = document.createElement("button");
-  fwdBtn.type = "button";
-  fwdBtn.className = "fw-browser-btn";
-  fwdBtn.textContent = "›";
-  fwdBtn.title = "Forward";
-  fwdBtn.setAttribute("aria-label", "Forward");
-
-  const reloadBtn = document.createElement("button");
-  reloadBtn.type = "button";
-  reloadBtn.className = "fw-browser-btn";
-  reloadBtn.textContent = "↻";
-  reloadBtn.title = "Reload page";
-  reloadBtn.setAttribute("aria-label", "Reload page");
+  const backBtn = mkBarBtn("‹", "Back");
+  const fwdBtn = mkBarBtn("›", "Forward");
+  const reloadBtn = mkBarBtn("↻", "Reload page");
 
   const urlInput = document.createElement("input");
   urlInput.type = "text";
@@ -2777,43 +2596,89 @@ function renderBrowserCardSegment(
   urlInput.className = "fw-browser-url";
   urlInput.placeholder = "Enter a web address or localhost:3000";
   urlInput.value = currentUrl;
-  urlInput.setAttribute("aria-label", "Browser address");
+  urlInput.setAttribute("aria-label", "Browser address (Cmd/Ctrl+L)");
+  urlInput.addEventListener("pointerdown", (e) => e.stopPropagation());
+  urlInput.addEventListener("focus", () => {
+    urlInput.select();
+    urlInput.addEventListener("mouseup", (ev) => ev.preventDefault(), { once: true });
+  });
 
-  const vpBtn = document.createElement("button");
-  vpBtn.type = "button";
-  vpBtn.className = "fw-browser-btn";
+  const vpBtn = mkBarBtn("", "Switch viewport (Desktop / Mobile 390 / Tablet)");
   const vpLabels: Record<BrowserViewportMode, string> = { desktop: "Desktop", mobile: "Mobile 390", tablet: "Tablet" };
   const updateVpBtn = () => {
     vpBtn.textContent = vpLabels[currentVp];
     vpBtn.classList.toggle("active", currentVp !== "desktop");
-    vpBtn.title = "Switch viewport (Desktop / Mobile 390 / Tablet)";
+    vpBtn.setAttribute("aria-label", `Viewport: ${vpLabels[currentVp]}. Click to switch`);
   };
   updateVpBtn();
 
-  const focusBtn = document.createElement("button");
-  focusBtn.type = "button";
-  focusBtn.className = "fw-browser-btn fw-browser-focus-btn";
-  focusBtn.textContent = isFocused ? "×" : "⤢";
-  focusBtn.title = isFocused ? "Exit fullscreen (Esc)" : "Fullscreen browser";
-  focusBtn.setAttribute("aria-label", focusBtn.title);
+  const focusBtn = mkBarBtn("", "", "fw-browser-focus-btn");
+  const updateFocusBtn = (focused: boolean) => {
+    focusBtn.textContent = focused ? "×" : "⤢";
+    focusBtn.title = focused ? "Exit fullscreen (Esc)" : "Fullscreen browser";
+    focusBtn.setAttribute("aria-label", focusBtn.title);
+  };
+  updateFocusBtn(isFocused);
 
-  const openBtn = document.createElement("button");
-  openBtn.type = "button";
-  openBtn.className = "fw-browser-btn";
-  openBtn.textContent = "↗";
-  openBtn.title = "Open in new tab";
-  openBtn.setAttribute("aria-label", "Open in new tab");
-
-  for (const ctrl of [backBtn, fwdBtn, reloadBtn, urlInput, vpBtn, focusBtn, openBtn]) {
-    ctrl.addEventListener("pointerdown", (e) => e.stopPropagation());
-  }
-
+  const openBtn = mkBarBtn("↗", "Open in new tab");
   bar.append(backBtn, fwdBtn, reloadBtn, urlInput, vpBtn, focusBtn, openBtn);
   root.appendChild(bar);
 
   const stage = document.createElement("div");
   stage.className = "fw-browser-stage";
   stage.dataset.vp = currentVp;
+
+  const foot = document.createElement("div");
+  foot.className = "fw-browser-foot";
+  const footHint = document.createElement("span");
+  const footActions = document.createElement("span");
+  footActions.className = "fw-browser-foot-actions";
+  const copyUrlBtn = document.createElement("button");
+  copyUrlBtn.type = "button";
+  copyUrlBtn.className = "fw-browser-foot-btn";
+  copyUrlBtn.textContent = "Copy URL";
+  copyUrlBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  copyUrlBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!currentUrl) return;
+    void copyTextToClipboard(currentUrl).then(() => flashBtnLabel(copyUrlBtn, "Copied ✓", 1300));
+  });
+  const footOpenBtn = document.createElement("button");
+  footOpenBtn.type = "button";
+  footOpenBtn.className = "fw-browser-foot-btn";
+  footOpenBtn.textContent = "Open ↗";
+  footOpenBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  footOpenBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (currentUrl) handlers.onOpenLink(currentUrl);
+  });
+  footActions.append(copyUrlBtn, footOpenBtn);
+  foot.append(footHint, footActions);
+
+  let loadTimer: number | null = null;
+  let isLoading = false;
+  const syncFooter = () => {
+    const show = Boolean(currentUrl && !blockedStranger);
+    foot.classList.toggle("hidden", !show);
+    if (!show) return;
+    const isMixedLocal =
+      typeof window !== "undefined" && window.location.protocol === "https:" && /^http:\/\//i.test(currentUrl);
+    footHint.textContent = isLoading
+      ? "Loading…"
+      : isMixedLocal
+        ? "Safari blocks local http:// in https://"
+        : "Blank if site blocks embeds";
+  };
+  const setLoading = (on: boolean) => {
+    isLoading = on;
+    bar.classList.toggle("loading", on);
+    if (loadTimer !== null) {
+      window.clearTimeout(loadTimer);
+      loadTimer = null;
+    }
+    if (on) loadTimer = window.setTimeout(() => setLoading(false), 12000);
+    syncFooter();
+  };
 
   const syncNavButtons = () => {
     backBtn.disabled = hist!.idx <= 0;
@@ -2827,6 +2692,7 @@ function renderBrowserCardSegment(
     stage.replaceChildren();
     iframeEl = null;
     if (blockedStranger) {
+      setLoading(false);
       const msg = document.createElement("div");
       msg.className = "fw-browser-empty";
       msg.innerHTML = `<span>Adopt this Tink to load external pages.</span>${currentUrl ? `<code>${escapeHtml(currentUrl)}</code>` : ""}`;
@@ -2834,6 +2700,7 @@ function renderBrowserCardSegment(
       return;
     }
     if (!currentUrl) {
+      setLoading(false);
       const msg = document.createElement("div");
       msg.className = "fw-browser-empty";
       msg.innerHTML = `<span>Enter any web address above and press Enter</span><code>localhost:3000</code>`;
@@ -2842,7 +2709,6 @@ function renderBrowserCardSegment(
     }
     const iframe = document.createElement("iframe");
     iframe.className = "fw-browser-iframe";
-    iframe.src = currentUrl;
     iframe.setAttribute(
       "sandbox",
       "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads",
@@ -2850,6 +2716,13 @@ function renderBrowserCardSegment(
     iframe.setAttribute("allow", "local-network-access; clipboard-read; clipboard-write; fullscreen");
     iframe.setAttribute("referrerpolicy", "no-referrer");
     iframe.title = currentUrl;
+    const done = () => {
+      if (iframeEl === iframe) setLoading(false);
+    };
+    iframe.addEventListener("load", done);
+    iframe.addEventListener("error", done);
+    setLoading(true);
+    iframe.src = currentUrl;
     const shield = document.createElement("div");
     shield.className = "fw-browser-shield";
     shield.title = "Click to select & interact";
@@ -2860,9 +2733,12 @@ function renderBrowserCardSegment(
   const navigateTo = (raw: string, persist = true) => {
     const norm = normalizeBrowserUrl(raw);
     if (!norm) {
+      urlInput.classList.add("is-invalid");
+      window.setTimeout(() => urlInput.classList.remove("is-invalid"), 900);
       urlInput.value = currentUrl;
       return;
     }
+    urlInput.classList.remove("is-invalid");
     currentUrl = norm;
     urlInput.value = norm;
     if (hist!.stack[hist!.idx] !== norm) {
@@ -2872,7 +2748,7 @@ function renderBrowserCardSegment(
     }
     mountStage();
     syncNavButtons();
-    if (persist) handlers.onBrowserNavigate?.(card, norm, currentVp);
+    if (persist) handlers.onBrowserNavigate?.(curCard, norm, currentVp);
   };
 
   urlInput.addEventListener("keydown", (e) => {
@@ -2894,7 +2770,7 @@ function renderBrowserCardSegment(
       urlInput.value = currentUrl;
       mountStage();
       syncNavButtons();
-      handlers.onBrowserNavigate?.(card, currentUrl, currentVp);
+      handlers.onBrowserNavigate?.(curCard, currentUrl, currentVp);
     }
   });
   fwdBtn.addEventListener("click", (e) => {
@@ -2905,12 +2781,13 @@ function renderBrowserCardSegment(
       urlInput.value = currentUrl;
       mountStage();
       syncNavButtons();
-      handlers.onBrowserNavigate?.(card, currentUrl, currentVp);
+      handlers.onBrowserNavigate?.(curCard, currentUrl, currentVp);
     }
   });
   reloadBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     if (iframeEl && currentUrl) {
+      setLoading(true);
       iframeEl.src = currentUrl;
     }
   });
@@ -2919,11 +2796,11 @@ function renderBrowserCardSegment(
     currentVp = currentVp === "desktop" ? "mobile" : currentVp === "mobile" ? "tablet" : "desktop";
     stage.dataset.vp = currentVp;
     updateVpBtn();
-    handlers.onBrowserNavigate?.(card, currentUrl, currentVp);
+    handlers.onBrowserNavigate?.(curCard, currentUrl, currentVp);
   });
   focusBtn.addEventListener("click", (e) => {
     e.stopPropagation();
-    handlers.onToggleBrowserFocus?.(card);
+    handlers.onToggleBrowserFocus?.(curCard);
   });
   openBtn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -2932,19 +2809,28 @@ function renderBrowserCardSegment(
 
   mountStage();
   syncNavButtons();
-  root.appendChild(stage);
-
-  if (currentUrl && !blockedStranger) {
-    const foot = document.createElement("div");
-    foot.className = "fw-browser-foot";
-    const isMixedLocal = typeof window !== "undefined" && window.location.protocol === "https:" && /^http:\/\//i.test(currentUrl);
-    foot.innerHTML = isMixedLocal
-      ? `<span>Safari blocks local http:// frames inside https://</span><span>Use Chrome/Brave or ↗</span>`
-      : `<span>Sites that block iframes appear blank</span><span>Use ↗ to open directly</span>`;
-    root.appendChild(foot);
-  }
-
+  root.append(stage, foot);
   wrap.appendChild(root);
+
+  browserControllers.set(cardEl, {
+    getUrl: () => currentUrl,
+    isBlocked: () => blockedStranger,
+    sync(nextCard, nextSpec, nextFocused) {
+      curCard = nextCard;
+      if (nextSpec.vp !== lastSyncedVp) {
+        lastSyncedVp = nextSpec.vp;
+        currentVp = nextSpec.vp;
+        stage.dataset.vp = currentVp;
+        updateVpBtn();
+      }
+      updateFocusBtn(nextFocused);
+      if (document.activeElement !== urlInput && urlInput.value !== currentUrl) {
+        urlInput.value = currentUrl;
+      }
+      syncNavButtons();
+    },
+  });
+
   return wrap;
 }
 
@@ -3186,7 +3072,7 @@ function findPrimaryImagePreview(
       const assetUrl = u.previewAssetId ? handlers.resolveAssetUrl(u.previewAssetId) : null;
       const remote = textOf(u.remoteMediaUrl || u.url);
       const src = assetUrl || (/^https?:\/\//i.test(remote) ? remote : "");
-      if (src) return { src: urlOrRemote(assetUrl, remote), alt: u.title || u.domain || "Image" };
+      if (src) return { src, alt: u.title || u.domain || "Image" };
     }
   }
   const direct = extractDirectImageUrls(card.text)[0];
@@ -3194,8 +3080,77 @@ function findPrimaryImagePreview(
   return null;
 }
 
-function urlOrRemote(assetUrl: string | null, remote: string): string {
-  return assetUrl || remote;
+function makeShowAllBtn(cardId: string, isExpanded: boolean, lineCount?: number): HTMLButtonElement {
+  const more = document.createElement("button");
+  more.type = "button";
+  more.className = "show-all";
+  more.dataset.showAll = cardId;
+  more.textContent = isExpanded
+    ? "▴ Compact view"
+    : lineCount
+      ? `↕ Scrollable (${lineCount} lines) · Expand`
+      : "Expand height";
+  return more;
+}
+
+function buildMediaFloatingTools(
+  card: Card,
+  handlers: RenderHandlers,
+  opts: { isPlayingVideo?: boolean; provLabel?: string | null; useVideoPopout?: boolean },
+): HTMLElement {
+  const tools = document.createElement("div");
+  tools.className = "img-floating-tools";
+  const isVid = hasVideoMedia(card);
+  if (opts.isPlayingVideo && handlers.onTogglePlayVideo) {
+    const stopEmbedBtn = document.createElement("button");
+    stopEmbedBtn.type = "button";
+    stopEmbedBtn.className = "img-tool-btn";
+    stopEmbedBtn.textContent = "■ Stop";
+    stopEmbedBtn.title = "Stop embedded player";
+    stopEmbedBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      handlers.onTogglePlayVideo?.(card.id, false);
+    });
+    tools.appendChild(stopEmbedBtn);
+  }
+  const preview = findPrimaryImagePreview(card, handlers);
+  const vidSource = findPrimaryVideoSourceUrl(card);
+  if (preview && !isVid) {
+    const zoomBtn = document.createElement("button");
+    zoomBtn.type = "button";
+    zoomBtn.className = "img-tool-btn";
+    zoomBtn.textContent = "⤢";
+    zoomBtn.title = "View full image";
+    zoomBtn.setAttribute("aria-label", "View full image");
+    zoomBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      handlers.onOpenLightbox(preview.src, preview.alt);
+    });
+    tools.appendChild(zoomBtn);
+  } else if (vidSource) {
+    const openVidBtn = document.createElement("button");
+    openVidBtn.type = "button";
+    openVidBtn.className = "img-tool-btn";
+    openVidBtn.textContent = "↗";
+    openVidBtn.title = "Open video link";
+    openVidBtn.setAttribute("aria-label", "Open video link");
+    openVidBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (opts.useVideoPopout && handlers.onOpenVideoPopout) handlers.onOpenVideoPopout(vidSource);
+      else handlers.onOpenLink(vidSource);
+    });
+    tools.appendChild(openVidBtn);
+  }
+  if (opts.provLabel) {
+    const pvBtn = document.createElement("button");
+    pvBtn.type = "button";
+    pvBtn.className = "img-tool-btn";
+    pvBtn.dataset.provCard = card.id;
+    pvBtn.textContent = opts.provLabel;
+    pvBtn.title = provTitle(opts.provLabel);
+    tools.appendChild(pvBtn);
+  }
+  return tools;
 }
 
 function findPrimaryVideoSourceUrl(card: Card): string | null {
@@ -3577,7 +3532,9 @@ function renderPdfViewerSegment(
     quoteToggle.className = `fw-pdf-quote-toggle${quotesOpen ? " active" : ""}`;
     quoteToggle.dataset.pdfQuoteToggle = card.id;
     quoteToggle.title = "Select any passage from a PDF page and pull it out as a linked Quote Tink";
-    quoteToggle.textContent = quotesOpen ? "❝ Hide text" : "❝ Highlight & Quote";
+    quoteToggle.setAttribute("aria-label", quotesOpen ? "Hide PDF text" : "Highlight and quote from PDF");
+    quoteToggle.setAttribute("aria-pressed", String(quotesOpen));
+    quoteToggle.textContent = quotesOpen ? "❝ Done" : "❝ Quote";
     quoteToggle.addEventListener("click", (e) => {
       e.stopPropagation();
       handlers.onTogglePdfQuoteMode?.(card.id);
@@ -3647,8 +3604,7 @@ function renderPdfViewerSegment(
         const qBar = document.createElement("div");
         qBar.className = "fw-pdf-page-quote-bar";
         const hint = document.createElement("span");
-        hint.style.fontSize = "10.5px";
-        hint.style.color = "var(--text-muted)";
+        hint.className = "fw-pdf-quote-hint";
         hint.textContent = "Highlight a passage above";
 
         const pullBtn = document.createElement("button");
@@ -3656,7 +3612,7 @@ function renderPdfViewerSegment(
         pullBtn.className = "chat-action-btn chat-action-drop";
         pullBtn.dataset.pullPdfQuote = card.id;
         pullBtn.dataset.pdfPage = String(p.page);
-        pullBtn.textContent = `+ Quote as a Tink (p. ${p.page})`;
+        pullBtn.textContent = `+ Quote p. ${p.page}`;
 
         let rememberedSelection = "";
         const syncSelection = () => {
@@ -3668,12 +3624,17 @@ function renderPdfViewerSegment(
             if (picked) {
               rememberedSelection = picked;
               hint.textContent = `${picked.length} chars selected`;
-              pullBtn.textContent = `+ Selection as a Tink (p. ${p.page})`;
+              pullBtn.textContent = `+ Selection (p. ${p.page})`;
             }
           }
         };
         textEl.addEventListener("mouseup", syncSelection);
+        textEl.addEventListener("pointerup", syncSelection);
         textEl.addEventListener("keyup", syncSelection);
+        pullBtn.addEventListener("pointerdown", (e) => {
+          e.stopPropagation();
+          syncSelection();
+        });
 
         pullBtn.addEventListener("click", (e) => {
           e.stopPropagation();
@@ -3687,8 +3648,8 @@ function renderPdfViewerSegment(
           if (chosen) {
             handlers.onCreatePdfQuoteCard?.(card, assetId, title, p.page, chosen);
             rememberedSelection = "";
-            hint.textContent = "Added here!";
-            pullBtn.textContent = `+ Quote as a Tink (p. ${p.page})`;
+            hint.textContent = "Added as Tink ✓";
+            pullBtn.textContent = `+ Quote p. ${p.page}`;
           }
         });
 
@@ -3786,15 +3747,12 @@ function renderMediaSegments(
     if (framelessMediaOnly && att.kind !== "image" && att.kind !== "video" && !is3dAtt) continue;
     const before = stack.childElementCount;
     queueMicrotask(() => {
-      // A file the Tink names that never arrived (its address answers nothing): the calm state, not a broken picture.
-      for (const seg of [stack.children[before]].filter(Boolean) as HTMLElement[]) {
-        const m = seg.querySelector<HTMLImageElement | HTMLMediaElement>("img.fw-media-img, video, audio");
-        // Only a file its address does not have (404); one that is there but will not play keeps its player.
-        m?.addEventListener("error", () => {
-          const u = m.currentSrc || m.src;
-          if (/^https?:|^\//.test(u)) void fetch(u, { method: "HEAD" }).then((r) => r.status === 404 && seg.isConnected && seg.replaceWith(notArrived(card, att, handlers)), () => {});
-        }, { once: true });
-      }
+      const seg = stack.children[before] as HTMLElement | undefined;
+      const m = seg?.querySelector<HTMLImageElement | HTMLMediaElement>("img.fw-media-img, video, audio");
+      m?.addEventListener("error", () => {
+        const u = m.currentSrc || m.src;
+        if (/^https?:|^\//.test(u)) void fetch(u, { method: "HEAD" }).then((r) => r.status === 404 && seg!.isConnected && seg!.replaceWith(notArrived(card, att, handlers)), () => {});
+      }, { once: true });
     });
     const url = handlers.resolveAssetUrl(att.assetId);
 
@@ -3881,14 +3839,7 @@ function renderMediaSegments(
         chip.appendChild(ex);
         const docLineCount = displayText.split("\n").length;
         if (!card.meta?.userResizedH && (docLineCount > 12 || displayText.length > 640)) {
-          const more = document.createElement("button");
-          more.type = "button";
-          more.className = "show-all";
-          more.dataset.showAll = card.id;
-          more.textContent = isExpanded
-            ? "▴ Compact scrollable view"
-            : `↕ Scrollable (${docLineCount} lines) · Expand`;
-          chip.appendChild(more);
+          chip.appendChild(makeShowAllBtn(card.id, isExpanded, docLineCount));
         }
 
         // If the stored excerpt was truncated on an older Field and the asset is available, hydrate full text!
@@ -4164,10 +4115,7 @@ function renderShellCardContent(
   handlers: RenderHandlers,
 ): HTMLElement {
   const wrap = document.createElement("div");
-  wrap.style.display = "flex";
-  wrap.style.flexDirection = "column";
-  wrap.style.flex = "1";
-  wrap.style.minHeight = "0";
+  wrap.style.cssText = "display:flex;flex-direction:column;flex:1;min-height:0";
 
   const liveMirror = __SITE__ && LIVE ? liveInfo.streams[card.id] || "" : "";
   const cmd = card.meta?.shell?.command || parsed?.body || card.text.replace(/^\/(sh|term)(?:\s*\[[^\]]*\])*\s*/, "");
@@ -4240,6 +4188,7 @@ interface ActiveChatDictation {
   cardId: string;
   rec: any;
   baseText: string;
+  origPlaceholder: string;
   textarea: HTMLTextAreaElement;
   micBtn: HTMLButtonElement;
   autoGrow: () => void;
@@ -4248,14 +4197,37 @@ interface ActiveChatDictation {
 }
 let activeChatDictation: ActiveChatDictation | null = null;
 
-function stopChatDictation(cardId?: string): void {
+function stopChatDictation(cardId?: string, tempNotice?: string): void {
   const cur = activeChatDictation;
   if (!cur || (cardId && cur.cardId !== cardId)) return;
   cur.stopped = true;
   activeChatDictation = null;
   cur.micBtn.classList.remove("recording");
   cur.micBtn.setAttribute("aria-pressed", "false");
-  cur.micBtn.title = "Voice dictation";
+  cur.micBtn.title = tempNotice || "Voice dictation";
+  cur.micBtn.setAttribute("aria-label", tempNotice || "Voice dictation");
+  if (tempNotice) {
+    const toast = typeof document !== "undefined" ? document.getElementById("toast") : null;
+    if (toast) {
+      toast.textContent = tempNotice;
+      toast.classList.add("show");
+      window.setTimeout(() => {
+        if (toast.textContent === tempNotice) toast.classList.remove("show");
+      }, 3200);
+    }
+    if (cur.textarea.isConnected) {
+      const ta = cur.textarea;
+      const orig = cur.origPlaceholder;
+      ta.placeholder = tempNotice;
+      const restore = () => {
+        if (ta.placeholder === tempNotice) ta.placeholder = orig;
+      };
+      window.setTimeout(restore, 3200);
+      ta.addEventListener("input", restore, { once: true });
+    }
+  } else if (cur.textarea.isConnected) {
+    cur.textarea.placeholder = cur.origPlaceholder;
+  }
   try {
     cur.rec.stop();
   } catch {
@@ -4279,10 +4251,12 @@ function startChatDictation(
     rec.continuous = true;
     rec.interimResults = true;
     rec.lang = navigator.language || "en-US";
+    const origPlaceholder = textarea.placeholder;
     const session: ActiveChatDictation = {
       cardId,
       rec,
       baseText: textarea.value.trimEnd(),
+      origPlaceholder,
       textarea,
       micBtn,
       autoGrow,
@@ -4290,11 +4264,17 @@ function startChatDictation(
       stopped: false,
     };
     activeChatDictation = session;
+    textarea.placeholder = "Listening…";
     micBtn.classList.add("recording");
     micBtn.setAttribute("aria-pressed", "true");
     micBtn.title = "Listening… click to stop dictation";
+    micBtn.setAttribute("aria-label", "Stop voice dictation");
     rec.onresult = (ev: any) => {
       if (session.stopped || activeChatDictation !== session) return;
+      if (!session.textarea.isConnected) {
+        stopChatDictation(cardId);
+        return;
+      }
       let finalParts = "";
       let interimParts = "";
       for (let i = 0; i < ev.results.length; i++) {
@@ -4313,20 +4293,27 @@ function startChatDictation(
     rec.onerror = (ev: any) => {
       if (activeChatDictation !== session) return;
       const err = ev?.error;
-      stopChatDictation(cardId);
-      if (err === "not-allowed" || err === "service-not-allowed") {
-        session.micBtn.title = "Microphone access blocked — allow mic in browser settings";
-      }
+      const msg =
+        err === "not-allowed" || err === "service-not-allowed"
+          ? "Mic blocked — allow mic in browser settings"
+          : err === "no-speech"
+            ? "No speech heard"
+            : err === "audio-capture"
+              ? "No microphone found"
+              : err === "network"
+                ? "Voice needs network"
+                : undefined;
+      stopChatDictation(cardId, msg);
     };
     rec.onend = () => {
       if (activeChatDictation === session && !session.stopped) {
         stopChatDictation(cardId);
-        session.textarea.focus();
+        if (session.textarea.isConnected) session.textarea.focus();
       }
     };
     rec.start();
   } catch {
-    stopChatDictation(cardId);
+    stopChatDictation(cardId, "Voice dictation unavailable");
   }
 }
 
@@ -4535,7 +4522,7 @@ function renderChatCard(
     const pSel = document.createElement("select");
     pSel.className = "agent-picker-select";
     pSel.setAttribute("aria-label", "Permissions");
-    pSel.innerHTML = `<option value="plan">Plan (read-only)</option><option value="accept-edits">Edit files</option><option value="auto">Full auto (files + shell)</option>`;
+    pSel.innerHTML = `<option value="plan">Plan (read)</option><option value="accept-edits">Edit files</option><option value="auto">Full auto</option>`;
     pSel.value = headerSpec.mode || "plan";
     pSel.addEventListener("change", () => {
       handlers.onAgentSpecChange(card, { mode: pSel.value === "plan" ? null : pSel.value });
@@ -4543,8 +4530,8 @@ function renderChatCard(
     const cwdInp = document.createElement("input");
     cwdInp.type = "text";
     cwdInp.className = "agent-picker-select";
-    cwdInp.style.cssText = "flex:1;min-width:120px;font-family:var(--font-mono);font-size:11px";
-    cwdInp.placeholder = "Folder (e.g. ~/Developer/app)";
+    cwdInp.style.cssText = "flex:1;min-width:110px;font-family:var(--font-mono);font-size:11px";
+    cwdInp.placeholder = "Folder…";
     cwdInp.value = headerSpec.cwd || "";
     const commitCwd = () => {
       const v = cwdInp.value.trim();
@@ -4615,9 +4602,10 @@ function renderChatCard(
     el.appendChild(pBanner);
   }
 
-  // Error banner (hidden while actively rerunning)
-  const isLiveRerunning = Boolean(__SITE__ && LIVE && liveInfo.runs[card.id]);
-  if (card.status === "error" && card.lastError && !isLiveRerunning) {
+  // Error banner (hidden while actively running/queued)
+  const liveRun = __SITE__ && LIVE ? liveInfo.runs[card.id] : undefined;
+  const isBusy = card.status === "running" || card.status === "queued" || Boolean(liveRun);
+  if (card.status === "error" && card.lastError && !isBusy) {
     const errDiv = document.createElement("div");
     errDiv.className = "card-error-banner";
     errDiv.style.margin = "8px 12px 0";
@@ -4629,6 +4617,12 @@ function renderChatCard(
   const transcript = document.createElement("div");
   transcript.className = "chat-transcript";
   transcript.dataset.chatTranscript = card.id;
+  transcript.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLElement>(
+      '[data-action="chat-drop-msg"], [data-action="chat-drop-split"]',
+    );
+    if (btn) flashBtnLabel(btn, "Added ✓");
+  });
 
   if (messages.length === 0) {
     const empty = document.createElement("div");
@@ -4716,7 +4710,6 @@ function renderChatCard(
   }
 
   // Live Thinking / Streaming Indicator
-  const liveRun = __SITE__ && LIVE ? liveInfo.runs[card.id] : undefined;
   const streamText = liveRun?.s === "running" ? liveInfo.streams[card.id] || "" : "";
   if (streamText) {
     const aEl = document.createElement("div");
@@ -4730,20 +4723,32 @@ function renderChatCard(
     mdEl.innerHTML = renderChatMarkdown(streamText);
     aEl.appendChild(mdEl);
     transcript.appendChild(aEl);
-  } else if (card.status === "queued" || card.status === "running" || liveRun) {
+  } else if (isBusy) {
     const think = document.createElement("div");
     think.className = "chat-thinking";
     const effRunner = liveInfo.role === "member" ? (liveInfo.myRunner || liveInfo.runner) : liveInfo.runner;
     const ownerOffline = __SITE__ && LIVE && liveRun?.s === "asked" && !effRunner;
-    const streamLine = __SITE__ && LIVE && liveRun?.s === "running" ? (liveInfo.streams[card.id] || "").trim().split("\n").filter(Boolean).slice(-2).join(" · ").slice(0, 180) : "";
+    const streamLine =
+      __SITE__ && LIVE && liveRun?.s === "running"
+        ? (liveInfo.streams[card.id] || "")
+            .replace(/\x1b\[[0-9;]*m/g, "")
+            .trim()
+            .split("\n")
+            .filter(Boolean)
+            .slice(-2)
+            .join(" · ")
+            .slice(0, 180)
+        : "";
     const labelText =
       liveRun?.s === "waiting"
-        ? `Waiting for yes on ${liveRun.name || "your computer"}…`
+        ? `Waiting for approval on ${liveRun.name || "your computer"}…`
         : ownerOffline
           ? liveInfo.role === "owner" || isMemberOwnChat
             ? "Your computer is offline…"
-            : `@${LIVE.h}'s computer is offline…`
-          : streamLine || "Thinking…";
+            : `@${LIVE?.h || "owner"}'s computer is offline…`
+          : card.status === "queued" || liveRun?.s === "asked"
+            ? "Queued…"
+            : streamLine || "Thinking…";
     think.innerHTML = `<span>${escapeHtml(labelText)}</span>${!ownerOffline && shortModel && shortModel !== "AI" ? `<span class="chat-thinking-sub">${escapeHtml(shortModel)}</span>` : ""}`;
     transcript.appendChild(think);
   }
@@ -4794,8 +4799,6 @@ function renderChatCard(
     handlers.onChatDraftChange(card.id, textarea.value);
   });
 
-  const isBusy = card.status === "running" || card.status === "queued" || Boolean(liveRun);
-
   const triggerSend = (forceAi = false) => {
     if (isProposal) return;
     stopChatDictation(card.id);
@@ -4803,6 +4806,7 @@ function renderChatCard(
     const wantsAi = forceAi || effAiMode === "auto" || /(?:^|\s)@ai\b/i.test(text);
     if (wantsAi && isBusy) return;
     if (!text && !(forceAi && messages.length > 0)) return;
+    el.querySelector(".card-error-banner")?.remove();
     textarea.value = "";
     autoGrow();
     handlers.onChatDraftChange(card.id, "");
@@ -4835,13 +4839,16 @@ function renderChatCard(
     micBtn.setAttribute("aria-pressed", "false");
     micBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/></svg>`;
     if (activeChatDictation && activeChatDictation.cardId === card.id && !activeChatDictation.stopped) {
+      activeChatDictation.origPlaceholder = textarea.placeholder;
       activeChatDictation.textarea = textarea;
       activeChatDictation.micBtn = micBtn;
       activeChatDictation.autoGrow = autoGrow;
       activeChatDictation.onDraftChange = (val) => handlers.onChatDraftChange(card.id, val);
+      textarea.placeholder = "Listening…";
       micBtn.classList.add("recording");
       micBtn.setAttribute("aria-pressed", "true");
       micBtn.title = "Listening… click to stop dictation";
+      micBtn.setAttribute("aria-label", "Stop voice dictation");
     }
     micBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
     micBtn.addEventListener("click", (e) => {
@@ -4924,6 +4931,7 @@ export function renderCards(
   // Unmount off-screen or deleted cards
   for (const [id, entry] of mountedCards.entries()) {
     if (!keepCardIds.has(id)) {
+      stopChatDictation(id);
       entry.el.remove();
       mountedCards.delete(id);
     }
@@ -5028,6 +5036,38 @@ export function renderCards(
       contentSig = `${held ?? ""}|${liveRunSig}|${card.meta?.chatAiMode ?? ""}|${card.meta?.conjure ? 1 : 0}|${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${tsSig}|${provSig}|${isEditing ? 1 : 0}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}${selFocusSig}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${card.meta?.chatMessages?.at(-1)?.id ?? ""}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
       const existing = mountedCards.get(card.id);
+      const browserCtrl = browserSpec && existing?.el.classList.contains("is-browser-card") ? browserControllers.get(existing.el) : undefined;
+      const blockedBrowser = Boolean(browserSpec && __SITE__ && isStrangers(card));
+      if (browserCtrl && existing && browserCtrl.isBlocked() === blockedBrowser && browserCtrl.getUrl() === browserSpec!.url) {
+        // In-place /browser update: viewport toggles, server put_card echoes, selection, focus, resize & wiring NEVER reload the live iframe!
+        const el = existing.el;
+        el.style.left = `${card.x}px`;
+        el.style.top = `${card.y}px`;
+        el.style.width = `${cardEffW}px`;
+        el.style.height = `${Math.max(card.h || 460, 320)}px`;
+        el.dataset.color = card.color || "paper";
+        for (const [cls, on] of [
+          ["selected", isSelected],
+          ["focused-card", isFocused],
+          ["is-editing", isEditing],
+          ["user-resized", Boolean(card.meta?.userResized)],
+          ["is-locked", Boolean(card.locked)],
+          ["is-anchor", card.id === anchorId],
+          ["is-proposal", isProposal],
+          ["wire-target", isWireTarget],
+          ["file-drop-target", isFileDrop],
+        ] as const) {
+          el.classList.toggle(cls, on);
+        }
+        for (const p of el.querySelectorAll<HTMLElement>(".fw-port")) {
+          const side = p.dataset.portSide as WireSide | undefined;
+          p.classList.toggle("is-snap-target", Boolean(side && snapSide === side));
+          p.classList.toggle("is-port-source", Boolean(side && sourceSide === side));
+        }
+        browserCtrl.sync(card, browserSpec!, isFocused);
+        existing.sig = contentSig;
+        continue;
+      }
       if (existing && existing.sig === contentSig) {
         // O(1) in-place position + resize update — preserves WebGL2 3D contexts, playing videos/audio, maps, browser iframes & scroll!
         existing.el.style.left = `${card.x}px`;
@@ -5036,17 +5076,7 @@ export function renderCards(
         existing.el.classList.toggle("user-resized", Boolean(card.meta?.userResized));
         existing.el.classList.toggle("is-locked", Boolean(card.locked));
         existing.el.classList.toggle("is-anchor", card.id === anchorId);
-        if (browserSpec) {
-          existing.el.classList.toggle("selected", isSelected);
-          existing.el.classList.toggle("focused-card", isFocused);
-          const fBtn = existing.el.querySelector<HTMLButtonElement>(".fw-browser-focus-btn");
-          if (fBtn) {
-            fBtn.textContent = isFocused ? "×" : "⤢";
-            fBtn.title = isFocused ? "Exit fullscreen (Esc)" : "Fullscreen browser";
-            fBtn.setAttribute("aria-label", fBtn.title);
-          }
-          existing.el.style.height = `${Math.max(card.h || 460, 320)}px`;
-        } else if (kind === "shell") {
+        if (kind === "shell") {
           existing.el.style.height = `${Math.max(card.h || 240, 140)}px`;
         } else if (kind === "chat") {
           existing.el.style.height = `${Math.max(card.h || 500, 240)}px`;
@@ -5112,18 +5142,22 @@ export function renderCards(
       el.style.left = `${card.x}px`;
       el.style.top = `${card.y}px`;
       el.style.width = `${effW}px`;
-      if (kind === "shell") {
-        el.style.height = `${Math.max(card.h || 240, 140)}px`;
-      } else if (kind === "chat") {
-        el.style.height = `${Math.max(card.h || 500, 240)}px`;
-        renderChatCard(el, card, parsed, trust, isProposal, isFocused, state, handlers);
-        if (__SITE__ && held) heldLine(el, held);
+      const finishMount = () => {
         appendFourSidePorts(el, card.id, snapSide, sourceSide);
         appendCardResizeHandles(el, card.id);
         if (existing) replaceTink(existing.el, el);
         else container.appendChild(el);
         mountedCards.set(card.id, { el, sig: contentSig });
         newlyMounted.push({ id: card.id, el });
+      };
+
+      if (kind === "shell") {
+        el.style.height = `${Math.max(card.h || 240, 140)}px`;
+      } else if (kind === "chat") {
+        el.style.height = `${Math.max(card.h || 500, 240)}px`;
+        renderChatCard(el, card, parsed, trust, isProposal, isFocused, state, handlers);
+        if (__SITE__ && held) heldLine(el, held);
+        finishMount();
         continue;
       } else if (card.meta?.userResizedH && card.h) {
         el.classList.add("user-resized-h");
@@ -5141,15 +5175,10 @@ export function renderCards(
         body.className = "card-body";
         const stack = document.createElement("div");
         stack.className = "fw-media-stack";
-        stack.appendChild(renderBrowserCardSegment(card, browserSpec, handlers, isFocused));
+        stack.appendChild(renderBrowserCardSegment(card, browserSpec, handlers, isFocused, el));
         body.appendChild(stack);
         el.appendChild(body);
-        appendFourSidePorts(el, card.id, snapSide, sourceSide);
-        appendCardResizeHandles(el, card.id);
-        if (existing) replaceTink(existing.el, el);
-        else container.appendChild(el);
-        mountedCards.set(card.id, { el, sig: contentSig });
-        newlyMounted.push({ id: card.id, el });
+        finishMount();
         continue;
       } else if (framelessImg) {
         el.classList.add("no-head");
@@ -5159,58 +5188,11 @@ export function renderCards(
         if (mediaEl) body.appendChild(mediaEl);
         el.appendChild(body);
 
-        const isVid = hasVideoMedia(card);
-        const hasDedicatedGripBar = Boolean(el.querySelector(".fw-video-grip-bar"));
-        if (!hasDedicatedGripBar) {
-          const tools = document.createElement("div");
-          tools.className = "img-floating-tools";
-
-          const preview = findPrimaryImagePreview(card, handlers);
-          const vidSource = findPrimaryVideoSourceUrl(card);
-          if (preview && !isVid) {
-            const zoomBtn = document.createElement("button");
-            zoomBtn.type = "button";
-            zoomBtn.className = "img-tool-btn";
-            zoomBtn.textContent = "⤢";
-            zoomBtn.title = "View full image";
-            zoomBtn.setAttribute("aria-label", "View full image");
-            zoomBtn.addEventListener("click", (e) => {
-              e.stopPropagation();
-              handlers.onOpenLightbox(preview.src, preview.alt);
-            });
-            tools.appendChild(zoomBtn);
-          } else if (vidSource) {
-            const openVidBtn = document.createElement("button");
-            openVidBtn.type = "button";
-            openVidBtn.className = "img-tool-btn";
-            openVidBtn.textContent = "↗";
-            openVidBtn.title = "Open video link";
-            openVidBtn.setAttribute("aria-label", "Open video link");
-            openVidBtn.addEventListener("click", (e) => {
-              e.stopPropagation();
-              if (handlers.onOpenVideoPopout) handlers.onOpenVideoPopout(vidSource);
-              else handlers.onOpenLink(vidSource);
-            });
-            tools.appendChild(openVidBtn);
-          }
-          if (pLabel) {
-            const pvBtn = document.createElement("button");
-            pvBtn.type = "button";
-            pvBtn.className = "img-tool-btn";
-            pvBtn.dataset.provCard = card.id;
-            pvBtn.textContent = pLabel;
-            pvBtn.title = provTitle(pLabel);
-            tools.appendChild(pvBtn);
-          }
-          el.appendChild(tools);
+        if (!el.querySelector(".fw-video-grip-bar")) {
+          el.appendChild(buildMediaFloatingTools(card, handlers, { provLabel: pLabel, useVideoPopout: true }));
         }
 
-        appendFourSidePorts(el, card.id, snapSide, sourceSide);
-        appendCardResizeHandles(el, card.id);
-        if (existing) replaceTink(existing.el, el);
-        else container.appendChild(el);
-        mountedCards.set(card.id, { el, sig: contentSig });
-        newlyMounted.push({ id: card.id, el });
+        finishMount();
         continue;
       }
 
@@ -5234,12 +5216,7 @@ export function renderCards(
         });
         el.append(face, go);
         if (__SITE__ && held) heldLine(el, held);
-        appendFourSidePorts(el, card.id, snapSide, sourceSide);
-        appendCardResizeHandles(el, card.id);
-        if (existing) replaceTink(existing.el, el);
-        else container.appendChild(el);
-        mountedCards.set(card.id, { el, sig: contentSig });
-        newlyMounted.push({ id: card.id, el });
+        finishMount();
         continue;
       }
 
@@ -5254,20 +5231,20 @@ export function renderCards(
       const label = kindLabel(parsed, card.text);
       if (label) {
         const isTrig = kind === "trigger";
+        const isPaused = Boolean(parsed?.triggerSpec?.paused);
         const pill = document.createElement(isTrig && handlers.onToggleTriggerPause ? "button" : "span");
+        pill.className = `kind-pill kind-${kind}`;
         if (pill instanceof HTMLButtonElement) {
           pill.type = "button";
-          pill.style.cursor = "pointer";
-          pill.style.border = "0";
-          pill.title = parsed?.triggerSpec?.paused ? "Click to resume schedule" : "Click to pause schedule";
+          pill.setAttribute("aria-pressed", String(isPaused));
+          pill.title = isPaused ? "Paused · Click to resume schedule" : "Click to pause schedule";
           pill.addEventListener("pointerdown", (e) => e.stopPropagation());
           pill.addEventListener("click", (e) => {
             e.stopPropagation();
             handlers.onToggleTriggerPause?.(card);
           });
         }
-        pill.className = `kind-pill kind-${kind}`;
-        if (kind === "trigger" && !parsed?.triggerSpec?.paused) {
+        if (isTrig && !isPaused) {
           const nextIso = card.meta?.trigger?.nextFireAt;
           let targetMs = nextIso ? Date.parse(nextIso) : NaN;
           if (!Number.isFinite(targetMs)) {
@@ -5276,12 +5253,17 @@ export function renderCards(
             if (iv) {
               const u = iv[2]!.toLowerCase();
               const mult = u === "s" ? 1000 : u === "m" ? 60_000 : u === "h" ? 3_600_000 : 86_400_000;
-              targetMs = base + Math.max(30_000, Number(iv[1]) * mult);
+              const step = Math.max(30_000, Number(iv[1]) * mult);
+              targetMs = base + step;
+              if (targetMs <= Date.now()) targetMs = base + Math.ceil((Date.now() - base + 1) / step) * step;
             }
           }
           if (Number.isFinite(targetMs)) {
             pill.dataset.trigAt = String(targetMs);
             pill.textContent = fmtCountdown(targetMs);
+            const atTime = new Date(targetMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+            const runs = card.meta?.trigger?.count;
+            pill.title = `Next run at ${atTime}${runs ? ` · Ran ${runs}×` : ""}${pill instanceof HTMLButtonElement ? " · Click to pause" : ""}`;
             ensureTrigTicker();
           } else {
             pill.textContent = label;
@@ -5289,11 +5271,6 @@ export function renderCards(
         } else {
           pill.textContent = label;
         }
-        headLeft.appendChild(pill);
-      } else if (isLongRawText && kind === "idea" && !isAppleNoteTink) {
-        const pill = document.createElement("span");
-        pill.className = "kind-pill";
-        pill.textContent = `⠿ ${rawNonTokenLines.length} lines`;
         headLeft.appendChild(pill);
       }
 
@@ -5344,10 +5321,11 @@ export function renderCards(
         }
       }
 
-      if (card.meta?.claimedBy && card.status === "running") {
+      const hasClaimChip = Boolean(card.meta?.claimedBy && card.status === "running");
+      if (hasClaimChip) {
         const claimChip = document.createElement("span");
         claimChip.className = "fw-claim-chip";
-        claimChip.textContent = `${formatHarnessName(card.meta.claimedBy)} working…`;
+        claimChip.textContent = `${formatHarnessName(card.meta!.claimedBy!)} working…`;
         headLeft.appendChild(claimChip);
       }
 
@@ -5389,7 +5367,13 @@ export function renderCards(
       const statusKey: CardStatus = isProposal && card.status === "idle" ? "blocked_trust" : card.status;
       const needsComputer = __SITE__ && Boolean(state.needsInstall) && !isProposal && runsOnComputer(kind, parsed);
       // Notes are quiet, except a note on the branch a `?` card did not take: it says SKIPPED.
-      const stampLabel = needsComputer || (kind === "idea" && !isProposal && statusKey !== "skipped") ? undefined : STATUS_LABELS[statusKey];
+      // When fw-claim-chip already says "X working…", skip the duplicate TINKING.... stamp.
+      const stampLabel =
+        needsComputer ||
+        (hasClaimChip && statusKey === "running") ||
+        (kind === "idea" && !isProposal && statusKey !== "skipped")
+          ? undefined
+          : STATUS_LABELS[statusKey];
       if (needsComputer) headRight.appendChild(needsInstallStamp(card.id));
       if (stampLabel) {
         const stamp = document.createElement("button");
@@ -5410,10 +5394,7 @@ export function renderCards(
         copyRawBtn.addEventListener("click", (e) => {
           e.stopPropagation();
           const cleanCopy = rawNonTokenLines.join("\n").trim();
-          void copyTextToClipboard(cleanCopy).then(() => {
-            copyRawBtn.textContent = "Copied";
-            window.setTimeout(() => (copyRawBtn.textContent = "Copy"), 1300);
-          });
+          void copyTextToClipboard(cleanCopy).then(() => flashBtnLabel(copyRawBtn, "✓", 1300));
         });
         headRight.appendChild(copyRawBtn);
       }
@@ -5440,11 +5421,9 @@ export function renderCards(
         const modRaw = card.meta?.appleNote?.modifiedAt;
         const modLabel = modRaw ? new Date(modRaw).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
         const subText = [folder, modLabel].filter(Boolean).join(" · ");
-        anBar.innerHTML = `<span class="fw-anote-head-left"><span class="fw-anote-badge">📝 APPLE NOTE</span><span class="fw-anote-folder">${escapeHtml(subText)}</span></span>`;
+        anBar.innerHTML = `<span class="fw-anote-head-left"><span class="fw-anote-badge">Apple Note</span><span class="fw-anote-folder">${escapeHtml(subText)}</span></span>`;
         const rightSlot = document.createElement("span");
-        rightSlot.style.display = "inline-flex";
-        rightSlot.style.alignItems = "center";
-        rightSlot.style.gap = "5px";
+        rightSlot.className = "fw-anote-right";
         if (card.meta?.appleNote?.sharedUrl) {
           const openBtn = document.createElement("button");
           openBtn.type = "button";
@@ -5483,7 +5462,8 @@ export function renderCards(
             const bare = first.replace(/^\s*(?:\?|\/[a-zA-Z][a-zA-Z0-9_-]*)\s*/, "");
             // An /ask shows its choices as buttons, so the numbered lines are not said twice.
             const more = kind === "ask" && rest.some((l) => /^\s*\d+[.)]\s+\S/.test(l)) ? rest.filter((l) => !/^\s*\d+[.)]\s+\S/.test(l)) : rest;
-            return bare.trim() ? [bare, ...more].join("\n") : card.text;
+            const joined = (bare.trim() ? [bare, ...more] : more).join("\n").trim();
+            return joined || card.text;
           }
           if (kind !== "idea") return card.text;
           const trimmedAll = card.text.trim();
@@ -5682,14 +5662,7 @@ export function renderCards(
           mdWrap.innerHTML = renderChatMarkdown(faceText);
           body.appendChild(mdWrap);
           if (isLongRawText && !card.meta?.userResizedH) {
-            const more = document.createElement("button");
-            more.type = "button";
-            more.className = "show-all";
-            more.dataset.showAll = card.id;
-            more.textContent = isExpanded
-              ? "▴ Compact scrollable view"
-              : `↕ Scrollable (${rawNonTokenLines.length} lines) · Expand`;
-            body.appendChild(more);
+            body.appendChild(makeShowAllBtn(card.id, isExpanded, rawNonTokenLines.length));
           }
         } else {
           const textScroll = document.createElement("div");
@@ -5698,14 +5671,7 @@ export function renderCards(
           if (textScroll.childElementCount > 0) {
             body.appendChild(textScroll);
             if (isLongRawText && !card.meta?.userResizedH && !(kind === "data" && card.lastOutput !== null && card.lastOutput !== undefined)) {
-              const more = document.createElement("button");
-              more.type = "button";
-              more.className = "show-all";
-              more.dataset.showAll = card.id;
-              more.textContent = isExpanded
-                ? "▴ Compact scrollable view"
-                : `↕ Scrollable (${rawNonTokenLines.length} lines) · Expand`;
-              body.appendChild(more);
+              body.appendChild(makeShowAllBtn(card.id, isExpanded, rawNonTokenLines.length));
             }
           }
         }
@@ -5739,10 +5705,13 @@ export function renderCards(
             const optsWrap = document.createElement("div");
             optsWrap.className = "ask-options";
             for (const opt of options) {
+              const chosen = card.meta?.selectedOption === opt.label;
               const btn = document.createElement("button");
               btn.type = "button";
-              btn.className = `ask-option-btn${card.meta?.selectedOption === opt.label ? " chosen" : ""}`;
+              btn.className = `ask-option-btn${chosen ? " chosen" : ""}`;
+              btn.setAttribute("aria-pressed", String(chosen));
               btn.textContent = `${opt.index}. ${opt.label}`;
+              btn.addEventListener("pointerdown", (e) => e.stopPropagation());
               btn.addEventListener("click", (e) => {
                 e.stopPropagation();
                 handlers.onAnswerAsk(card.id, opt.label);
@@ -5787,6 +5756,8 @@ export function renderCards(
               if (e.key === "Enter" && !e.isComposing) {
                 e.preventDefault();
                 submit();
+              } else if (e.key === "Escape") {
+                inp.blur();
               }
             });
             send.addEventListener("click", (e) => {
@@ -5844,10 +5815,7 @@ export function renderCards(
               copyBtn.textContent = "Copy";
               copyBtn.addEventListener("click", (e) => {
                 e.stopPropagation();
-                void copyTextToClipboard(answer).then(() => {
-                  copyBtn.textContent = "Copied";
-                  window.setTimeout(() => (copyBtn.textContent = "Copy"), 1400);
-                });
+                void copyTextToClipboard(answer).then(() => flashBtnLabel(copyBtn, "Copied ✓"));
               });
               btns.appendChild(copyBtn);
 
@@ -5858,6 +5826,7 @@ export function renderCards(
                 dropBtn.textContent = "Make a Tink";
                 dropBtn.addEventListener("click", (e) => {
                   e.stopPropagation();
+                  flashBtnLabel(dropBtn, "Added ✓");
                   handlers.onDropAgentAnswer?.(card);
                 });
                 btns.appendChild(dropBtn);
@@ -5875,12 +5844,7 @@ export function renderCards(
             md.innerHTML = renderChatMarkdown(shownAnswer);
             body.appendChild(md);
             if (answer && !card.meta?.userResizedH && (answer.length > 700 || answer.split("\n").length > 14)) {
-              const more = document.createElement("button");
-              more.type = "button";
-              more.className = "show-all";
-              more.dataset.showAll = card.id;
-              more.textContent = isExpanded ? "Compact view" : "Expand height";
-              body.appendChild(more);
+              body.appendChild(makeShowAllBtn(card.id, isExpanded));
             }
           } else if (hasOutput && !card.meta?.answerOnField) {
             const outEl = renderStructuredOutputPreview(card, effW, isExpanded, handlers);
@@ -5903,7 +5867,7 @@ export function renderCards(
             const d = document.createElement("div");
             d.className = `cond-decision ${decided.result ? "is-yes" : "is-no"}`;
             const word = document.createElement("strong");
-            word.textContent = decided.result ? "Yes" : "No";
+            word.textContent = decided.result ? "✓ Yes" : "✕ No";
             d.appendChild(word);
             if (decided.detail) d.appendChild(document.createTextNode(` · ${decided.detail}`));
             body.appendChild(d);
@@ -5923,7 +5887,8 @@ export function renderCards(
           d.textContent = diags.join("\n");
           body.appendChild(d);
         }
-        if (card.lastError && !diags.includes(card.lastError)) {
+        const isRunningNow = card.status === "running" || card.status === "queued" || isLiveRunning;
+        if (card.lastError && !isRunningNow && !diags.includes(card.lastError)) {
           const errBox = document.createElement("div");
           errBox.className = "card-error-banner";
           errBox.textContent = card.lastError;
@@ -6024,50 +5989,7 @@ export function renderCards(
       }
 
       if (hasVisualMedia && !framelessImg) {
-        const isVid = hasVideoMedia(card);
-        const tools = document.createElement("div");
-        tools.className = "img-floating-tools";
-        if (isPlayingVideo && handlers.onTogglePlayVideo) {
-          const stopEmbedBtn = document.createElement("button");
-          stopEmbedBtn.type = "button";
-          stopEmbedBtn.className = "img-tool-btn";
-          stopEmbedBtn.textContent = "■ Stop";
-          stopEmbedBtn.title = "Stop embedded player";
-          stopEmbedBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            handlers.onTogglePlayVideo?.(card.id, false);
-          });
-          tools.appendChild(stopEmbedBtn);
-        }
-
-        const preview = findPrimaryImagePreview(card, handlers);
-        const vidSource = findPrimaryVideoSourceUrl(card);
-        if (preview && !isVid) {
-          const zoomBtn = document.createElement("button");
-          zoomBtn.type = "button";
-          zoomBtn.className = "img-tool-btn";
-          zoomBtn.textContent = "⤢";
-          zoomBtn.title = "View full image";
-          zoomBtn.setAttribute("aria-label", "View full image");
-          zoomBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            handlers.onOpenLightbox(preview.src, preview.alt);
-          });
-          tools.appendChild(zoomBtn);
-        } else if (vidSource) {
-          const openVidBtn = document.createElement("button");
-          openVidBtn.type = "button";
-          openVidBtn.className = "img-tool-btn";
-          openVidBtn.textContent = "↗";
-          openVidBtn.title = "Open video link";
-          openVidBtn.setAttribute("aria-label", "Open video link");
-          openVidBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            handlers.onOpenLink(vidSource);
-          });
-          tools.appendChild(openVidBtn);
-        }
-        el.appendChild(tools);
+        el.appendChild(buildMediaFloatingTools(card, handlers, { isPlayingVideo }));
       }
 
       // An answer that leans on Tinks elsewhere says so with a small mark; its far lines rest hidden.
@@ -6121,16 +6043,7 @@ export function renderCards(
       }
 
       // 4-Side Pop-On-Connect Ports & Universal Resize Handles
-      appendFourSidePorts(el, card.id, snapSide, sourceSide);
-      appendCardResizeHandles(el, card.id);
-
-      if (existing) {
-        replaceTink(existing.el, el);
-      } else {
-        container.appendChild(el);
-      }
-      mountedCards.set(card.id, { el, sig: contentSig });
-      newlyMounted.push({ id: card.id, el });
+      finishMount();
     } catch (err) {
       // One Tink that cannot be drawn must not stop the rest of the Field. It shows its text as plain
       // text, kept under the mark a good Tink would have, so it is not built again (and thrown

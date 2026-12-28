@@ -6,16 +6,7 @@ import type {
   UnfurledLink,
 } from "../types.js";
 import { rarePart } from "./part.js";
-
-function esc(v: unknown): string {
-  const s = typeof v === "string" ? v : v === null || v === undefined ? "" : String(v);
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
+import { escapeHtml as esc } from "./wave2-cards.js";
 
 export function formatDurationClock(sec: number | undefined): string {
   if (typeof sec !== "number" || !Number.isFinite(sec) || sec < 0) return "0:00";
@@ -361,16 +352,22 @@ export function renderAudioWaveformSegment(
   player.ontimeupdate = syncProgress;
   player.onplay = () => {
     playBtn.textContent = "❚❚";
+    playBtn.setAttribute("aria-label", `Pause ${att.name}`);
   };
   player.onpause = () => {
     playBtn.textContent = "▶";
+    playBtn.setAttribute("aria-label", `Play ${att.name}`);
   };
   player.onended = () => {
     playBtn.textContent = "▶";
+    playBtn.setAttribute("aria-label", `Play ${att.name}`);
     player.currentTime = 0;
     syncProgress();
   };
-  if (!player.paused) playBtn.textContent = "❚❚";
+  if (!player.paused) {
+    playBtn.textContent = "❚❚";
+    playBtn.setAttribute("aria-label", `Pause ${att.name}`);
+  }
   if (player.currentTime > 0) syncProgress();
 
   playBtn.addEventListener("click", (e) => {
@@ -477,6 +474,7 @@ export function renderAudioWaveformSegment(
     ta.rows = 3;
     ta.placeholder = "Transcript…";
     ta.value = initial;
+    ta.addEventListener("pointerdown", (ev) => ev.stopPropagation());
     ta.addEventListener("keydown", (ev) => {
       ev.stopPropagation();
       if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
@@ -489,6 +487,7 @@ export function renderAudioWaveformSegment(
     });
     const row = document.createElement("div");
     row.className = "fw-audio-tr-actions";
+    row.addEventListener("pointerdown", (ev) => ev.stopPropagation());
     const cancel = document.createElement("button");
     cancel.type = "button";
     cancel.className = "mini-btn";
