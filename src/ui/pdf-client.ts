@@ -27,21 +27,64 @@ declare global {
 // Use the self-hosted classic worker next to /app/pdf.js (allowed by worker-src 'self' blob:).
 pdfjsLib.GlobalWorkerOptions.workerSrc = "/app/pdf.worker.js";
 
+const isMobilePdfHost = (): boolean =>
+  typeof window !== "undefined" &&
+  (window.matchMedia("(pointer: coarse)").matches || (navigator.maxTouchPoints > 1 && window.innerWidth <= 900));
+
+let sharedPdfWorker: InstanceType<typeof pdfjsLib.PDFWorker> | null = null;
+let activePdfJobs = 0;
+let workerIdleTimer: ReturnType<typeof setTimeout> | null = null;
+let renderQueue: Promise<unknown> = Promise.resolve();
+
+function acquirePdfWorker(): InstanceType<typeof pdfjsLib.PDFWorker> | undefined {
+  activePdfJobs++;
+  if (workerIdleTimer !== null) {
+    clearTimeout(workerIdleTimer);
+    workerIdleTimer = null;
+  }
+  try {
+    if (!sharedPdfWorker) sharedPdfWorker = new pdfjsLib.PDFWorker();
+    return sharedPdfWorker;
+  } catch {
+    return undefined;
+  }
+}
+
+function releasePdfWorker(): void {
+  activePdfJobs = Math.max(0, activePdfJobs - 1);
+  if (activePdfJobs > 0 || !sharedPdfWorker) return;
+  if (workerIdleTimer !== null) clearTimeout(workerIdleTimer);
+  workerIdleTimer = setTimeout(() => {
+    workerIdleTimer = null;
+    if (activePdfJobs === 0 && sharedPdfWorker) {
+      const w = sharedPdfWorker;
+      sharedPdfWorker = null;
+      try {
+        w.destroy();
+      } catch {
+        // ignore
+      }
+    }
+  }, 500);
+}
+
 function canvasToObjectUrl(canvas: HTMLCanvasElement): Promise<string> {
   return new Promise((resolve) => {
     if (typeof canvas.toBlob === "function") {
+      // Pages are pre-filled opaque #ffffff, so JPEG is 5-8x smaller in compressed Blob RAM than PNG.
       canvas.toBlob(
         (blob) => {
           if (blob) {
             resolve(URL.createObjectURL(blob));
           } else {
-            resolve(canvas.toDataURL("image/png"));
+            resolve(canvas.toDataURL("image/jpeg", 0.88));
           }
         },
-        "image/png",
+        "image/jpeg",
+        0.88,
       );
     } else {
-      resolve(canvas.toDataURL("image/png"));
+      resolve(canvas.toDataURL("image/jpeg", 0.88));
     }
   });
 }
@@ -65,26 +108,31 @@ async function fetchPdfBytes(url: string): Promise<Uint8Array | null> {
   }
 }
 
-window.__TINKING_PDF_RENDER__ = async (url: string, maxPages = 24): Promise<ClientPdfPreview | null> => {
+async function renderPdfSerialized(url: string, maxPages: number): Promise<ClientPdfPreview | null> {
   const data = await fetchPdfBytes(url);
   if (!data) return null;
+  const mobile = isMobilePdfHost();
+  const targetWidth = mobile ? 620 : 900;
+  const maxScale = mobile ? 1.5 : 2.0;
+  const worker = acquirePdfWorker();
   let doc: Awaited<ReturnType<typeof pdfjsLib.getDocument>["promise"]> | null = null;
   try {
     const task = pdfjsLib.getDocument({
       data,
+      worker,
       isEvalSupported: false,
       useSystemFonts: true,
     });
     doc = await task.promise;
     const total = doc.numPages || 0;
     if (total <= 0) return null;
-    const limit = Math.min(total, Math.max(1, maxPages));
+    const limit = Math.min(total, Math.max(1, Math.min(maxPages, mobile ? 10 : 24)));
     const pages: ClientPdfPage[] = [];
 
     for (let i = 1; i <= limit; i++) {
       const page = await doc.getPage(i);
       const vp = page.getViewport({ scale: 1 });
-      const outputScale = Math.min(2.0, Math.max(1.0, 900 / Math.max(1, vp.width)));
+      const outputScale = Math.min(maxScale, Math.max(1.0, targetWidth / Math.max(1, vp.width)));
 
       const canvas = document.createElement("canvas");
       const cw = Math.max(1, Math.round(vp.width * outputScale));
@@ -131,14 +179,15 @@ window.__TINKING_PDF_RENDER__ = async (url: string, maxPages = 24): Promise<Clie
       pages.push({
         page: i,
         url: imgUrl,
-        width: canvas.width,
-        height: canvas.height,
+        width: cw,
+        height: ch,
         text,
       });
 
       canvas.width = 0;
       canvas.height = 0;
       page.cleanup();
+      await new Promise((r) => setTimeout(r, 0));
     }
 
     return pages.length > 0 ? { pageCount: total, pages } : null;
@@ -152,5 +201,15 @@ window.__TINKING_PDF_RENDER__ = async (url: string, maxPages = 24): Promise<Clie
         // ignore
       }
     }
+    releasePdfWorker();
   }
+}
+
+window.__TINKING_PDF_RENDER__ = (url: string, maxPages = 24): Promise<ClientPdfPreview | null> => {
+  const job = renderQueue.then(
+    () => renderPdfSerialized(url, maxPages),
+    () => renderPdfSerialized(url, maxPages),
+  );
+  renderQueue = job.catch(() => null);
+  return job;
 };

@@ -2520,7 +2520,80 @@ interface BrowserCardController {
 const browserHistories = new Map<string, { stack: string[]; idx: number }>();
 const panLockedBrowserCards = new Set<string>();
 const browserControllers = new WeakMap<HTMLElement, BrowserCardController>();
+const MAX_LIVE_BROWSER_MOBILE = 1;
+const MAX_LIVE_BROWSER_DESKTOP = 4;
+const liveBrowserLru = new Map<string, { park: () => void; isFocused: () => boolean }>();
 let browserKeyBound = false;
+let browserVisBound = false;
+
+const isMobileBrowserEnv = (): boolean =>
+  typeof window !== "undefined" &&
+  (window.matchMedia("(pointer: coarse)").matches || (navigator.maxTouchPoints > 1 && window.innerWidth <= 900));
+
+function ensureBrowserLifecycleHooks(): void {
+  if (browserVisBound || typeof document === "undefined") return;
+  browserVisBound = true;
+  const parkMobile = () => {
+    if (!isMobileBrowserEnv()) return;
+    for (const [id, entry] of Array.from(liveBrowserLru.entries())) {
+      if (entry.isFocused()) continue;
+      liveBrowserLru.delete(id);
+      try {
+        entry.park();
+      } catch {
+        // ignore
+      }
+    }
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) parkMobile();
+  });
+  window.addEventListener("pagehide", parkMobile);
+}
+
+function claimLiveBrowserSlot(cardId: string, entry: { park: () => void; isFocused: () => boolean }): void {
+  ensureBrowserLifecycleHooks();
+  liveBrowserLru.delete(cardId);
+  liveBrowserLru.set(cardId, entry);
+  const cap = isMobileBrowserEnv() ? MAX_LIVE_BROWSER_MOBILE : MAX_LIVE_BROWSER_DESKTOP;
+  while (liveBrowserLru.size > cap) {
+    let victimId: string | null = null;
+    for (const [id, item] of liveBrowserLru.entries()) {
+      if (id === cardId) continue;
+      if (!item.isFocused()) {
+        victimId = id;
+        break;
+      }
+    }
+    if (!victimId) {
+      for (const id of liveBrowserLru.keys()) {
+        if (id !== cardId) {
+          victimId = id;
+          break;
+        }
+      }
+    }
+    if (!victimId) break;
+    const victim = liveBrowserLru.get(victimId);
+    liveBrowserLru.delete(victimId);
+    try {
+      victim?.park();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function scrubBrowserIframesIn(root: ParentNode): void {
+  for (const f of root.querySelectorAll("iframe")) {
+    try {
+      f.src = "about:blank";
+    } catch {
+      // ignore
+    }
+    f.remove();
+  }
+}
 
 function ensureBrowserKeyShortcut(): void {
   if (browserKeyBound || typeof document === "undefined") return;
@@ -2608,6 +2681,7 @@ function renderBrowserCardSegment(
   });
 
   const lockBtn = mkBarBtn("Lock", "Lock page surface to pan Field over it", "fw-browser-lock-btn");
+  const parkBtn = mkBarBtn("Unload", "Unload live page to save memory", "fw-browser-park-btn hidden");
   const vpBtn = mkBarBtn("", "Switch viewport (Desktop / Mobile 390 / Tablet)");
   const vpLabels: Record<BrowserViewportMode, string> = { desktop: "Desktop", mobile: "Mobile 390", tablet: "Tablet" };
   const updateVpBtn = () => {
@@ -2626,7 +2700,7 @@ function renderBrowserCardSegment(
   updateFocusBtn(isFocused);
 
   const openBtn = mkBarBtn("↗", "Open in new tab");
-  bar.append(backBtn, fwdBtn, reloadBtn, urlInput, lockBtn, vpBtn, focusBtn, openBtn);
+  bar.append(backBtn, fwdBtn, reloadBtn, urlInput, lockBtn, parkBtn, vpBtn, focusBtn, openBtn);
   root.appendChild(bar);
 
   const stage = document.createElement("div");
@@ -2650,6 +2724,7 @@ function renderBrowserCardSegment(
 
   let loadTimer: number | null = null;
   let isLoading = false;
+  let isLiveMounted = false;
   let shieldPillEl: HTMLSpanElement | null = null;
   const syncFooter = () => {
     const show = Boolean(currentUrl && !blockedStranger);
@@ -2659,11 +2734,13 @@ function renderBrowserCardSegment(
       typeof window !== "undefined" && window.location.protocol === "https:" && /^http:\/\//i.test(currentUrl);
     footHint.textContent = isLoading
       ? "Loading…"
-      : isMixedLocal
-        ? "Safari blocks local http:// in https://"
-        : panLockedBrowserCards.has(curCard.id)
-          ? "Pan-locked · Click Locked to browse"
-          : "Scroll stays in page · Drag bar to move";
+      : !isLiveMounted
+        ? "Paused to save memory · Tap Load live page"
+        : isMixedLocal
+          ? "Safari blocks local http:// in https://"
+          : panLockedBrowserCards.has(curCard.id)
+            ? "Pan-locked · Click Locked to browse"
+            : "Scroll stays in page · Drag bar to move";
   };
   const syncLockState = () => {
     const locked = panLockedBrowserCards.has(curCard.id);
@@ -2699,25 +2776,81 @@ function renderBrowserCardSegment(
   };
 
   let iframeEl: HTMLIFrameElement | null = null;
-  const mountStage = () => {
+  let stageObserver: IntersectionObserver | null = null;
+  const disconnectObserver = () => {
+    if (stageObserver) {
+      stageObserver.disconnect();
+      stageObserver = null;
+    }
+  };
+  const scrubIframe = () => {
+    if (iframeEl) {
+      try {
+        iframeEl.src = "about:blank";
+      } catch {
+        // ignore
+      }
+      iframeEl.remove();
+      iframeEl = null;
+    }
+    isLiveMounted = false;
+    liveBrowserLru.delete(curCard.id);
+    parkBtn.classList.add("hidden");
+    setLoading(false);
+  };
+  const parkStage = () => {
+    disconnectObserver();
+    scrubIframe();
     stage.replaceChildren();
-    iframeEl = null;
-    if (blockedStranger) {
-      setLoading(false);
-      const msg = document.createElement("div");
-      msg.className = "fw-browser-empty";
-      msg.innerHTML = `<span>Adopt this Tink to load external pages.</span>${currentUrl ? `<code>${escapeHtml(currentUrl)}</code>` : ""}`;
-      stage.appendChild(msg);
-      return;
+    if (!currentUrl || blockedStranger) return;
+    let hostLabel = currentUrl;
+    try {
+      hostLabel = new URL(currentUrl).hostname.replace(/^www\./i, "") || currentUrl;
+    } catch {
+      // keep raw
     }
-    if (!currentUrl) {
-      setLoading(false);
-      const msg = document.createElement("div");
-      msg.className = "fw-browser-empty";
-      msg.innerHTML = `<span>Enter any web address above and press Enter</span><code>localhost:3000</code>`;
-      stage.appendChild(msg);
-      return;
-    }
+    const facade = document.createElement("div");
+    facade.className = "fw-browser-facade";
+    const h = document.createElement("div");
+    h.className = "fw-browser-facade-host";
+    h.textContent = hostLabel;
+    const code = document.createElement("code");
+    code.className = "fw-browser-facade-url";
+    code.textContent = currentUrl.length > 90 ? `${currentUrl.slice(0, 87)}…` : currentUrl;
+    const actions = document.createElement("div");
+    actions.className = "fw-browser-facade-actions";
+    const wakeBtn = document.createElement("button");
+    wakeBtn.type = "button";
+    wakeBtn.className = "btn primary fw-browser-wake-btn";
+    wakeBtn.textContent = "Load live page";
+    wakeBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    wakeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      mountLiveIframe();
+    });
+    const extBtn = document.createElement("button");
+    extBtn.type = "button";
+    extBtn.className = "btn fw-browser-ext-btn";
+    extBtn.textContent = "Open ↗";
+    extBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    extBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (currentUrl) handlers.onOpenLink(currentUrl);
+    });
+    actions.append(wakeBtn, extBtn);
+    facade.append(h, code, actions);
+    stage.appendChild(facade);
+    syncFooter();
+  };
+  const mountLiveIframe = () => {
+    if (!currentUrl || blockedStranger) return;
+    disconnectObserver();
+    scrubIframe();
+    stage.replaceChildren();
+    claimLiveBrowserSlot(curCard.id, {
+      park: () => parkStage(),
+      isFocused: () => cardEl.classList.contains("focused-card"),
+    });
     const iframe = document.createElement("iframe");
     iframe.className = "fw-browser-iframe";
     iframe.setAttribute(
@@ -2732,6 +2865,8 @@ function renderBrowserCardSegment(
     };
     iframe.addEventListener("load", done);
     iframe.addEventListener("error", done);
+    isLiveMounted = true;
+    parkBtn.classList.remove("hidden");
     setLoading(true);
     iframe.src = currentUrl;
     const shield = document.createElement("div");
@@ -2744,6 +2879,55 @@ function renderBrowserCardSegment(
     shieldPillEl = pill;
     iframeEl = iframe;
     stage.append(iframe, shield);
+    syncFooter();
+  };
+  const mountStage = (forceLive = false) => {
+    disconnectObserver();
+    scrubIframe();
+    stage.replaceChildren();
+    if (blockedStranger) {
+      const msg = document.createElement("div");
+      msg.className = "fw-browser-empty";
+      msg.innerHTML = `<span>Adopt this Tink to load external pages.</span>${currentUrl ? `<code>${escapeHtml(currentUrl)}</code>` : ""}`;
+      stage.appendChild(msg);
+      return;
+    }
+    if (!currentUrl) {
+      const msg = document.createElement("div");
+      msg.className = "fw-browser-empty";
+      msg.innerHTML = `<span>Enter any web address above and press Enter</span><code>localhost:3000</code>`;
+      stage.appendChild(msg);
+      return;
+    }
+    if (forceLive || isFocused) {
+      mountLiveIframe();
+      return;
+    }
+    if (isMobileBrowserEnv()) {
+      parkStage();
+      return;
+    }
+    // Desktop: auto-mount up to MAX_LIVE_BROWSER_DESKTOP live frames; extra frames stay parked until clicked or scrolled into a free slot.
+    if (liveBrowserLru.size < MAX_LIVE_BROWSER_DESKTOP) {
+      mountLiveIframe();
+      return;
+    }
+    parkStage();
+    if (typeof IntersectionObserver !== "undefined") {
+      stageObserver = new IntersectionObserver(
+        (entries) => {
+          if (!stage.isConnected) {
+            disconnectObserver();
+            return;
+          }
+          if (entries[entries.length - 1]?.isIntersecting && !isLiveMounted && liveBrowserLru.size < MAX_LIVE_BROWSER_DESKTOP) {
+            mountLiveIframe();
+          }
+        },
+        { rootMargin: "320px" },
+      );
+      stageObserver.observe(stage);
+    }
   };
 
   const navigateTo = (raw: string, persist = true) => {
@@ -2762,7 +2946,7 @@ function renderBrowserCardSegment(
       hist!.stack.push(norm);
       hist!.idx = hist!.stack.length - 1;
     }
-    mountStage();
+    mountStage(true);
     syncNavButtons();
     if (persist) handlers.onBrowserNavigate?.(curCard, norm, currentVp);
   };
@@ -2784,7 +2968,7 @@ function renderBrowserCardSegment(
       hist!.idx--;
       currentUrl = hist!.stack[hist!.idx]!;
       urlInput.value = currentUrl;
-      mountStage();
+      mountStage(true);
       syncNavButtons();
       handlers.onBrowserNavigate?.(curCard, currentUrl, currentVp);
     }
@@ -2795,7 +2979,7 @@ function renderBrowserCardSegment(
       hist!.idx++;
       currentUrl = hist!.stack[hist!.idx]!;
       urlInput.value = currentUrl;
-      mountStage();
+      mountStage(true);
       syncNavButtons();
       handlers.onBrowserNavigate?.(curCard, currentUrl, currentVp);
     }
@@ -2805,7 +2989,13 @@ function renderBrowserCardSegment(
     if (iframeEl && currentUrl) {
       setLoading(true);
       iframeEl.src = currentUrl;
+    } else if (currentUrl && !blockedStranger) {
+      mountLiveIframe();
     }
+  });
+  parkBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    parkStage();
   });
   lockBtn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -2847,6 +3037,9 @@ function renderBrowserCardSegment(
         updateVpBtn();
       }
       updateFocusBtn(nextFocused);
+      if (nextFocused && !isLiveMounted && currentUrl && !blockedStranger) {
+        mountLiveIframe();
+      }
       syncLockState();
       if (document.activeElement !== urlInput && urlInput.value !== currentUrl) {
         urlInput.value = currentUrl;
@@ -4860,6 +5053,8 @@ export function renderCards(
     if (!keepCardIds.has(id)) {
       voiceUnmount.get(entry.el)?.();
       voiceUnmount.delete(entry.el);
+      liveBrowserLru.delete(id);
+      scrubBrowserIframesIn(entry.el);
       entry.el.remove();
       mountedCards.delete(id);
     }
@@ -4964,8 +5159,8 @@ export function renderCards(
           : "";
       const browserSpec = kind === "idea" ? extractBrowserCardSpec(card.text) : null;
       const cardEffW = browserSpec && !card.meta?.userResized ? Math.max(card.w || 520, 520) : effW;
-      const selFocusSig = browserSpec ? "" : `|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}`;
-      contentSig = `${held ?? ""}|${liveRunSig}|${card.meta?.chatAiMode ?? ""}|${card.meta?.conjure ? 1 : 0}|${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${tsSig}|${provSig}|${isEditing ? 1 : 0}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}${selFocusSig}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${card.meta?.chatMessages?.at(-1)?.id ?? ""}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
+      const selFocusSig = kind === "chat" || kind === "shell" ? `|${isFocused ? 1 : 0}` : "";
+      contentSig = `${held ?? ""}|${liveRunSig}|${card.meta?.chatAiMode ?? ""}|${card.meta?.conjure ? 1 : 0}|${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${tsSig}|${provSig}|${isEditing ? 1 : 0}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}${selFocusSig}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${card.meta?.chatMessages?.at(-1)?.id ?? ""}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
       const existing = mountedCards.get(card.id);
       const browserCtrl = browserSpec && existing?.el.classList.contains("is-browser-card") ? browserControllers.get(existing.el) : undefined;
@@ -5001,23 +5196,39 @@ export function renderCards(
         continue;
       }
       if (existing && existing.sig === contentSig) {
-        // O(1) in-place position + resize update — preserves WebGL2 3D contexts, playing videos/audio, maps, browser iframes & scroll!
-        existing.el.style.left = `${card.x}px`;
-        existing.el.style.top = `${card.y}px`;
-        existing.el.style.width = `${cardEffW}px`;
-        existing.el.classList.toggle("user-resized", Boolean(card.meta?.userResized));
-        existing.el.classList.toggle("is-locked", Boolean(card.locked));
-        existing.el.classList.toggle("is-anchor", card.id === anchorId);
+        // O(1) in-place position, selection, port & resize update — preserves WebGL2 3D contexts, playing videos/audio, maps, browser iframes & scroll!
+        const el = existing.el;
+        el.style.left = `${card.x}px`;
+        el.style.top = `${card.y}px`;
+        el.style.width = `${cardEffW}px`;
+        for (const [cls, on] of [
+          ["selected", isSelected],
+          ["focused-card", isFocused],
+          ["is-editing", isEditing],
+          ["user-resized", Boolean(card.meta?.userResized)],
+          ["is-locked", Boolean(card.locked)],
+          ["is-anchor", card.id === anchorId],
+          ["is-proposal", isProposal],
+          ["wire-target", isWireTarget],
+          ["file-drop-target", isFileDrop],
+        ] as const) {
+          el.classList.toggle(cls, on);
+        }
+        for (const p of el.querySelectorAll<HTMLElement>(".fw-port")) {
+          const side = p.dataset.portSide as WireSide | undefined;
+          p.classList.toggle("is-snap-target", Boolean(side && snapSide === side));
+          p.classList.toggle("is-port-source", Boolean(side && sourceSide === side));
+        }
         if (kind === "shell") {
-          existing.el.style.height = `${Math.max(card.h || 240, 140)}px`;
+          el.style.height = `${Math.max(card.h || 240, 140)}px`;
         } else if (kind === "chat") {
-          existing.el.style.height = `${Math.max(card.h || 500, 240)}px`;
+          el.style.height = `${Math.max(card.h || 500, 240)}px`;
         } else if (card.meta?.userResizedH && card.h) {
-          existing.el.classList.add("user-resized-h");
-          existing.el.style.height = `${Math.max(60, card.h)}px`;
+          el.classList.add("user-resized-h");
+          el.style.height = `${Math.max(60, card.h)}px`;
         } else {
-          existing.el.classList.remove("user-resized-h");
-          existing.el.style.height = "auto";
+          el.classList.remove("user-resized-h");
+          el.style.height = "auto";
         }
         continue;
       }
