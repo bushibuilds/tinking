@@ -1189,7 +1189,6 @@ function docStripShell(badge: string, title: string, btnLabel: string, onOpen: (
   bar.appendChild(mkOpenBtn(btnLabel, onOpen));
   const strip = document.createElement("div");
   strip.className = "fw-pdf-pages";
-  strip.addEventListener("pointerdown", (e) => e.stopPropagation());
   viewer.append(bar, strip);
   wrap.appendChild(viewer);
   return { wrap, strip, titleWrap: bar.querySelector(".fw-pdf-title-wrap")! };

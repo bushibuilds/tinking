@@ -3527,6 +3527,7 @@ function renderPdfViewerSegment(
 
   const bar = document.createElement("div");
   bar.className = "fw-pdf-bar";
+  bar.dataset.cardDrag = card.id;
   bar.innerHTML = `
     <span class="fw-pdf-title-wrap">
       <span class="fw-pdf-badge">PDF</span>
@@ -3588,9 +3589,12 @@ function renderPdfViewerSegment(
       if (p.width && p.height) {
         img.width = p.width;
         img.height = p.height;
+        img.style.aspectRatio = `${p.width} / ${p.height}`;
       }
       img.alt = `${title} — page ${p.page}`;
-      img.loading = "lazy";
+      if (!p.url.startsWith("blob:") && !p.url.startsWith("data:")) {
+        img.loading = "lazy";
+      }
       img.decoding = "async";
       img.draggable = false;
       if (p.page === 1) {

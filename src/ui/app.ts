@@ -1034,7 +1034,7 @@ function applyCameraTransform(): void {
   const z = camera.zoom;
   const f = SHEETLESS && z < (flat ? 1 : 0.97);
   if (f !== flat) viewport.classList.toggle("flat", (flat = f)), f && cardLayer.classList.remove("zooming");
-  cardLayer.classList.toggle("far", f && z < 0.48);
+  cardLayer.classList.toggle("far", coarse() && z < 0.48);
   world.style.transform = `translate(${camera.x}px, ${camera.y}px) scale(${z})`;
   frameVectorLayers();
   noteZoomChanging();
@@ -5155,7 +5155,18 @@ function glideHome(cardId: string): void {
   sheet?.insertRule(`#card-layer.far :is(${SCROLLERS}),#card-layer.far [data-pan] *{overflow:hidden!important;touch-action:none!important}`, sheet.cssRules.length);
 }
 /** What a mouse on a Tink leaves to the browser (selecting text, scrolling): as it was before touch. */
-const MOUSE_KEEPS = ".chat-transcript, .chat-composer, .is-scrollable-text, .fw-doc-excerpt, .card-answer, .fw-table-scroll, .fw-audio-tr-text";
+const MOUSE_KEEPS = ".chat-transcript, .chat-composer, .is-scrollable-text, .fw-doc-excerpt, .card-answer, .fw-table-scroll, .fw-audio-tr-text, .fw-pdf-page-text, .fw-docx-body";
+
+function isPointerOnNativeScrollbar(t: HTMLElement, clientX: number, clientY: number): boolean {
+  for (let el = t.closest<HTMLElement>(SCROLLERS); el; el = el.parentElement?.closest<HTMLElement>(SCROLLERS) ?? null) {
+    const r = el.getBoundingClientRect();
+    const sx = r.width / Math.max(1, el.offsetWidth);
+    const sy = r.height / Math.max(1, el.offsetHeight);
+    if (el.offsetWidth > el.clientWidth + 1 && clientX >= r.left + el.clientWidth * sx - 3 && clientX <= r.right + 2) return true;
+    if (el.offsetHeight > el.clientHeight + 1 && clientY >= r.top + el.clientHeight * sy - 3 && clientY <= r.bottom + 2) return true;
+  }
+  return false;
+}
 
 // Fingers on the Field. One finger moves what it lands on; two zoom and pan.
 const touchPts = new Map<number, { x: number; y: number; t?: number }>();
@@ -5671,6 +5682,9 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
       }, LIFT_MS);
       return;
     }
+  }
+  if (!finger && !tapWireFromId && !sketchDrawMode && !boxDrawMode && !spacePressed && isPointerOnNativeScrollbar(target, e.clientX, e.clientY)) {
+    return;
   }
   if (!finger && !tapWireFromId && !sketchDrawMode && !boxDrawMode && !spacePressed && target.closest(MOUSE_KEEPS)) {
     const hostCard = target.closest<HTMLElement>(".field-card");
@@ -7248,7 +7262,7 @@ viewport.addEventListener(
             e.stopPropagation();
             return;
           }
-          const tr = host.querySelector<HTMLElement>(".chat-transcript, .term-face, .term-body, .fw-browser-stage");
+          const tr = host.querySelector<HTMLElement>(".chat-transcript, .term-face, .term-body, .fw-pdf-pages, .fw-browser-stage");
           if (tr) {
             const mult = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? 120 : 1;
             tr.scrollTop += e.deltaY * mult;
@@ -7256,6 +7270,11 @@ viewport.addEventListener(
         }
         e.preventDefault();
         e.stopPropagation();
+        return;
+      }
+      // Ignore zero-delta trackpad phase-begin probe events so they never latch canvasPanLocked before fingers move!
+      if (e.deltaX === 0 && e.deltaY === 0) {
+        e.preventDefault();
         return;
       }
       // Keep an active canvas pan/momentum stream locked to the canvas even if a scrollable card glides under the stationary cursor!
@@ -7278,6 +7297,33 @@ viewport.addEventListener(
           e.stopPropagation();
           return;
         }
+        // Scrollable PDF / DOCX / PPTX document viewers own vertical wheel gestures deterministically at every zoom level (zero boundary yank).
+        const pdfViewer = target?.closest<HTMLElement>(".fw-pdf-viewer");
+        const pdfPages = pdfViewer?.querySelector<HTMLElement>(".fw-pdf-pages");
+        if (pdfViewer && pdfPages && pdfPages.scrollHeight > pdfPages.clientHeight + 1) {
+          const midDoc = now - lastInnerScrollWheelAt < 450;
+          const pureHorizSwipe = !midDoc && Math.abs(e.deltaX) > Math.abs(e.deltaY) * 2.4 && Math.abs(e.deltaX) > 8;
+          if (!pureHorizSwipe) {
+            lastInnerScrollWheelAt = now;
+            e.preventDefault();
+            e.stopPropagation();
+            const mult = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? Math.max(120, pdfPages.clientHeight * 0.85) : 1;
+            const zoomComp = Math.max(0.45, Math.min(1.2, camera.zoom));
+            const stepY = (e.deltaY * mult) / zoomComp;
+            const quoteBox = target?.closest<HTMLElement>(".fw-pdf-page-text");
+            if (
+              quoteBox &&
+              quoteBox.scrollHeight > quoteBox.clientHeight + 1 &&
+              ((stepY < 0 && quoteBox.scrollTop > 0.5) ||
+                (stepY > 0 && quoteBox.scrollTop + quoteBox.clientHeight < quoteBox.scrollHeight - 0.5))
+            ) {
+              quoteBox.scrollTop += stepY;
+            } else if (stepY !== 0) {
+              pdfPages.scrollTop += stepY;
+            }
+            return;
+          }
+        }
         if (canScrollInnerTarget(target, e.deltaX, e.deltaY, now - lastInnerScrollWheelAt < 450)) {
           lastInnerScrollWheelAt = now;
           e.stopPropagation();
@@ -7298,11 +7344,6 @@ viewport.addEventListener(
       clearWheelPanning();
       zoomAtViewportPoint(e.clientX, e.clientY, camera.zoom * wheelZoomFactor(e));
     } else {
-      lastCanvasPanWheelAt = now;
-      lastPanPointer = { x: e.clientX, y: e.clientY };
-      viewport.classList.add("wheel-panning");
-      if (wheelPanClearTimer !== null) window.clearTimeout(wheelPanClearTimer);
-      wheelPanClearTimer = window.setTimeout(clearWheelPanning, 240);
       const mult = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? 120 : 1;
       let dx = e.deltaX * mult;
       let dy = e.deltaY * mult;
@@ -7310,6 +7351,12 @@ viewport.addEventListener(
         dx = dy;
         dy = 0;
       }
+      if (dx === 0 && dy === 0) return;
+      lastCanvasPanWheelAt = now;
+      lastPanPointer = { x: e.clientX, y: e.clientY };
+      viewport.classList.add("wheel-panning");
+      if (wheelPanClearTimer !== null) window.clearTimeout(wheelPanClearTimer);
+      wheelPanClearTimer = window.setTimeout(clearWheelPanning, 240);
       if (cameraAnimRaf !== null) {
         cancelAnimationFrame(cameraAnimRaf);
         cameraAnimRaf = null;
@@ -10700,7 +10747,7 @@ function canScrollInnerTarget(
   const ys = `${SCROLL_Y}, ${SCROLL_XY}, .fw-browser-stage`;
   let el = t.closest<HTMLElement>(ys);
   // If primarily horizontal swipe over a vertical-only scroller, let the canvas pan horizontally!
-  if (el && Math.abs(deltaX) > Math.abs(deltaY) * 1.35 && el.scrollWidth <= el.clientWidth + 1) {
+  if (el && Math.abs(deltaX) > Math.abs(deltaY) * 2.0 && Math.abs(deltaX) > 4 && el.scrollWidth <= el.clientWidth + 1) {
     return false;
   }
   while (el) {

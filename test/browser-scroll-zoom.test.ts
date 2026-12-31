@@ -90,6 +90,41 @@ describe(
         w: 520,
         h: 420,
       });
+      // Build a minimal valid 3-page PDF (valid PDF 1.4 with 3 tall Letter pages)
+      const pdfObj = [
+        "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+        "2 0 obj << /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >> endobj\n",
+        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >> endobj\n",
+        "4 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >> endobj\n",
+        "5 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >> endobj\n",
+      ];
+      let pdfBody = "%PDF-1.4\n";
+      const offsets: number[] = [];
+      for (const o of pdfObj) {
+        offsets.push(Buffer.byteLength(pdfBody, "utf8"));
+        pdfBody += o;
+      }
+      const xrefStart = Buffer.byteLength(pdfBody, "utf8");
+      pdfBody += `xref\n0 ${pdfObj.length + 1}\n0000000000 65535 f \n`;
+      for (const off of offsets) pdfBody += `${String(off).padStart(10, "0")} 00000 n \n`;
+      pdfBody += `trailer << /Size ${pdfObj.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+      const pdfUploaded = store.uploadAsset("bux", {
+        filename: "Protocol_3Pages.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.from(pdfBody, "utf8"),
+        x: 680,
+        y: 120,
+      });
+      // Mark the PDF card height-resized (.user-resized-h) so we also verify single-scroller layout & pinned header
+      store.putCard("bux", {
+        id: pdfUploaded.card.id,
+        text: pdfUploaded.card.text,
+        x: 680,
+        y: 120,
+        w: 420,
+        h: 340,
+        meta: { ...(pdfUploaded.card.meta || {}), userResizedH: true },
+      });
 
       process.env.TINKING_APP_HTML = path.join(ROOT, "dist/canvas.html");
       srv = await startWebServer({ dataDir: tmp, port: 0, cwd: tmp });
@@ -270,6 +305,104 @@ describe(
       assert.equal(escapePinch.pinchOutPrevented, false, "pinch-out when visualViewport.scale > 1 must NOT be preventDefault()ed so browser un-zooms");
       assert.equal(escapePinch.zoomAfterOut, escapePinch.zoomBeforeOut, "pinch-out when visualViewport is zoomed must NOT shrink Field camera.zoom");
       assert.equal(escapePinch.pinchInPrevented, true, "pinch-in when visualViewport.scale > 1 MUST still be preventDefault()ed");
+
+      // 5. PDF viewer (.fw-pdf-viewer / .fw-pdf-pages): trackpad (0,0) touchdown + micro-jitter at scrollTop=0,
+      //    boundary overscroll isolation, zoomed-out (<48%) scrolling, and .user-resized-h single-scroller layout
+      let pdfReady = false;
+      for (let i = 0; i < 60; i++) {
+        await sleep(150);
+        pdfReady = await js<boolean>(`(() => {
+          const p = document.querySelector(".fw-pdf-viewer .fw-pdf-pages");
+          if (!p) return false;
+          // If the host lacks a PDF rasterizer, populate synthetic pages inside .fw-pdf-pages so scroll physics still test cleanly
+          if (p.querySelectorAll(".fw-pdf-page-card").length === 0 && !/rendering/i.test(p.textContent || "")) {
+            p.innerHTML = [1, 2, 3].map((n) => '<div class="fw-pdf-page-card" style="height:480px">Page ' + n + '</div>').join("");
+          }
+          return p.scrollHeight > p.clientHeight + 100;
+        })()`);
+        if (pdfReady) break;
+      }
+      assert.ok(pdfReady, "multi-page PDF viewer mounted and overflows vertically");
+
+      const pdfScroll = await js<{
+        bodyOverflowY: string;
+        pagesOverflowY: string;
+        scrollAfterTouchdownAndDown: number;
+        camStableOnTouchdown: boolean;
+        camStableAtBottomOverscroll: boolean;
+        camStableAtTopOverscroll: boolean;
+        zoomedOutScrollDelta: number;
+        zoomedOutOverflowY: string;
+      }>(`(async () => {
+        const raf = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const viewer = document.querySelector(".fw-pdf-viewer");
+        const card = viewer.closest(".field-card");
+        const cardBody = card.querySelector(".card-body");
+        const pages = viewer.querySelector(".fw-pdf-pages");
+        const world = document.getElementById("world");
+        const vp = document.getElementById("canvas-viewport");
+        pages.scrollTop = 0;
+        await raf();
+        const r = pages.getBoundingClientRect();
+        const cx = Math.round(r.left + r.width / 2);
+        const cy = Math.round(r.top + r.height / 2);
+        const cam0 = world.style.transform;
+
+        // Simulate macOS trackpad touchdown: (0,0) probe -> -1px fingertip jitter at scrollTop=0 -> +120px scroll down
+        pages.dispatchEvent(new WheelEvent("wheel", { deltaX: 0, deltaY: 0, bubbles: true, cancelable: true, clientX: cx, clientY: cy }));
+        pages.dispatchEvent(new WheelEvent("wheel", { deltaX: 0.4, deltaY: -1, bubbles: true, cancelable: true, clientX: cx, clientY: cy }));
+        pages.dispatchEvent(new WheelEvent("wheel", { deltaX: 0, deltaY: 120, bubbles: true, cancelable: true, clientX: cx, clientY: cy }));
+        await raf();
+        const scrollAfterTouchdownAndDown = pages.scrollTop;
+        const camStableOnTouchdown = world.style.transform === cam0;
+
+        // Scroll to very bottom, wait past 450ms gesture window, then overscroll downward again — Field must NOT move!
+        pages.dispatchEvent(new WheelEvent("wheel", { deltaX: 0, deltaY: 5000, bubbles: true, cancelable: true, clientX: cx, clientY: cy }));
+        await new Promise((res) => setTimeout(res, 500));
+        const camAtBottom = world.style.transform;
+        pages.dispatchEvent(new WheelEvent("wheel", { deltaX: 0, deltaY: 220, bubbles: true, cancelable: true, clientX: cx, clientY: cy }));
+        await raf();
+        const camStableAtBottomOverscroll = world.style.transform === camAtBottom;
+
+        // Scroll back to top, wait past 450ms, then overscroll upward — Field must NOT move!
+        pages.dispatchEvent(new WheelEvent("wheel", { deltaX: 0, deltaY: -5000, bubbles: true, cancelable: true, clientX: cx, clientY: cy }));
+        await new Promise((res) => setTimeout(res, 500));
+        const camAtTop = world.style.transform;
+        pages.dispatchEvent(new WheelEvent("wheel", { deltaX: 0, deltaY: -220, bubbles: true, cancelable: true, clientX: cx, clientY: cy }));
+        await raf();
+        const camStableAtTopOverscroll = world.style.transform === camAtTop;
+
+        // Zoom out below 48% (~40%) and verify PDF still scrolls smoothly with zoom compensation
+        for (let i = 0; i < 8; i++) {
+          vp.dispatchEvent(new WheelEvent("wheel", { ctrlKey: true, deltaY: 24, bubbles: true, cancelable: true, clientX: 500, clientY: 400 }));
+        }
+        await raf();
+        pages.scrollTop = 0;
+        const zoomedOutOverflowY = getComputedStyle(pages).overflowY;
+        pages.dispatchEvent(new WheelEvent("wheel", { deltaX: 0, deltaY: 60, bubbles: true, cancelable: true, clientX: cx, clientY: cy }));
+        await raf();
+        const zoomedOutScrollDelta = pages.scrollTop;
+
+        return {
+          bodyOverflowY: getComputedStyle(cardBody).overflowY,
+          pagesOverflowY: getComputedStyle(pages).overflowY,
+          scrollAfterTouchdownAndDown,
+          camStableOnTouchdown,
+          camStableAtBottomOverscroll,
+          camStableAtTopOverscroll,
+          zoomedOutScrollDelta,
+          zoomedOutOverflowY,
+        };
+      })()`);
+
+      assert.equal(pdfScroll.bodyOverflowY, "hidden", "height-resized PDF card-body hides outer overflow so .fw-pdf-pages is the single scroller");
+      assert.equal(pdfScroll.pagesOverflowY, "auto", ".fw-pdf-pages stays overflow-y: auto");
+      assert.ok(pdfScroll.scrollAfterTouchdownAndDown > 60, `PDF scrolled cleanly after (0,0) touchdown + micro-jitter (got ${pdfScroll.scrollAfterTouchdownAndDown})`);
+      assert.equal(pdfScroll.camStableOnTouchdown, true, "Field camera did NOT move on PDF touchdown + scroll");
+      assert.equal(pdfScroll.camStableAtBottomOverscroll, true, "Field camera did NOT yank when overscrolling bottom of PDF");
+      assert.equal(pdfScroll.camStableAtTopOverscroll, true, "Field camera did NOT yank when overscrolling top of PDF");
+      assert.notEqual(pdfScroll.zoomedOutOverflowY, "hidden", "PDF stays scrollable on desktop even when zoomed below 48%");
+      assert.ok(pdfScroll.zoomedOutScrollDelta > 60, `PDF scrolls with zoom compensation when zoomed out (got ${pdfScroll.zoomedOutScrollDelta})`);
 
       await send("Target.closeTarget", { targetId });
     });

@@ -276,7 +276,8 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .field-card.user-resized-h .fw-media-stack > .fw-media:only-child, .field-card.user-resized-h .fw-media.is-resizable-doc{flex:1;min-height:0;display:flex;flex-direction:column}
 .field-card.user-resized-h .fw-doc-chip, .field-card.user-resized-h .fw-unfurl-card{flex:1;min-height:0;display:flex;flex-direction:column}
 .field-card.user-resized-h .fw-doc-excerpt{flex:1;min-height:64px;max-height:none}
-.field-card.user-resized-h .fw-pdf-viewer{flex:1;min-height:130px}
+.field-card.user-resized-h:has(.fw-pdf-viewer) > .card-body{overflow-y:hidden}
+.field-card.user-resized-h .fw-pdf-viewer{flex:1;min-height:130px;overflow:hidden}
 .field-card.user-resized-h .fw-pdf-pages{flex:1;min-height:100px;max-height:none;height:100%}
 .field-card.user-resized-h .fw-pdf-page-text{max-height:260px}
 /* local app only */
@@ -687,7 +688,8 @@ body.fs .chat-icon-btn{width:34px;height:34px;font-size:15px}
 :root[data-theme="dark"] .fw-pdf-badge{background:rgba(248,113,113,0.18);color:#f87171}
 .fw-pdf-name{font-size:12px;font-weight:650;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fw-pdf-meta{font-family:var(--font-mono);font-size:10px;color:var(--text-muted);flex-shrink:0}
-.fw-pdf-pages{display:block;width:100%;max-height:460px;overflow-y:auto;overscroll-behavior:contain;background:#525659;padding:10px;box-sizing:border-box}
+.fw-pdf-pages{display:block;width:100%;max-height:460px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;background:#525659;padding:10px;box-sizing:border-box}
+@media (hover:hover){.field-card:has(.fw-pdf-viewer:hover){border-color:color-mix(in srgb,var(--accent) 42%,var(--border-strong))}}
 :root[data-theme="dark"] .fw-pdf-pages{background:#2a2c2e}
 .fw-pdf-page-card{position:relative;display:block;width:100%;background:#fff;border-radius:4px;box-shadow:0 2px 8px rgba(0,0,0,0.28);overflow:hidden}
 .fw-pdf-page-card+.fw-pdf-page-card{margin-top:10px}
