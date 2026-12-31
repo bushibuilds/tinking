@@ -2518,6 +2518,7 @@ interface BrowserCardController {
 }
 
 const browserHistories = new Map<string, { stack: string[]; idx: number }>();
+const panLockedBrowserCards = new Set<string>();
 const browserControllers = new WeakMap<HTMLElement, BrowserCardController>();
 let browserKeyBound = false;
 
@@ -2574,6 +2575,7 @@ function renderBrowserCardSegment(
 
   const bar = document.createElement("div");
   bar.className = "fw-browser-bar";
+  bar.dataset.cardDrag = card.id;
 
   const mkBarBtn = (label: string, title: string, extraCls = ""): HTMLButtonElement => {
     const b = document.createElement("button");
@@ -2605,6 +2607,7 @@ function renderBrowserCardSegment(
     urlInput.addEventListener("mouseup", (ev) => ev.preventDefault(), { once: true });
   });
 
+  const lockBtn = mkBarBtn("Lock", "Lock page surface to pan Field over it", "fw-browser-lock-btn");
   const vpBtn = mkBarBtn("", "Switch viewport (Desktop / Mobile 390 / Tablet)");
   const vpLabels: Record<BrowserViewportMode, string> = { desktop: "Desktop", mobile: "Mobile 390", tablet: "Tablet" };
   const updateVpBtn = () => {
@@ -2623,7 +2626,7 @@ function renderBrowserCardSegment(
   updateFocusBtn(isFocused);
 
   const openBtn = mkBarBtn("↗", "Open in new tab");
-  bar.append(backBtn, fwdBtn, reloadBtn, urlInput, vpBtn, focusBtn, openBtn);
+  bar.append(backBtn, fwdBtn, reloadBtn, urlInput, lockBtn, vpBtn, focusBtn, openBtn);
   root.appendChild(bar);
 
   const stage = document.createElement("div");
@@ -2632,6 +2635,7 @@ function renderBrowserCardSegment(
 
   const foot = document.createElement("div");
   foot.className = "fw-browser-foot";
+  foot.dataset.cardDrag = card.id;
   const footHint = document.createElement("span");
   const footActions = document.createElement("span");
   footActions.className = "fw-browser-foot-actions";
@@ -2646,6 +2650,7 @@ function renderBrowserCardSegment(
 
   let loadTimer: number | null = null;
   let isLoading = false;
+  let shieldPillEl: HTMLSpanElement | null = null;
   const syncFooter = () => {
     const show = Boolean(currentUrl && !blockedStranger);
     foot.classList.toggle("hidden", !show);
@@ -2656,7 +2661,24 @@ function renderBrowserCardSegment(
       ? "Loading…"
       : isMixedLocal
         ? "Safari blocks local http:// in https://"
-        : "Blank if site blocks embeds";
+        : panLockedBrowserCards.has(curCard.id)
+          ? "Pan-locked · Click Locked to browse"
+          : "Scroll stays in page · Drag bar to move";
+  };
+  const syncLockState = () => {
+    const locked = panLockedBrowserCards.has(curCard.id);
+    cardEl.classList.toggle("is-pan-locked", locked);
+    lockBtn.textContent = locked ? "Locked" : "Lock";
+    lockBtn.classList.toggle("active", locked);
+    lockBtn.title = locked
+      ? "Browser locked for Field panning — click to interact & scroll page"
+      : "Lock page surface to pan Field over it";
+    lockBtn.setAttribute("aria-label", lockBtn.title);
+    lockBtn.setAttribute("aria-pressed", String(locked));
+    if (shieldPillEl) {
+      shieldPillEl.textContent = locked ? "Pan-locked · Click Locked to browse" : "Tap to browse";
+    }
+    syncFooter();
   };
   const setLoading = (on: boolean) => {
     isLoading = on;
@@ -2715,6 +2737,11 @@ function renderBrowserCardSegment(
     const shield = document.createElement("div");
     shield.className = "fw-browser-shield";
     shield.title = "Click to select & interact";
+    const pill = document.createElement("span");
+    pill.className = "fw-browser-shield-pill";
+    pill.textContent = panLockedBrowserCards.has(curCard.id) ? "Pan-locked · Click Locked to browse" : "Tap to browse";
+    shield.appendChild(pill);
+    shieldPillEl = pill;
     iframeEl = iframe;
     stage.append(iframe, shield);
   };
@@ -2780,6 +2807,12 @@ function renderBrowserCardSegment(
       iframeEl.src = currentUrl;
     }
   });
+  lockBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (panLockedBrowserCards.has(curCard.id)) panLockedBrowserCards.delete(curCard.id);
+    else panLockedBrowserCards.add(curCard.id);
+    syncLockState();
+  });
   vpBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     currentVp = currentVp === "desktop" ? "mobile" : currentVp === "mobile" ? "tablet" : "desktop";
@@ -2797,6 +2830,7 @@ function renderBrowserCardSegment(
   });
 
   mountStage();
+  syncLockState();
   syncNavButtons();
   root.append(stage, foot);
   wrap.appendChild(root);
@@ -2813,6 +2847,7 @@ function renderBrowserCardSegment(
         updateVpBtn();
       }
       updateFocusBtn(nextFocused);
+      syncLockState();
       if (document.activeElement !== urlInput && urlInput.value !== currentUrl) {
         urlInput.value = currentUrl;
       }

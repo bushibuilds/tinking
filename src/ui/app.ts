@@ -7073,11 +7073,39 @@ let lastCanvasPanWheelAt = 0;
 let lastInnerScrollWheelAt = 0;
 let lastPanPointer = { x: 0, y: 0 };
 let lastPointerClient = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+let wheelPanClearTimer: number | null = null;
+
+function clearWheelPanning(): void {
+  if (wheelPanClearTimer !== null) {
+    window.clearTimeout(wheelPanClearTimer);
+    wheelPanClearTimer = null;
+  }
+  viewport.classList.remove("wheel-panning");
+}
+
+const isVisualViewportZoomed = (): boolean => (window.visualViewport?.scale ?? 1) > 1.01;
+const hasModalOverlayOpen = (): boolean =>
+  Boolean(document.querySelector("dialog[open], #studio-popover.open, #palette-list:not([hidden]):not(.hidden)"));
+
+function wheelZoomFactor(e: WheelEvent): number {
+  // Chromium Mac trackpad pinch emits ctrlKey=true, deltaMode=0, deltaY = -magnification * 100 (true 1:1 = 0.01 gain).
+  const isTrackpadPinch = e.ctrlKey && !e.metaKey && e.deltaMode === 0 && Math.abs(e.deltaY) < 40;
+  if (isTrackpadPinch) return Math.exp(-clamp(e.deltaY, -50, 50) * 0.01);
+  const step = e.deltaMode === 1 ? e.deltaY * 18 : e.deltaMode === 2 ? e.deltaY * 120 : e.deltaY;
+  return Math.exp(-clamp(step, -100, 100) * 0.0046);
+}
 
 viewport.addEventListener(
   "pointermove",
   (e) => {
     lastPointerClient = { x: e.clientX, y: e.clientY };
+    if (
+      wheelPanClearTimer !== null &&
+      performance.now() - lastCanvasPanWheelAt > 110 &&
+      Math.hypot(e.clientX - lastPanPointer.x, e.clientY - lastPanPointer.y) > 12
+    ) {
+      clearWheelPanning();
+    }
   },
   { passive: true },
 );
@@ -7097,14 +7125,58 @@ function zoomAtViewportPoint(sx: number, sy: number, nextZoomRaw: number): void 
   scheduleViewportFrame();
 }
 
-// Native Safari / WebKit Mac trackpad 1:1 pinch-to-zoom GestureEvents
-// The page itself never zooms: Safari pinches the page through gesture events, whatever touch-action says.
-document.addEventListener("gesturestart", (ev) => {
-  if (ev.cancelable) ev.preventDefault();
-});
+// Native Safari / WebKit Mac trackpad 1:1 pinch-to-zoom GestureEvents.
+// The page itself never zooms: Safari pinches the page through gesture events anywhere on the document, whatever touch-action says.
+// If the browser's visual viewport was already pinch-zoomed (e.g. inside a cross-origin iframe), pinch-out is allowed through so the user can smoothly un-zoom back to 1.0.
+document.addEventListener(
+  "gesturestart",
+  (ev) => {
+    const e = ev as unknown as MouseEvent & { scale: number };
+    const inVp = ev.target instanceof Node && viewport.contains(ev.target);
+    if (!inVp && !isVisualViewportZoomed() && ev.cancelable) ev.preventDefault();
+    if (!inVp && !touchPts.size) {
+      safariGestureActive = true;
+      safariLastScale = Number.isFinite(e.scale) && e.scale > 0 ? e.scale : 1;
+      lastCanvasPanWheelAt = 0;
+    }
+  },
+  { passive: false },
+);
+document.addEventListener(
+  "gesturechange",
+  (ev) => {
+    if (ev.target instanceof Node && viewport.contains(ev.target)) return;
+    const e = ev as unknown as MouseEvent & { scale: number };
+    const scale = Number.isFinite(e.scale) && e.scale > 0 ? e.scale : 1;
+    if (isVisualViewportZoomed() && scale < (safariLastScale || 1)) {
+      safariLastScale = scale;
+      return;
+    }
+    if (ev.cancelable) ev.preventDefault();
+    if (touchPts.size || hasModalOverlayOpen()) return;
+    safariGestureActive = true;
+    const stepFactor = scale / (safariLastScale || 1);
+    safariLastScale = scale;
+    const sx = Number.isFinite(e.clientX) ? e.clientX : lastPointerClient.x;
+    const sy = Number.isFinite(e.clientY) ? e.clientY : lastPointerClient.y;
+    zoomAtViewportPoint(sx, sy, camera.zoom * stepFactor);
+  },
+  { passive: false },
+);
+document.addEventListener(
+  "gestureend",
+  (ev) => {
+    if (ev.target instanceof Node && viewport.contains(ev.target)) return;
+    if (!isVisualViewportZoomed() && ev.cancelable) ev.preventDefault();
+    safariGestureActive = false;
+    safariGestureEndedAt = performance.now();
+  },
+  { passive: false },
+);
+
 viewport.addEventListener("gesturestart", (ev) => {
   const e = ev as unknown as MouseEvent & { scale: number };
-  e.preventDefault();
+  if (!isVisualViewportZoomed() && ev.cancelable) e.preventDefault();
   // On a phone the fingers already zoom through the pointer handlers.
   if (touchPts.size) return;
   safariGestureActive = true;
@@ -7114,21 +7186,50 @@ viewport.addEventListener("gesturestart", (ev) => {
 
 viewport.addEventListener("gesturechange", (ev) => {
   const e = ev as unknown as MouseEvent & { scale: number };
-  e.preventDefault();
+  const scale = Number.isFinite(e.scale) && e.scale > 0 ? e.scale : 1;
+  if (isVisualViewportZoomed() && scale < (safariLastScale || 1)) {
+    safariLastScale = scale;
+    return;
+  }
+  if (ev.cancelable) e.preventDefault();
   if (touchPts.size || !Number.isFinite(e.scale) || e.scale <= 0) return;
   safariGestureActive = true;
-  const stepFactor = e.scale / (safariLastScale || 1);
-  safariLastScale = e.scale;
+  const stepFactor = scale / (safariLastScale || 1);
+  safariLastScale = scale;
   const sx = Number.isFinite(e.clientX) ? e.clientX : lastPointerClient.x;
   const sy = Number.isFinite(e.clientY) ? e.clientY : lastPointerClient.y;
   zoomAtViewportPoint(sx, sy, camera.zoom * stepFactor);
 });
 
 viewport.addEventListener("gestureend", (ev) => {
-  ev.preventDefault();
+  if (!isVisualViewportZoomed() && ev.cancelable) ev.preventDefault();
   safariGestureActive = false;
   safariGestureEndedAt = performance.now();
 });
+
+// Prevent Chromium/Mac trackpad pinch-zoom over fixed HUD pills/dialogs outside #canvas-viewport from zooming the browser UI.
+window.addEventListener(
+  "wheel",
+  (e) => {
+    if (e.target instanceof Node && viewport.contains(e.target)) return;
+    const isZoomGesture = e.ctrlKey || e.metaKey;
+    if (isZoomGesture) {
+      if (isVisualViewportZoomed() && e.ctrlKey && !e.metaKey && e.deltaY > 0) return;
+      if (e.cancelable) e.preventDefault();
+      if (hasModalOverlayOpen()) return;
+      const now = performance.now();
+      if (safariGestureActive || now - safariGestureEndedAt < 45) return;
+      lastCanvasPanWheelAt = 0;
+      clearWheelPanning();
+      zoomAtViewportPoint(e.clientX, e.clientY, camera.zoom * wheelZoomFactor(e));
+      return;
+    }
+    if (!hasModalOverlayOpen() && (e.target as HTMLElement | null)?.closest?.(".corner-pill")) {
+      if (e.cancelable) e.preventDefault();
+    }
+  },
+  { passive: false },
+);
 
 viewport.addEventListener(
   "wheel",
@@ -7161,12 +7262,31 @@ viewport.addEventListener(
       const pointerMoved = Math.hypot(e.clientX - lastPanPointer.x, e.clientY - lastPanPointer.y);
       const canvasPanLocked = now - lastCanvasPanWheelAt < 160 && pointerMoved < 8;
       if (!canvasPanLocked) {
+        // An unlocked /browser card always owns wheel events over its viewport stage so overscroll past top/bottom never yanks the Field.
+        const browserStage = target?.closest<HTMLElement>(".fw-browser-stage");
+        const browserCardEl = browserStage?.closest<HTMLElement>(".field-card.is-browser-card");
+        if (
+          browserStage &&
+          browserCardEl &&
+          !browserCardEl.classList.contains("is-pan-locked") &&
+          (!coarse() || browserCardEl.classList.contains("selected") || browserCardEl.classList.contains("focused-card"))
+        ) {
+          lastInnerScrollWheelAt = now;
+          if (!canScrollInnerTarget(target, e.deltaX, e.deltaY, true)) {
+            e.preventDefault();
+          }
+          e.stopPropagation();
+          return;
+        }
         if (canScrollInnerTarget(target, e.deltaX, e.deltaY, now - lastInnerScrollWheelAt < 450)) {
           lastInnerScrollWheelAt = now;
           e.stopPropagation();
           return;
         }
       }
+    } else if (isVisualViewportZoomed() && e.ctrlKey && !e.metaKey && e.deltaY > 0) {
+      // Allow pinching OUT to natively reset a zoomed browser visual viewport back to 1.0 instead of trapping the UI.
+      return;
     }
 
     e.preventDefault();
@@ -7175,21 +7295,14 @@ viewport.addEventListener(
     if (isZoomGesture) {
       // Interrupt any pan lock immediately so pinch-to-zoom engages on frame 1 even mid-momentum!
       lastCanvasPanWheelAt = 0;
-      const sx = e.clientX;
-      const sy = e.clientY;
-      // Chromium Mac trackpad pinch emits ctrlKey=true, deltaMode=0, deltaY = -magnification * 100 (true 1:1 = 0.01 gain).
-      const isTrackpadPinch = e.ctrlKey && !e.metaKey && e.deltaMode === 0 && Math.abs(e.deltaY) < 40;
-      let factor: number;
-      if (isTrackpadPinch) {
-        factor = Math.exp(-clamp(e.deltaY, -50, 50) * 0.01);
-      } else {
-        const step = e.deltaMode === 1 ? e.deltaY * 18 : e.deltaMode === 2 ? e.deltaY * 120 : e.deltaY;
-        factor = Math.exp(-clamp(step, -100, 100) * 0.0046);
-      }
-      zoomAtViewportPoint(sx, sy, camera.zoom * factor);
+      clearWheelPanning();
+      zoomAtViewportPoint(e.clientX, e.clientY, camera.zoom * wheelZoomFactor(e));
     } else {
       lastCanvasPanWheelAt = now;
       lastPanPointer = { x: e.clientX, y: e.clientY };
+      viewport.classList.add("wheel-panning");
+      if (wheelPanClearTimer !== null) window.clearTimeout(wheelPanClearTimer);
+      wheelPanClearTimer = window.setTimeout(clearWheelPanning, 240);
       const mult = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? 120 : 1;
       let dx = e.deltaX * mult;
       let dy = e.deltaY * mult;
@@ -9054,8 +9167,20 @@ window.addEventListener("keyup", (e) => {
 });
 
 window.addEventListener("blur", () => {
+  spacePressed = false;
+  if (!activeDrag) viewport.classList.remove("panning");
   viewport.classList.remove("alt-connect");
   clearFocusedPort();
+  const ae = document.activeElement;
+  const bCard = ae instanceof HTMLIFrameElement ? ae.closest<HTMLElement>(".field-card.is-browser-card") : null;
+  const bid = bCard?.dataset.cardId;
+  if (bid && !focusedCardId && !(selectedCardIds.size === 1 && selectedCardIds.has(bid) && !selectedBoxId && !selectedWireId)) {
+    selectedCardIds.clear();
+    selectedBoxId = null;
+    selectedWireId = null;
+    selectedCardIds.add(bid);
+    renderAll();
+  }
 });
 
 function isTypingTarget(target: EventTarget | null): boolean {
