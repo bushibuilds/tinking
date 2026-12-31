@@ -8,6 +8,7 @@ import { BACKDROP_FITS } from "../types.js";
 import { CloudRefusal, SIGN_IN_FIRST, cloudStatus, previewPublish, publish, readCloud, unpublish } from "../cli/cloud.js";
 import { DispatchSupervisor, FieldStore, parseCard, computeCardTrust } from "../engine/index.js";
 import { isTriggerDue } from "../engine/trigger.js";
+import { browserShotKeyHash, captureBrowserScreenshot, normalizeShotUrl } from "../engine/browser-shot.js";
 import { ensurePdfPreview, readPdfPageImage } from "./pdf-preview.js";
 import { answerPending, grantTrust, keepRunner, runnerOff, runnerOn, runnerState, takeTrustBack, type RunnerAnswer } from "../cli/runner.js";
 import { getSpeechManager } from "../cli/speech-process.js";
@@ -554,6 +555,64 @@ export async function startWebServer(opts: {
         req.on("close", () => {
           sseClients.delete(res);
         });
+        return;
+      }
+
+      if ((method === "GET" || method === "HEAD") && pathname === "/api/browser-shot") {
+        const rawUrl = url.searchParams.get("url") || "";
+        const normUrl = normalizeShotUrl(rawUrl, true);
+        if (!normUrl) {
+          res.writeHead(400, { "Cache-Control": "no-store" });
+          res.end();
+          return;
+        }
+        const vpRaw = url.searchParams.get("vp") || "desktop";
+        const vp = vpRaw === "mobile" || vpRaw === "tablet" ? vpRaw : "desktop";
+        const shotsDir = path.join(opts.dataDir, "browser-shots");
+        const cacheFile = path.join(shotsDir, `${browserShotKeyHash(normUrl, vp)}.jpg`);
+        let jpg: Buffer | null = null;
+        try {
+          const st = fs.statSync(cacheFile);
+          if (st.isFile() && st.size >= 512 && Date.now() - st.mtimeMs < 86_400_000) {
+            jpg = fs.readFileSync(cacheFile);
+          }
+        } catch {
+          // cache miss
+        }
+        if (!jpg && method === "GET") {
+          jpg = await captureBrowserScreenshot(normUrl, vp, { allowLocal: true });
+          if (jpg && jpg.byteLength >= 512) {
+            try {
+              fs.mkdirSync(shotsDir, { recursive: true });
+              const tmp = `${cacheFile}.${process.pid}.tmp`;
+              fs.writeFileSync(tmp, jpg);
+              fs.renameSync(tmp, cacheFile);
+              const all = fs.readdirSync(shotsDir).filter((f) => f.endsWith(".jpg"));
+              if (all.length > 120) {
+                const sorted = all
+                  .map((f) => ({ f, t: fs.statSync(path.join(shotsDir, f)).mtimeMs }))
+                  .sort((a, b) => a.t - b.t);
+                for (const old of sorted.slice(0, all.length - 100)) {
+                  try { fs.unlinkSync(path.join(shotsDir, old.f)); } catch {}
+                }
+              }
+            } catch {
+              // ignore cache write failure
+            }
+          }
+        }
+        if (!jpg) {
+          res.writeHead(204, { "Cache-Control": "no-store" });
+          res.end();
+          return;
+        }
+        res.writeHead(200, {
+          "Content-Type": "image/jpeg",
+          "Content-Length": String(jpg.byteLength),
+          "Cache-Control": "private, max-age=300",
+          "X-Content-Type-Options": "nosniff",
+        });
+        res.end(method === "HEAD" ? undefined : jpg);
         return;
       }
 

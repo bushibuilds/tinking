@@ -824,6 +824,7 @@ const parsedModelCache = new Map<string, { model: Parsed3dModel; bytes: number }
 let parsedModelCacheBytes = 0;
 const inflightModelCache = new Map<string, Promise<Parsed3dModel>>();
 const posterCache = new Map<string, string>();
+const primBitmapCache = new WeakMap<GlbDrawPrim, ImageBitmap>();
 const liveGlLru = new Map<string, () => void>();
 let active3dLoads = 0;
 const queued3dLoads: Array<() => void> = [];
@@ -1068,12 +1069,25 @@ function renderPosterDataUrl(
     }
     gl.uniform1i(locs.uWire, 0);
     gl.uniform4fv(locs.uBaseColor, p.baseColor);
-    gl.uniform1i(locs.uHasTex, 0);
+    const cachedBmp = primBitmapCache.get(p);
+    let tempTex: WebGLTexture | null = null;
+    if (cachedBmp && p.uvs) {
+      tempTex = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tempTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cachedBmp);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.uniform1i(locs.uHasTex, 1);
+    } else {
+      gl.uniform1i(locs.uHasTex, 0);
+    }
     if (showWire) {
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1, 1);
     }
     gl.drawArrays(gl.TRIANGLES, 0, p.vertexCount);
+    if (tempTex) gl.deleteTexture(tempTex);
     if (showWire) {
       gl.disable(gl.POLYGON_OFFSET_FILL);
       const tris = Math.floor(p.vertexCount / 3);
@@ -1148,7 +1162,7 @@ async function fetchModelWithRetry(url: string, filename: string): Promise<Parse
 }
 
 /** The viewer's own look, put on the page the first time a model is drawn (the app's page does not carry it). */
-const GLB_CSS = `.fw-glb-poster{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-poster{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}.fw-glb-canvas{display:block;width:100%;height:100%;background:transparent!important;touch-action:none;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-canvas{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}.fw-glb-canvas.is-parked{opacity:0}.fw-glb-hud{position:absolute;top:4px;left:6px;right:6px;display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-start;gap:5px;pointer-events:none;opacity:0;transition:opacity .14s ease;z-index:4}.field-card:hover .fw-glb-hud,.field-card.selected .fw-glb-hud{opacity:1}.fw-glb-badge,.fw-glb-meta{pointer-events:auto;font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2.5px 8px;border-radius:999px;background:rgba(24,24,22,.74);color:#f6f5f0;backdrop-filter:blur(4px);user-select:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fw-glb-badge{cursor:grab}.fw-glb-badge:active{cursor:grabbing}.fw-glb-meta{font-weight:600;opacity:.88;pointer-events:none}.fw-glb-spin-btn,.fw-glb-wire-btn{pointer-events:auto;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,22,.74);color:#f6f5f0;border-radius:999px;padding:2.5px 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}.fw-glb-spin-btn.active,.fw-glb-wire-btn.active{background:var(--accent);border-color:var(--accent)}`;
+const GLB_CSS = `.fw-glb-poster{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-poster{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}.fw-glb-canvas{display:block;width:100%;height:100%;background:transparent!important;touch-action:none;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-canvas{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}.fw-glb-canvas.is-parked{opacity:0}.fw-glb-hud{position:absolute;top:4px;left:6px;right:6px;display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-start;gap:5px;pointer-events:none;opacity:0;transition:opacity .14s ease;z-index:4}.field-card:hover .fw-glb-hud,.field-card.selected .fw-glb-hud,.fw-glb-stage.is-active .fw-glb-hud{opacity:1}.fw-glb-badge,.fw-glb-meta{pointer-events:auto;font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2.5px 8px;border-radius:999px;background:rgba(24,24,22,.74);color:#f6f5f0;backdrop-filter:blur(4px);user-select:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fw-glb-badge{cursor:grab}.fw-glb-badge:active{cursor:grabbing}.fw-glb-meta{font-weight:600;opacity:.88;pointer-events:none}.fw-glb-spin-btn,.fw-glb-wire-btn{pointer-events:auto;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,22,.74);color:#f6f5f0;border-radius:999px;padding:2.5px 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}.fw-glb-spin-btn.active,.fw-glb-wire-btn.active{background:var(--accent);border-color:var(--accent)}`;
 let styled = false;
 
 export function renderGlbModelSegment(
@@ -1235,6 +1249,7 @@ export function renderGlbModelSegment(
   let liveTeardown: ((capturePoster?: boolean) => void) | null = null;
   let idleParkTimer: number | null = null;
   let onScreen = true;
+  let lastGoodPosterUrl = "";
 
   const scheduleIdlePark = () => {
     if (idleParkTimer !== null) {
@@ -1262,6 +1277,7 @@ export function renderGlbModelSegment(
         if (first) posterCache.delete(first);
       }
     }
+    lastGoodPosterUrl = url;
     posterImg.src = url;
     posterImg.hidden = false;
     canvas.classList.add("is-parked");
@@ -1356,20 +1372,29 @@ export function renderGlbModelSegment(
 
       let tex: WebGLTexture | null = null;
       let texReady = false;
+      const uploadTexBmp = (bmp: ImageBitmap) => {
+        if (disposed || gl.isContextLost()) return;
+        tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        texReady = true;
+      };
       if (p.texBytes && typeof createImageBitmap === "function") {
-        void createImageBitmap(new Blob([p.texBytes as unknown as BlobPart], { type: p.texMime }))
-          .then((bmp) => {
-            if (disposed || gl.isContextLost()) { bmp.close(); return; }
-            tex = gl.createTexture();
-            gl.bindTexture(gl.TEXTURE_2D, tex);
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
-            gl.generateMipmap(gl.TEXTURE_2D);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-            bmp.close();
-            texReady = true;
-          })
-          .catch(() => {});
+        const existingBmp = primBitmapCache.get(p);
+        if (existingBmp) {
+          uploadTexBmp(existingBmp);
+        } else {
+          void createImageBitmap(new Blob([p.texBytes as unknown as BlobPart], { type: p.texMime }))
+            .then((bmp) => {
+              if (!primBitmapCache.has(p)) primBitmapCache.set(p, bmp);
+              else bmp.close();
+              uploadTexBmp(primBitmapCache.get(p)!);
+            })
+            .catch(() => {});
+        }
       }
       return { vao, bufs, count: p.vertexCount, baseColor: p.baseColor, getTex: () => (texReady ? tex : null), getWire };
     });
@@ -1432,19 +1457,7 @@ export function renderGlbModelSegment(
         window.clearTimeout(idleParkTimer);
         idleParkTimer = null;
       }
-      if (capturePoster && stage.isConnected && !gl.isContextLost()) {
-        try {
-          drawFrame();
-          gl.finish();
-          const snap = canvas.toDataURL("image/png");
-          if (snap && snap.length > 64) {
-            posterImg.src = snap;
-            posterImg.hidden = false;
-          }
-        } catch {
-          // ignore
-        }
-      }
+      // Always release the live WebGL2 context FIRST so mobile never holds two contexts at once.
       if (!gl.isContextLost()) {
         for (const gp of gpuPrims) {
           gl.deleteVertexArray(gp.vao);
@@ -1455,6 +1468,7 @@ export function renderGlbModelSegment(
         gl.deleteProgram(prog);
         loseGlContext(gl);
       }
+      stage.classList.remove("is-active");
       liveGlLru.delete(slotKey);
       if (liveTeardown === teardown) liveTeardown = null;
       if (stage.isConnected) {
@@ -1464,6 +1478,15 @@ export function renderGlbModelSegment(
         parked.height = 1;
         canvas.replaceWith(parked);
         canvas = parked;
+        // Re-render poster on the preserveDrawingBuffer:true offscreen rasterizer (never toDataURL on preserveDrawingBuffer:false canvas!).
+        if (capturePoster) {
+          const snap = renderPosterDataUrl(model, yaw, pitch, dist, showWire);
+          if (snap) {
+            lastGoodPosterUrl = snap;
+            posterImg.src = snap;
+          }
+        }
+        if (!posterImg.src && lastGoodPosterUrl) posterImg.src = lastGoodPosterUrl;
         if (posterImg.src) posterImg.hidden = false;
       } else {
         canvas.width = 1;
@@ -1478,7 +1501,7 @@ export function renderGlbModelSegment(
 
     liveTeardown = teardown;
     claimLiveGlSlot(slotKey, () => teardown(true));
-    posterImg.hidden = true;
+    stage.classList.add("is-active");
 
     let prevT = performance.now();
     let drawn = "";
@@ -1507,6 +1530,7 @@ export function renderGlbModelSegment(
       rafId = window.requestAnimationFrame(tick);
     };
     drawFrame();
+    posterImg.hidden = true;
     rafId = window.requestAnimationFrame(tick);
     scheduleIdlePark();
   };

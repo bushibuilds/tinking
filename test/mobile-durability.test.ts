@@ -195,7 +195,7 @@ describe(
       ws?.close();
       await srv?.close();
       await new Promise<void>((r) => (embedSrv ? embedSrv.close(() => r()) : r()));
-      fs.rmSync(tmp, { recursive: true, force: true });
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     });
 
     it("enforces zero boot iframes, 1-iframe & 1-WebGL2 mobile LRU caps, non-blank 3D posters, O(1) selection, and <= 6 WebKit screens", async () => {
@@ -255,8 +255,22 @@ describe(
       const screensZoomedOut = await js<number>(WEBKIT_SCREENS_EXPR);
       assert.ok(screensZoomedOut <= 6.0, `whole-board WebKit layer budget must stay <= 6.0 screens (got ${screensZoomedOut})`);
 
-      // Tap "Load live page" on Browser #1, then Browser #2 -> strictly capped at 1 live iframe on mobile!
-      const browserLru = await js<{ after1: number; after2: number; afterPageHide: number }>(`(() => {
+      // Tap "Live page" on Browser #1, then Browser #2 -> strictly capped at 1 live iframe on mobile!
+      // Also verify dragging across .fw-browser-facade does NOT wake an iframe, while tapping directly on .fw-browser-facade DOES!
+      const browserLru = await js<{ afterDrag: number; afterDirectTap: number; after1: number; after2: number; afterPageHide: number }>(`(() => {
+        const fac0 = document.querySelector(".fw-browser-facade");
+        const r0 = fac0.getBoundingClientRect();
+        const cx = r0.left + r0.width * 0.5, cy = r0.top + r0.height * 0.5;
+        fac0.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 11, button: 0, clientX: cx, clientY: cy, bubbles: true }));
+        window.dispatchEvent(new PointerEvent("pointermove", { pointerId: 11, button: 0, clientX: cx + 40, clientY: cy + 20, bubbles: true }));
+        window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 11, button: 0, clientX: cx + 40, clientY: cy + 20, bubbles: true }));
+        const afterDrag = document.querySelectorAll("iframe.fw-browser-iframe").length;
+
+        fac0.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 12, button: 0, clientX: cx, clientY: cy, bubbles: true }));
+        window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 12, button: 0, clientX: cx + 2, clientY: cy + 1, bubbles: true }));
+        const afterDirectTap = document.querySelectorAll("iframe.fw-browser-iframe").length;
+        window.dispatchEvent(new Event("pagehide"));
+
         const wakes = [...document.querySelectorAll(".fw-browser-wake-btn")];
         wakes[0].click();
         const after1 = document.querySelectorAll("iframe.fw-browser-iframe").length;
@@ -265,11 +279,64 @@ describe(
         const after2 = document.querySelectorAll("iframe.fw-browser-iframe").length;
         window.dispatchEvent(new Event("pagehide"));
         const afterPageHide = document.querySelectorAll("iframe.fw-browser-iframe").length;
-        return { after1, after2, afterPageHide };
+        return { afterDrag, afterDirectTap, after1, after2, afterPageHide };
       })()`);
-      assert.equal(browserLru.after1, 1, "tapping Load live page wakes Browser #1");
+      assert.equal(browserLru.afterDrag, 0, "dragging across a browser screenshot pans instead of waking iframe");
+      assert.equal(browserLru.afterDirectTap, 1, "tapping directly on a browser screenshot replaces it with live iframe");
+      assert.equal(browserLru.after1, 1, "tapping Live page wakes Browser #1");
       assert.equal(browserLru.after2, 1, "waking Browser #2 automatically parks Browser #1 (mobile cap = 1)");
       assert.equal(browserLru.afterPageHide, 0, "pagehide parks live mobile iframes to prevent iOS background Jetsam kill");
+
+      // Touch STL #1, drag-rotate it, release, wait 2.6s for idle park -> poster MUST stay opaque & capture rotated pose!
+      const glRotatePark = await js<{
+        beforeOpaque: number;
+        beforeHash: number;
+        activeDuringDrag: number;
+        activeAfterPark: number;
+        posterHiddenAfterPark: boolean;
+        afterOpaque: number;
+        afterHash: number;
+      }>(`(async () => {
+        const inspectImg = (im) => {
+          const c = document.createElement("canvas");
+          c.width = im.naturalWidth || 1;
+          c.height = im.naturalHeight || 1;
+          const ctx = c.getContext("2d");
+          ctx.drawImage(im, 0, 0);
+          const d = ctx.getImageData(0, 0, c.width, c.height).data;
+          let opaque = 0, hash = 2166136261;
+          for (let i = 0; i < d.length; i += 4) {
+            if (d[i + 3] > 20) opaque++;
+            if ((i & 63) === 0) hash = Math.imul(hash ^ (d[i] + d[i + 1] + d[i + 2] + d[i + 3]), 16777619) >>> 0;
+          }
+          return { opaque, hash };
+        };
+        const stage = document.querySelector(".fw-glb-stage");
+        const poster = stage.querySelector(".fw-glb-poster");
+        const before = inspectImg(poster);
+        stage.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 21, clientX: 100, clientY: 100, bubbles: true }));
+        stage.dispatchEvent(new PointerEvent("pointermove", { pointerId: 21, clientX: 195, clientY: 145, bubbles: true }));
+        await new Promise((r) => setTimeout(r, 80));
+        const activeDuringDrag = [...document.querySelectorAll("canvas.fw-glb-canvas")].filter((c) => c.width > 1).length;
+        stage.dispatchEvent(new PointerEvent("pointerup", { pointerId: 21, clientX: 195, clientY: 145, bubbles: true }));
+        await new Promise((r) => setTimeout(r, 2600));
+        const activeAfterPark = [...document.querySelectorAll("canvas.fw-glb-canvas")].filter((c) => c.width > 1).length;
+        const after = inspectImg(poster);
+        return {
+          beforeOpaque: before.opaque,
+          beforeHash: before.hash,
+          activeDuringDrag,
+          activeAfterPark,
+          posterHiddenAfterPark: poster.hidden,
+          afterOpaque: after.opaque,
+          afterHash: after.hash,
+        };
+      })()`);
+      assert.equal(glRotatePark.activeDuringDrag, 1, "touching & rotating STL wakes 1 live WebGL2 canvas");
+      assert.equal(glRotatePark.activeAfterPark, 0, "STL parks WebGL2 context back to 0 after idle timeout");
+      assert.equal(glRotatePark.posterHiddenAfterPark, false, "STL poster is shown again after idle park");
+      assert.ok(glRotatePark.afterOpaque > 500, `STL poster must remain opaque after mobile interaction park (got ${glRotatePark.afterOpaque})`);
+      assert.notEqual(glRotatePark.afterHash, glRotatePark.beforeHash, "STL parked poster must reflect the rotated camera pose");
 
       // Touch STL #1, then STL #2 -> strictly capped at 1 live WebGL2 context on mobile, and O(1) selection preserves DOM!
       const glLru = await js<{ after1: number; after2: number; afterPageHide: number; sameNodeOnSelect: boolean }>(`(() => {

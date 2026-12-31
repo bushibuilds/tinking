@@ -43,6 +43,7 @@ import { getHarnessAdapter, getHarnessCatalog, resolveSafeWorkspaceCwd, type Har
 import { extractOoxmlText, extractTextExcerpt, inferMimeType, originalFilename } from "../engine/media.js";
 import { HIDDEN_LINE, hasHiddenChars, visibleText } from "../engine/visible.js";
 import { buildVoicePrompt } from "../engine/voice-prompt.js";
+import { captureBrowserScreenshot, type ShotViewport } from "../engine/browser-shot.js";
 import type { AttachmentItem, Card, FieldDocument } from "../types.js";
 import { cloudJson, loginWithPassword, readCloud } from "./cloud.js";
 import { getSpeechManager, type ActiveVoiceState } from "./speech-process.js";
@@ -1916,6 +1917,60 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     }
   }
 
+  const shotScannedRevs = new Map<string, number>();
+  let shotSyncBusy = false;
+
+  async function syncBrowserShots(
+    candidates: Array<{ handle: string; field: string; rev: number }>,
+    cl: { api: string; handle: string },
+    f: RunnerFile,
+  ): Promise<void> {
+    if (shotSyncBusy || !candidates.length || !f.token || typeof fetch !== "function") return;
+    shotSyncBusy = true;
+    try {
+      const batch = candidates.slice(0, 15);
+      const res = await fetch(`${cl.api}/api/runner/browser-shots/needed`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${f.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ fields: batch.map(({ handle, field }) => ({ handle, field })) }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) return;
+      const body = (await res.json().catch(() => null)) as {
+        needed?: Array<{ keyHash: string; url: string; vp: ShotViewport }>;
+      } | null;
+      const needed = Array.isArray(body?.needed) ? body.needed : [];
+      for (const item of needed) {
+        if (stopped) break;
+        if (!item?.keyHash || !item?.url) continue;
+        const vp: ShotViewport = item.vp === "mobile" || item.vp === "tablet" ? item.vp : "desktop";
+        const jpg = await captureBrowserScreenshot(item.url, vp, { allowLocal: false }).catch(() => null);
+        if (!jpg || jpg.byteLength < 512) continue;
+        await fetch(`${cl.api}/api/runner/browser-shot/${encodeURIComponent(item.keyHash)}`, {
+          method: "PUT",
+          headers: {
+            authorization: `Bearer ${f.token}`,
+            "content-type": "image/jpeg",
+            "x-shot-url": item.url,
+            "x-shot-vp": vp,
+          },
+          body: new Uint8Array(jpg),
+          signal: AbortSignal.timeout(15_000),
+        }).catch(() => {});
+      }
+      for (const c of batch) {
+        shotScannedRevs.set(`${c.handle}/${c.field}`, c.rev);
+      }
+    } catch {
+      // non-fatal
+    } finally {
+      shotSyncBusy = false;
+    }
+  }
+
   async function poll(): Promise<void> {
     if (stopped) return;
     const f = readRunner(dataDir);
@@ -1981,6 +2036,19 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     tellShows(f.trust, cl.handle);
     ensureVoiceHub();
     void scanTriggers();
+    if (!shotSyncBusy) {
+      const dirtyShots: Array<{ handle: string; field: string; rev: number }> = [];
+      for (const x of r.json.fields as Array<Record<string, unknown>>) {
+        if (typeof x.field !== "string" || !FIELD_ID_RE.test(x.field)) continue;
+        const h = typeof x.handle === "string" && x.handle ? x.handle : cl.handle;
+        const rev = Number(x.revision) || 0;
+        const k = `${h}/${x.field}`;
+        if (shotScannedRevs.get(k) !== rev) {
+          dirtyShots.push({ handle: h, field: x.field, rev });
+        }
+      }
+      if (dirtyShots.length) void syncBrowserShots(dirtyShots, cl, f);
+    }
   }
 
   /** Trust given or taken back here since: the Fields joined hear it (for their pages to show, nothing more). */

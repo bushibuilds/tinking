@@ -72,7 +72,7 @@ import { harnessForWord, matchCommand } from "../engine/commands.js";
 import { safeDrawing } from "../engine/drawing.js";
 import { resolveRunDefaults, type AgentDefaultsEntry } from "../engine/agent-defaults.js";
 import { findHarness, proposalSentence, receiptLine, scopeChip, uxMeta, type CardScope } from "./hints.js";
-import { VIEW } from "./view.js";
+import { VIEW, viewKey } from "./view.js";
 import { rarePart } from "./part.js";
 import { LIVE, isMember, liveInfo, memberProposal, personOf, runStamp } from "./live.js";
 
@@ -2617,6 +2617,28 @@ function ensureBrowserKeyShortcut(): void {
   });
 }
 
+function browserShotUrl(cardId: string, url: string, vp: BrowserViewportMode): string | null {
+  if (!url) return null;
+  let h = 0x811c9dc5;
+  const s = `${vp}|${url}`;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  const u = (h >>> 0).toString(16);
+  const enc = encodeURIComponent;
+  if (__SITE__) {
+    if (!/^https:\/\//i.test(url)) return null;
+    if (LIVE) return `/api/live/${enc(LIVE.h)}/${enc(LIVE.s)}/browser-shot/${enc(cardId)}?vp=${vp}&u=${u}`;
+    if (VIEW) {
+      const k = viewKey();
+      return `/api/f/${enc(VIEW.h)}/${enc(VIEW.s)}/browser-shot/${enc(cardId)}?vp=${vp}&u=${u}${k ? `&k=${enc(k)}` : ""}`;
+    }
+    return null;
+  }
+  if (typeof location !== "undefined" && /^https?:$/i.test(location.protocol) && /^https?:\/\//i.test(url)) {
+    return `/api/browser-shot?url=${enc(url)}&vp=${vp}&u=${u}`;
+  }
+  return null;
+}
+
 function renderBrowserCardSegment(
   card: Card,
   spec: BrowserCardSpec,
@@ -2735,7 +2757,9 @@ function renderBrowserCardSegment(
     footHint.textContent = isLoading
       ? "Loading…"
       : !isLiveMounted
-        ? "Paused to save memory · Tap Load live page"
+        ? isMobileBrowserEnv()
+          ? "Snapshot · Tap page to browse live"
+          : "Snapshot · Click page to browse live"
         : isMixedLocal
           ? "Safari blocks local http:// in https://"
           : panLockedBrowserCards.has(curCard.id)
@@ -2798,6 +2822,11 @@ function renderBrowserCardSegment(
     parkBtn.classList.add("hidden");
     setLoading(false);
   };
+  const wakeFromUserTap = () => {
+    panLockedBrowserCards.delete(curCard.id);
+    mountLiveIframe();
+    syncLockState();
+  };
   const parkStage = () => {
     disconnectObserver();
     scrubIframe();
@@ -2811,34 +2840,90 @@ function renderBrowserCardSegment(
     }
     const facade = document.createElement("div");
     facade.className = "fw-browser-facade";
+    facade.title = "Click to load live interactive page";
+    const shotUrl = browserShotUrl(curCard.id, currentUrl, currentVp);
+    if (shotUrl) {
+      const shotImg = document.createElement("img");
+      shotImg.className = "fw-browser-shot";
+      shotImg.alt = "";
+      shotImg.decoding = "async";
+      shotImg.draggable = false;
+      let retries = 0;
+      shotImg.addEventListener("load", () => {
+        if (shotImg.naturalWidth > 1) facade.classList.add("has-shot");
+      });
+      shotImg.addEventListener("error", () => {
+        if (retries < 2 && facade.isConnected) {
+          const delay = retries === 0 ? 3500 : 9000;
+          retries++;
+          window.setTimeout(() => {
+            if (!facade.isConnected) return;
+            shotImg.src = `${shotUrl}&r=${retries}&t=${Date.now()}`;
+          }, delay);
+        }
+      });
+      shotImg.src = shotUrl;
+      facade.appendChild(shotImg);
+    }
+    const fallback = document.createElement("div");
+    fallback.className = "fw-browser-facade-fallback";
     const h = document.createElement("div");
     h.className = "fw-browser-facade-host";
     h.textContent = hostLabel;
     const code = document.createElement("code");
     code.className = "fw-browser-facade-url";
     code.textContent = currentUrl.length > 90 ? `${currentUrl.slice(0, 87)}…` : currentUrl;
+    fallback.append(h, code);
     const actions = document.createElement("div");
     actions.className = "fw-browser-facade-actions";
     const wakeBtn = document.createElement("button");
     wakeBtn.type = "button";
-    wakeBtn.className = "btn primary fw-browser-wake-btn";
-    wakeBtn.textContent = "Load live page";
+    wakeBtn.className = "fw-browser-wake-btn";
+    wakeBtn.textContent = "▶ Live page";
     wakeBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
     wakeBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      mountLiveIframe();
+      wakeFromUserTap();
     });
     const extBtn = document.createElement("button");
     extBtn.type = "button";
-    extBtn.className = "btn fw-browser-ext-btn";
-    extBtn.textContent = "Open ↗";
+    extBtn.className = "fw-browser-ext-btn";
+    extBtn.textContent = "↗";
+    extBtn.title = "Open in new tab";
+    extBtn.setAttribute("aria-label", "Open in new tab");
     extBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
     extBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       if (currentUrl) handlers.onOpenLink(currentUrl);
     });
     actions.append(wakeBtn, extBtn);
-    facade.append(h, code, actions);
+    // Tap/click anywhere on the screenshot facade wakes the live iframe without blocking Field pan/pinch/long-press.
+    facade.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || (e.target as HTMLElement | null)?.closest("button, a, input")) return;
+      const pid = e.pointerId, sx = e.clientX, sy = e.clientY, st = performance.now();
+      let bad = false;
+      const cleanup = () => {
+        window.removeEventListener("pointerdown", onDown, true);
+        window.removeEventListener("pointermove", onMove, true);
+        window.removeEventListener("pointerup", onUp, true);
+        window.removeEventListener("pointercancel", onCancel, true);
+      };
+      const onDown = (ev: PointerEvent) => { if (ev.pointerId !== pid) bad = true; };
+      const onMove = (ev: PointerEvent) => { if (ev.pointerId === pid && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 9) bad = true; };
+      const onCancel = (ev: PointerEvent) => { if (ev.pointerId === pid) cleanup(); };
+      const onUp = (ev: PointerEvent) => {
+        if (ev.pointerId !== pid) return;
+        cleanup();
+        if (!bad && Math.hypot(ev.clientX - sx, ev.clientY - sy) <= 9 && performance.now() - st <= 480 && facade.isConnected) {
+          wakeFromUserTap();
+        }
+      };
+      window.addEventListener("pointerdown", onDown, true);
+      window.addEventListener("pointermove", onMove, true);
+      window.addEventListener("pointerup", onUp, true);
+      window.addEventListener("pointercancel", onCancel, true);
+    });
+    facade.append(fallback, actions);
     stage.appendChild(facade);
     syncFooter();
   };
