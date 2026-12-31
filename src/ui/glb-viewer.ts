@@ -1,6 +1,6 @@
 import type { AttachmentItem } from "../types.js";
 
-interface GlbDrawPrim {
+export interface GlbDrawPrim {
   positions: Float32Array;
   normals: Float32Array;
   colors: Float32Array | null;
@@ -9,6 +9,13 @@ interface GlbDrawPrim {
   texBytes: Uint8Array | null;
   texMime: string;
   vertexCount: number;
+}
+
+export interface Parsed3dModel {
+  prims: GlbDrawPrim[];
+  format: "glb" | "stl";
+  triCount: number;
+  dims?: [number, number, number];
 }
 
 type Mat4 = Float32Array;
@@ -331,6 +338,274 @@ export function parseGlbMeshes(buf: ArrayBuffer): GlbDrawPrim[] {
   return prims;
 }
 
+function isLikelyAsciiStlBody(sample: Uint8Array): boolean {
+  for (let i = 0; i < sample.length; i++) {
+    if (sample[i] === 0) return false;
+  }
+  const txt = new TextDecoder("ascii", { fatal: false }).decode(sample);
+  return /\bfacet\b[\s\S]*\bvertex\b/i.test(txt);
+}
+
+function computeFaceNormal(
+  ax: number, ay: number, az: number,
+  bx: number, by: number, bz: number,
+  cx: number, cy: number, cz: number,
+): [number, number, number] {
+  const ux = bx - ax, uy = by - ay, uz = bz - az;
+  const vx = cx - ax, vy = cy - ay, vz = cz - az;
+  const nx = uy * vz - uz * vy;
+  const ny = uz * vx - ux * vz;
+  const nz = ux * vy - uy * vx;
+  const len = Math.hypot(nx, ny, nz) || 1;
+  return [nx / len, ny / len, nz / len];
+}
+
+function normalizeStlPrim(
+  positions: Float32Array,
+  normals: Float32Array,
+  colors: Float32Array | null,
+  vertexCount: number,
+  minX: number, maxX: number,
+  minY: number, maxY: number,
+  minZ: number, maxZ: number,
+  dims: [number, number, number],
+): Parsed3dModel {
+  if (vertexCount < 3 || !Number.isFinite(minX)) refuse();
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const cz = (minZ + maxZ) / 2;
+  const span = Math.max(0.0001, Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) * 0.5);
+  const inv = 1 / span;
+  for (let i = 0; i < vertexCount; i++) {
+    positions[i * 3] = (positions[i * 3]! - cx) * inv;
+    positions[i * 3 + 1] = (positions[i * 3 + 1]! - cy) * inv;
+    positions[i * 3 + 2] = (positions[i * 3 + 2]! - cz) * inv;
+  }
+  const prim: GlbDrawPrim = {
+    positions,
+    normals,
+    colors,
+    uvs: null,
+    baseColor: colors ? [1, 1, 1, 1] : [0.86, 0.89, 0.93, 1],
+    texBytes: null,
+    texMime: "",
+    vertexCount,
+  };
+  return { prims: [prim], format: "stl", triCount: Math.floor(vertexCount / 3), dims };
+}
+
+/**
+ * Zero-dependency binary + ASCII STL parser with bomb limits (GLB_LIMITS).
+ * Checks binary length BEFORE "solid" header prefix because CAD tools like SolidWorks
+ * often write "solid <name>" into the 80-byte binary STL header.
+ * Converts CAD Z-up (x, y, z) to WebGL Y-up (x, z, -y) so 3D-printable parts stand upright.
+ */
+function parseStlModel(buf: ArrayBuffer): Parsed3dModel {
+  if (buf.byteLength < 16 || buf.byteLength > GLB_LIMITS.bytes) refuse();
+  const dv = new DataView(buf);
+
+  // 1. Check Binary STL first (80-byte header + uint32 triCount + triCount * 50 bytes)
+  if (buf.byteLength >= 84) {
+    const triCount = dv.getUint32(80, true);
+    const expected = 84 + triCount * 50;
+    const isBinary =
+      triCount > 0 &&
+      Number.isSafeInteger(expected) &&
+      (expected === buf.byteLength ||
+        (buf.byteLength > expected &&
+          buf.byteLength <= expected + 512 &&
+          !isLikelyAsciiStlBody(new Uint8Array(buf, 84, Math.min(400, buf.byteLength - 84)))));
+    if (isBinary) {
+      const vertexCount = triCount * 3;
+      if (vertexCount > GLB_LIMITS.vertices) refuse();
+      const positions = new Float32Array(vertexCount * 3);
+      const normals = new Float32Array(vertexCount * 3);
+
+      // Detect whether any triangle carries VisCAM/Magics 15-bit per-face color (bit 15 = 1)
+      let headerHasMaterial = false;
+      const hdrStr = new TextDecoder("ascii", { fatal: false }).decode(new Uint8Array(buf, 0, 80));
+      if (/COLOR=|MATERIAL=/i.test(hdrStr)) headerHasMaterial = true;
+      let anyFaceColor = false;
+      if (!headerHasMaterial) {
+        for (let t = 0; t < triCount; t++) {
+          if ((dv.getUint16(84 + t * 50 + 48, true) & 0x8000) !== 0) {
+            anyFaceColor = true;
+            break;
+          }
+        }
+      }
+      const colors = anyFaceColor ? new Float32Array(vertexCount * 3) : null;
+
+      let minX = Infinity, minY = Infinity, minZ = Infinity;
+      let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      let rawMinX = Infinity, rawMinY = Infinity, rawMinZ = Infinity;
+      let rawMaxX = -Infinity, rawMaxY = -Infinity, rawMaxZ = -Infinity;
+
+      for (let t = 0; t < triCount; t++) {
+        const off = 84 + t * 50;
+        const fnx = dv.getFloat32(off, true);
+        const fny = dv.getFloat32(off + 4, true);
+        const fnz = dv.getFloat32(off + 8, true);
+
+        const ax0 = dv.getFloat32(off + 12, true), ay0 = dv.getFloat32(off + 16, true), az0 = dv.getFloat32(off + 20, true);
+        const bx0 = dv.getFloat32(off + 24, true), by0 = dv.getFloat32(off + 28, true), bz0 = dv.getFloat32(off + 32, true);
+        const cx0 = dv.getFloat32(off + 36, true), cy0 = dv.getFloat32(off + 40, true), cz0 = dv.getFloat32(off + 44, true);
+        if (
+          !Number.isFinite(ax0) || !Number.isFinite(ay0) || !Number.isFinite(az0) ||
+          !Number.isFinite(bx0) || !Number.isFinite(by0) || !Number.isFinite(bz0) ||
+          !Number.isFinite(cx0) || !Number.isFinite(cy0) || !Number.isFinite(cz0)
+        ) {
+          refuse();
+        }
+        if (ax0 < rawMinX) rawMinX = ax0; if (ax0 > rawMaxX) rawMaxX = ax0;
+        if (bx0 < rawMinX) rawMinX = bx0; if (bx0 > rawMaxX) rawMaxX = bx0;
+        if (cx0 < rawMinX) rawMinX = cx0; if (cx0 > rawMaxX) rawMaxX = cx0;
+        if (ay0 < rawMinY) rawMinY = ay0; if (ay0 > rawMaxY) rawMaxY = ay0;
+        if (by0 < rawMinY) rawMinY = by0; if (by0 > rawMaxY) rawMaxY = by0;
+        if (cy0 < rawMinY) rawMinY = cy0; if (cy0 > rawMaxY) rawMaxY = cy0;
+        if (az0 < rawMinZ) rawMinZ = az0; if (az0 > rawMaxZ) rawMaxZ = az0;
+        if (bz0 < rawMinZ) rawMinZ = bz0; if (bz0 > rawMaxZ) rawMaxZ = bz0;
+        if (cz0 < rawMinZ) rawMinZ = cz0; if (cz0 > rawMaxZ) rawMaxZ = cz0;
+
+        // Z-up (x, y, z) -> WebGL Y-up (x, z, -y)
+        const ax = ax0, ay = az0, az = -ay0;
+        const bx = bx0, by = bz0, bz = -by0;
+        const cx = cx0, cy = cz0, cz = -cy0;
+
+        const base = t * 9;
+        positions[base] = ax; positions[base + 1] = ay; positions[base + 2] = az;
+        positions[base + 3] = bx; positions[base + 4] = by; positions[base + 5] = bz;
+        positions[base + 6] = cx; positions[base + 7] = cy; positions[base + 8] = cz;
+
+        if (ax < minX) minX = ax; if (ax > maxX) maxX = ax;
+        if (bx < minX) minX = bx; if (bx > maxX) maxX = bx;
+        if (cx < minX) minX = cx; if (cx > maxX) maxX = cx;
+        if (ay < minY) minY = ay; if (ay > maxY) maxY = ay;
+        if (by < minY) minY = by; if (by > maxY) maxY = by;
+        if (cy < minY) minY = cy; if (cy > maxY) maxY = cy;
+        if (az < minZ) minZ = az; if (az > maxZ) maxZ = az;
+        if (bz < minZ) minZ = bz; if (bz > maxZ) maxZ = bz;
+        if (cz < minZ) minZ = cz; if (cz > maxZ) maxZ = cz;
+
+        let nx = fnx, ny = fnz, nz = -fny;
+        const nLen = Number.isFinite(nx) && Number.isFinite(ny) && Number.isFinite(nz) ? Math.hypot(nx, ny, nz) : 0;
+        if (nLen > 1e-6) {
+          nx /= nLen; ny /= nLen; nz /= nLen;
+        } else {
+          [nx, ny, nz] = computeFaceNormal(ax, ay, az, bx, by, bz, cx, cy, cz);
+        }
+        normals[base] = nx; normals[base + 1] = ny; normals[base + 2] = nz;
+        normals[base + 3] = nx; normals[base + 4] = ny; normals[base + 5] = nz;
+        normals[base + 6] = nx; normals[base + 7] = ny; normals[base + 8] = nz;
+
+        if (colors) {
+          const attr = dv.getUint16(off + 48, true);
+          let r = 0.86, g = 0.89, b = 0.93;
+          if ((attr & 0x8000) !== 0) {
+            r = (attr & 31) / 31;
+            g = ((attr >> 5) & 31) / 31;
+            b = ((attr >> 10) & 31) / 31;
+          }
+          colors[base] = r; colors[base + 1] = g; colors[base + 2] = b;
+          colors[base + 3] = r; colors[base + 4] = g; colors[base + 5] = b;
+          colors[base + 6] = r; colors[base + 7] = g; colors[base + 8] = b;
+        }
+      }
+      return normalizeStlPrim(
+        positions,
+        normals,
+        colors,
+        vertexCount,
+        minX, maxX, minY, maxY, minZ, maxZ,
+        [rawMaxX - rawMinX, rawMaxY - rawMinY, rawMaxZ - rawMinZ],
+      );
+    }
+  }
+
+  // 2. ASCII STL: verify no NUL bytes in head & starts with "solid"
+  const headBytes = new Uint8Array(buf, 0, Math.min(512, buf.byteLength));
+  for (let i = 0; i < headBytes.length; i++) {
+    if (headBytes[i] === 0) refuse();
+  }
+  const text = new TextDecoder("utf-8", { fatal: false }).decode(buf);
+  const trimmedStart = text.replace(/^\uFEFF?\s+/, "");
+  if (!/^solid\b/i.test(trimmedStart)) refuse();
+
+  const coords: number[] = [];
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  let rawMinX = Infinity, rawMinY = Infinity, rawMinZ = Infinity;
+  let rawMaxX = -Infinity, rawMaxY = -Infinity, rawMaxZ = -Infinity;
+
+  // Linear single-pass line scan for `vertex x y z` (no backtracking regex)
+  let pos = 0;
+  const len = text.length;
+  while (pos < len) {
+    let eol = text.indexOf("\n", pos);
+    if (eol < 0) eol = len;
+    const line = text.slice(pos, eol).trim();
+    pos = eol + 1;
+    if (line.length < 11) continue;
+    const c0 = line.charCodeAt(0);
+    if (c0 !== 118 && c0 !== 86) continue; // 'v' or 'V'
+    if (line.slice(0, 6).toLowerCase() !== "vertex") continue;
+    const parts = line.split(/\s+/);
+    if (parts.length < 4) continue;
+    const x0 = Number(parts[1]), y0 = Number(parts[2]), z0 = Number(parts[3]);
+    if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(z0)) refuse();
+    if (coords.length / 3 >= GLB_LIMITS.vertices) refuse();
+    if (x0 < rawMinX) rawMinX = x0; if (x0 > rawMaxX) rawMaxX = x0;
+    if (y0 < rawMinY) rawMinY = y0; if (y0 > rawMaxY) rawMaxY = y0;
+    if (z0 < rawMinZ) rawMinZ = z0; if (z0 > rawMaxZ) rawMaxZ = z0;
+    const wx = x0, wy = z0, wz = -y0;
+    if (wx < minX) minX = wx; if (wx > maxX) maxX = wx;
+    if (wy < minY) minY = wy; if (wy > maxY) maxY = wy;
+    if (wz < minZ) minZ = wz; if (wz > maxZ) maxZ = wz;
+    coords.push(wx, wy, wz);
+  }
+
+  const triCount = Math.floor(coords.length / 9);
+  const vertexCount = triCount * 3;
+  if (vertexCount < 3) refuse();
+  const positions = new Float32Array(vertexCount * 3);
+  const normals = new Float32Array(vertexCount * 3);
+  for (let t = 0; t < triCount; t++) {
+    const b = t * 9;
+    const ax = coords[b]!, ay = coords[b + 1]!, az = coords[b + 2]!;
+    const bx = coords[b + 3]!, by = coords[b + 4]!, bz = coords[b + 5]!;
+    const cx = coords[b + 6]!, cy = coords[b + 7]!, cz = coords[b + 8]!;
+    positions[b] = ax; positions[b + 1] = ay; positions[b + 2] = az;
+    positions[b + 3] = bx; positions[b + 4] = by; positions[b + 5] = bz;
+    positions[b + 6] = cx; positions[b + 7] = cy; positions[b + 8] = cz;
+    const [nx, ny, nz] = computeFaceNormal(ax, ay, az, bx, by, bz, cx, cy, cz);
+    normals[b] = nx; normals[b + 1] = ny; normals[b + 2] = nz;
+    normals[b + 3] = nx; normals[b + 4] = ny; normals[b + 5] = nz;
+    normals[b + 6] = nx; normals[b + 7] = ny; normals[b + 8] = nz;
+  }
+  return normalizeStlPrim(
+    positions,
+    normals,
+    null,
+    vertexCount,
+    minX, maxX, minY, maxY, minZ, maxZ,
+    [rawMaxX - rawMinX, rawMaxY - rawMinY, rawMaxZ - rawMinZ],
+  );
+}
+
+export function parseStlMeshes(buf: ArrayBuffer): GlbDrawPrim[] {
+  return parseStlModel(buf).prims;
+}
+
+export function parse3dModel(buf: ArrayBuffer, filename = ""): Parsed3dModel {
+  if (buf.byteLength >= 20 && new DataView(buf).getUint32(0, true) === 0x46546c67) {
+    const prims = parseGlbMeshes(buf);
+    const triCount = Math.floor(prims.reduce((s, p) => s + p.vertexCount, 0) / 3);
+    return { prims, format: "glb", triCount };
+  }
+  if (/\.stl$/i.test(filename)) return parseStlModel(buf);
+  return parseStlModel(buf);
+}
+
 /**
  * Generates Tink himself as a standards-compliant binary glTF 2.0 (.glb) buffer —
  * round matte-ink body, warm cream eyes, stubby arms/feet, antenna, and golden 4-point star!
@@ -514,9 +789,14 @@ in vec3 vCol;
 in vec2 vUv;
 uniform vec4 uBaseColor;
 uniform int uHasTex;
+uniform int uWire;
 uniform sampler2D uTex;
 out vec4 fragColor;
 void main() {
+  if (uWire == 1) {
+    fragColor = vec4(0.11, 0.14, 0.2, 0.55);
+    return;
+  }
   vec3 N = normalize(vNorm);
   if (!gl_FrontFacing) N = -N;
   vec3 V = normalize(-vViewPos);
@@ -535,10 +815,43 @@ void main() {
   fragColor = vec4(pow(clamp(lit, 0.0, 1.4), vec3(0.95)) * outA, outA);
 }`;
 
-const parsedGlbCache = new Map<string, GlbDrawPrim[]>();
+const parsedModelCache = new Map<string, Parsed3dModel>();
+const inflightModelCache = new Map<string, Promise<Parsed3dModel>>();
+
+function fmtTriCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M tris`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k tris`;
+  return `${n} tris`;
+}
+
+function fmtDims(d?: [number, number, number]): string {
+  if (!d) return "";
+  const [x, y, z] = d;
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return "";
+  const mx = Math.max(x, y, z);
+  if (mx <= 0) return "";
+  const f = (v: number) => (mx >= 10 ? String(Math.round(v)) : v.toFixed(1));
+  return `${f(x)}×${f(y)}×${f(z)}`;
+}
+
+async function fetchModelWithRetry(url: string, filename: string): Promise<Parsed3dModel> {
+  const delays = [1000, 2000, 3500, 5000];
+  for (let attempt = 0; ; attempt++) {
+    const r = await fetch(url);
+    if (r.ok) {
+      const ab = await r.arrayBuffer();
+      return parse3dModel(ab, filename);
+    }
+    if (r.status === 404 && attempt < delays.length && !url.startsWith("blob:")) {
+      await new Promise((res) => window.setTimeout(res, delays[attempt]));
+      continue;
+    }
+    throw new Error(`HTTP ${r.status}`);
+  }
+}
 
 /** The viewer's own look, put on the page the first time a model is drawn (the app's page does not carry it). */
-const GLB_CSS = `.fw-glb-canvas{display:block;width:100%;height:100%;background:transparent!important;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-canvas{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}.fw-glb-hud{position:absolute;top:4px;left:6px;right:6px;display:flex;align-items:center;justify-content:flex-start;gap:5px;pointer-events:none;opacity:0;transition:opacity .14s ease;z-index:4}.field-card:hover .fw-glb-hud,.field-card.selected .fw-glb-hud{opacity:1}.fw-glb-badge{pointer-events:auto;font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2.5px 8px;border-radius:999px;background:rgba(24,24,22,.74);color:#f6f5f0;backdrop-filter:blur(4px);cursor:grab;user-select:none}.fw-glb-badge:active{cursor:grabbing}.fw-glb-spin-btn{pointer-events:auto;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,22,.74);color:#f6f5f0;border-radius:999px;padding:2.5px 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}.fw-glb-spin-btn.active{background:var(--accent);border-color:var(--accent)}`;
+const GLB_CSS = `.fw-glb-canvas{display:block;width:100%;height:100%;background:transparent!important;touch-action:none;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-canvas{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}.fw-glb-hud{position:absolute;top:4px;left:6px;right:6px;display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-start;gap:5px;pointer-events:none;opacity:0;transition:opacity .14s ease;z-index:4}.field-card:hover .fw-glb-hud,.field-card.selected .fw-glb-hud{opacity:1}.fw-glb-badge,.fw-glb-meta{pointer-events:auto;font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2.5px 8px;border-radius:999px;background:rgba(24,24,22,.74);color:#f6f5f0;backdrop-filter:blur(4px);user-select:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fw-glb-badge{cursor:grab}.fw-glb-badge:active{cursor:grabbing}.fw-glb-meta{font-weight:600;opacity:.88;pointer-events:none}.fw-glb-spin-btn,.fw-glb-wire-btn{pointer-events:auto;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,22,.74);color:#f6f5f0;border-radius:999px;padding:2.5px 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}.fw-glb-spin-btn.active,.fw-glb-wire-btn.active{background:var(--accent);border-color:var(--accent)}`;
 let styled = false;
 
 export function renderGlbModelSegment(
@@ -567,20 +880,31 @@ export function renderGlbModelSegment(
   hud.className = "fw-glb-hud";
   const badge = document.createElement("span");
   badge.className = "fw-glb-badge";
-  const cleanName = (att.originalName || att.name).replace(/\.(?:glb|gltf)$/i, "");
+  const rawName = att.originalName || att.name;
+  const isStlName = /\.stl$/i.test(rawName) || att.mimeType === "model/stl";
+  const cleanName = rawName.replace(/\.(?:glb|gltf|stl)$/i, "");
+  const kindTag = isStlName ? "STL" : "3D";
   if (cardId) {
     badge.dataset.cardDrag = cardId;
-    badge.textContent = `⠿ 3D · ${cleanName}`;
+    badge.textContent = `⠿ ${kindTag} · ${cleanName}`;
     badge.title = "Move";
   } else {
-    badge.textContent = `3D · ${cleanName}`;
+    badge.textContent = `${kindTag} · ${cleanName}`;
   }
   const spinBtn = document.createElement("button");
   spinBtn.type = "button";
   spinBtn.className = "fw-glb-spin-btn active";
   spinBtn.textContent = "⟳ Spin";
   spinBtn.title = "Turntable spin";
-  hud.append(badge, spinBtn);
+  const wireBtn = document.createElement("button");
+  wireBtn.type = "button";
+  wireBtn.className = "fw-glb-wire-btn";
+  wireBtn.textContent = "◇ Wire";
+  wireBtn.title = "Toggle mesh wireframe overlay";
+  const metaPill = document.createElement("span");
+  metaPill.className = "fw-glb-meta";
+  metaPill.hidden = true;
+  hud.append(badge, spinBtn, wireBtn, metaPill);
   stage.appendChild(hud);
 
   const statusEl = document.createElement("div");
@@ -592,12 +916,15 @@ export function renderGlbModelSegment(
   if (!assetUrl) return wrap;
 
   let autoSpin = true;
+  let showWire = false;
   let yaw = 0.42;
-  let pitch = 0.18;
+  let pitch = isStlName ? 0.28 : 0.18;
   let dist = 2.35;
   let dragging = false;
   let lastX = 0;
   let lastY = 0;
+  const activePtrs = new Map<number, { x: number; y: number }>();
+  let pinchDist = 0;
   let rafId: number | null = null;
   let disposed = false;
 
@@ -606,30 +933,69 @@ export function renderGlbModelSegment(
     autoSpin = !autoSpin;
     spinBtn.classList.toggle("active", autoSpin);
   });
+  wireBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    showWire = !showWire;
+    wireBtn.classList.toggle("active", showWire);
+  });
+
+  canvas.addEventListener("dblclick", (e) => {
+    e.stopPropagation();
+    yaw = 0.42;
+    pitch = isStlName ? 0.28 : 0.18;
+    dist = 2.35;
+  });
 
   canvas.addEventListener("pointerdown", (e) => {
     e.stopPropagation();
-    dragging = true;
-    lastX = e.clientX;
-    lastY = e.clientY;
+    activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePtrs.size === 2) {
+      const [a, b] = [...activePtrs.values()];
+      pinchDist = Math.hypot(a!.x - b!.x, a!.y - b!.y);
+      dragging = false;
+    } else {
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    }
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener("pointermove", (e) => {
+    if (activePtrs.has(e.pointerId)) activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePtrs.size === 2) {
+      const [a, b] = [...activePtrs.values()];
+      const nextDist = Math.hypot(a!.x - b!.x, a!.y - b!.y);
+      if (pinchDist > 4 && nextDist > 4) {
+        dist = Math.max(1.25, Math.min(4.5, dist * (pinchDist / nextDist)));
+      }
+      pinchDist = nextDist;
+      return;
+    }
     if (!dragging) return;
     yaw += (e.clientX - lastX) * 0.012;
     pitch = Math.max(-1.35, Math.min(1.35, pitch + (e.clientY - lastY) * 0.012));
     lastX = e.clientX;
     lastY = e.clientY;
   });
-  const endDrag = () => { dragging = false; };
+  const endDrag = (e: PointerEvent) => {
+    activePtrs.delete(e.pointerId);
+    if (activePtrs.size < 2) pinchDist = 0;
+    if (activePtrs.size === 0) dragging = false;
+  };
   canvas.addEventListener("pointerup", endDrag);
   canvas.addEventListener("pointercancel", endDrag);
 
-  const bootGl = (prims: GlbDrawPrim[]) => {
+  const bootGl = (model: Parsed3dModel) => {
     if (disposed) return;
+    const prims = model.prims;
     if (prims.length === 0) {
-      statusEl.textContent = "Empty .glb mesh";
+      statusEl.textContent = "Empty 3D mesh";
       return;
+    }
+    if (model.triCount > 0) {
+      const dStr = fmtDims(model.dims);
+      metaPill.textContent = dStr ? `${fmtTriCount(model.triCount)} · ${dStr}` : fmtTriCount(model.triCount);
+      metaPill.hidden = false;
     }
     const gl = canvas.getContext("webgl2", { antialias: true, alpha: true });
     if (!gl) {
@@ -657,6 +1023,7 @@ export function renderGlbModelSegment(
     const uView = gl.getUniformLocation(prog, "uView");
     const uBaseColor = gl.getUniformLocation(prog, "uBaseColor");
     const uHasTex = gl.getUniformLocation(prog, "uHasTex");
+    const uWire = gl.getUniformLocation(prog, "uWire");
 
     const gpuPrims = prims.map((p) => {
       const vao = gl.createVertexArray()!;
@@ -683,6 +1050,33 @@ export function renderGlbModelSegment(
       }
       gl.bindVertexArray(null);
 
+      let wireBuf: WebGLBuffer | null = null;
+      let wireCount = 0;
+      const getWire = () => {
+        if (wireBuf) return { buf: wireBuf, count: wireCount };
+        const tris = Math.floor(p.vertexCount / 3);
+        // Cap wireframe line upload to keep huge 200k+ tri STLs responsive
+        const drawTris = Math.min(tris, 80_000);
+        const step = tris > drawTris ? tris / drawTris : 1;
+        const idx = new Uint32Array(drawTris * 6);
+        for (let k = 0; k < drawTris; k++) {
+          const v0 = Math.floor(k * step) * 3;
+          idx[k * 6] = v0;
+          idx[k * 6 + 1] = v0 + 1;
+          idx[k * 6 + 2] = v0 + 1;
+          idx[k * 6 + 3] = v0 + 2;
+          idx[k * 6 + 4] = v0 + 2;
+          idx[k * 6 + 5] = v0;
+        }
+        wireBuf = gl.createBuffer()!;
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, wireBuf);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+        wireCount = idx.length;
+        bufs.push(wireBuf);
+        return { buf: wireBuf, count: wireCount };
+      };
+
       let tex: WebGLTexture | null = null;
       let texReady = false;
       if (p.texBytes && typeof createImageBitmap === "function") {
@@ -700,7 +1094,7 @@ export function renderGlbModelSegment(
           })
           .catch(() => {});
       }
-      return { vao, bufs, count: p.vertexCount, baseColor: p.baseColor, getTex: () => (texReady ? tex : null) };
+      return { vao, bufs, count: p.vertexCount, baseColor: p.baseColor, getTex: () => (texReady ? tex : null), getWire };
     });
 
     gl.enable(gl.DEPTH_TEST);
@@ -733,7 +1127,7 @@ export function renderGlbModelSegment(
         return;
       }
       if (autoSpin && !dragging) yaw += dt * 0.72;
-      const state = `${yaw},${pitch},${dist},${canvas.clientWidth},${canvas.clientHeight},${gpuPrims.filter((g) => g.getTex()).length}`;
+      const state = `${yaw},${pitch},${dist},${showWire ? 1 : 0},${canvas.clientWidth},${canvas.clientHeight},${gpuPrims.filter((g) => g.getTex()).length}`;
       if (state === drawn) {
         rafId = window.requestAnimationFrame(tick);
         return;
@@ -757,6 +1151,7 @@ export function renderGlbModelSegment(
 
       for (const gp of gpuPrims) {
         gl.bindVertexArray(gp.vao);
+        gl.uniform1i(uWire, 0);
         gl.uniform4fv(uBaseColor, gp.baseColor);
         const t = gp.getTex();
         if (t) {
@@ -766,7 +1161,19 @@ export function renderGlbModelSegment(
         } else {
           gl.uniform1i(uHasTex, 0);
         }
+        if (showWire) {
+          gl.enable(gl.POLYGON_OFFSET_FILL);
+          gl.polygonOffset(1, 1);
+        }
         gl.drawArrays(gl.TRIANGLES, 0, gp.count);
+        if (showWire) {
+          gl.disable(gl.POLYGON_OFFSET_FILL);
+          const w = gp.getWire();
+          gl.uniform1i(uWire, 1);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, w.buf);
+          gl.drawElements(gl.LINES, w.count, gl.UNSIGNED_INT, 0);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+        }
       }
       gl.bindVertexArray(null);
       rafId = window.requestAnimationFrame(tick);
@@ -775,20 +1182,32 @@ export function renderGlbModelSegment(
     void rafId;
   };
 
-  const hit = parsedGlbCache.get(att.assetId);
+  const hit = parsedModelCache.get(att.assetId);
   if (!hit && att.sizeBytes > GLB_LIMITS.bytes) {
     statusEl.textContent = GLB_REFUSED;
   } else if (hit) {
     window.requestAnimationFrame(() => bootGl(hit));
   } else {
-    void fetch(assetUrl)
-      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((ab) => {
-        const prims = parseGlbMeshes(ab);
-        parsedGlbCache.set(att.assetId, prims);
-        bootGl(prims);
+    let pending = inflightModelCache.get(att.assetId);
+    if (!pending) {
+      pending = fetchModelWithRetry(assetUrl, rawName)
+        .then((model) => {
+          parsedModelCache.set(att.assetId, model);
+          inflightModelCache.delete(att.assetId);
+          return model;
+        })
+        .catch((err) => {
+          inflightModelCache.delete(att.assetId);
+          throw err;
+        });
+      inflightModelCache.set(att.assetId, pending);
+    }
+    void pending
+      .then((model) => {
+        if (canvas.isConnected) bootGl(model);
       })
       .catch((err) => {
+        if (!statusEl.isConnected) return;
         const m = err instanceof Error ? err.message : "";
         statusEl.textContent = /^HTTP /.test(m) ? `Could not load 3D model (${m})` : GLB_REFUSED;
       });

@@ -926,7 +926,10 @@ function mimeFromName(name: string): string {
     png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif",
     avif: "image/avif", svg: "image/svg+xml", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
     mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", m4a: "audio/mp4", pdf: "application/pdf",
-    glb: "model/gltf-binary", csv: "text/csv", txt: "text/plain", md: "text/markdown", json: "application/json",
+    glb: "model/gltf-binary", stl: "model/stl",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    csv: "text/csv", txt: "text/plain", md: "text/markdown", json: "application/json",
   };
   return t[ext] ?? "application/octet-stream";
 }

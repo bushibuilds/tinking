@@ -710,10 +710,21 @@ export function renderMapSegment(
 // 4. Slides & Office Documents Page Strip (.pptx, .docx, .key, .pages, GDocs)
 // ============================================================================
 
+export interface OfficeDocBlock {
+  kind: "h" | "p" | "li" | "img" | "tbl";
+  text?: string;
+  html?: string;
+  bullet?: string;
+  center?: boolean;
+  blobUrl?: string;
+  rows?: string[][];
+}
+
 export interface OfficeStripPage {
   index: number;
   title: string;
   lines: string[];
+  blocks?: OfficeDocBlock[];
   imageBlobUrl?: string;
 }
 
@@ -727,7 +738,10 @@ function xmlTexts(xml: string, tag: string): string[] {
   const out: string[] = [], shut = `</${tag}>`;
   for (let at = 0, gt = -1, end = -1, i: number; (i = xml.indexOf(`<${tag}`, at)) >= 0; ) {
     at = i + tag.length + 1;
+    const ch = xml.charCodeAt(at);
+    if (ch !== 62 && ch !== 32 && ch !== 9 && ch !== 10 && ch !== 13 && ch !== 47) continue;
     if (gt < at && (gt = xml.indexOf(">", at)) < 0) break;
+    if (xml.charCodeAt(gt - 1) === 47) { at = gt + 1; continue; }
     if (end <= gt && (end = xml.indexOf(shut, gt + 1)) < 0) break;
     out.push(xml.slice(gt + 1, end));
     at = end + shut.length;
@@ -735,8 +749,18 @@ function xmlTexts(xml: string, tag: string): string[] {
   return out;
 }
 
+const OFFICE_EXT_RE = /\.(?:pptx|docx|key|pages)$/i;
+const OFFICE_MIMES = new Set([
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/x-iwork-keynote-sffkey",
+  "application/x-iwork-pages-sffpages",
+]);
+
 export function isOfficeAttachment(att: AttachmentItem): boolean {
-  return /\.(?:pptx|docx|key|pages)$/i.test(att.name);
+  if (att.missing) return false;
+  const mime = (att.mimeType || "").split(";")[0]!.trim().toLowerCase();
+  return OFFICE_EXT_RE.test(att.originalName || att.name) || OFFICE_EXT_RE.test(att.name) || OFFICE_MIMES.has(mime);
 }
 
 async function inflateRawBytes(compressed: Uint8Array): Promise<Uint8Array> {
@@ -838,34 +862,227 @@ export async function extractOfficePagesFromZip(
     return pages;
   }
 
-  // 2. Word (.docx): word/document.xml -> split into readable page cards (~900 chars/page)
-  if (lower.endsWith(".docx")) {
+  // 2. Word (.docx): rich word/document.xml -> headings, numbered/bulleted lists, bold/italic, tables & embedded images
+  if (lower.endsWith(".docx") || entries.has("word/document.xml")) {
     const xmlBytes = await readEntryBytes("word/document.xml");
     if (!xmlBytes) return [];
-    const xml = dec.decode(xmlBytes);
-    const paras: string[] = [];
-    for (const pm of closed(xml, "w:p").matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)) {
-      const runs = xmlTexts(pm[0], "w:t")
-        .map(decodeXmlEntities)
-        .join("")
-        .trim();
-      if (runs) paras.push(runs);
-    }
-    const pages: OfficeStripPage[] = [];
-    let curLines: string[] = [];
-    let curChars = 0;
-    for (const p of paras) {
-      curLines.push(p);
-      curChars += p.length;
-      if (curChars >= 750 && pages.length < 30) {
-        pages.push({ index: pages.length + 1, title: curLines[0]!.slice(0, 72), lines: curLines });
-        curLines = [];
-        curChars = 0;
+    const rawXml = dec.decode(xmlBytes);
+
+    // 2a. Resolve embedded media relationships (word/_rels/document.xml.rels -> Blob URLs, capped for safety)
+    const relTargets = new Map<string, string>();
+    const relBytes = await readEntryBytes("word/_rels/document.xml.rels");
+    if (relBytes) {
+      const relXml = dec.decode(relBytes);
+      for (const m of relXml.matchAll(/<Relationship\b([^>]+)\/?>(?:<\/Relationship>)?/gi)) {
+        const attrs = m[1] || "";
+        const idM = /\bId="([^"]+)"/i.exec(attrs);
+        const tgtM = /\bTarget="([^"]+)"/i.exec(attrs);
+        if (idM && tgtM) {
+          let tgt = tgtM[1]!.replace(/^\/+/, "");
+          if (tgt.startsWith("../")) tgt = tgt.slice(3);
+          else if (!tgt.startsWith("word/")) tgt = `word/${tgt}`;
+          relTargets.set(idM[1]!, tgt);
+        }
       }
     }
-    if (curLines.length > 0) {
-      pages.push({ index: pages.length + 1, title: curLines[0]!.slice(0, 72), lines: curLines });
+    const imgBlobByRid = new Map<string, string>();
+    let totalImgBytes = 0;
+    let imgCount = 0;
+    const resolveEmbedImg = async (rId: string): Promise<string | undefined> => {
+      if (imgBlobByRid.has(rId)) return imgBlobByRid.get(rId);
+      const tgt = relTargets.get(rId);
+      if (!tgt || !/\.(?:png|jpe?g|gif|webp)$/i.test(tgt) || imgCount >= 24 || totalImgBytes >= 16 * 1024 * 1024) return undefined;
+      const ib = await readEntryBytes(tgt);
+      if (!ib || totalImgBytes + ib.byteLength > 16 * 1024 * 1024) return undefined;
+      totalImgBytes += ib.byteLength;
+      imgCount++;
+      const mime = /\.png$/i.test(tgt) ? "image/png" : /\.gif$/i.test(tgt) ? "image/gif" : /\.webp$/i.test(tgt) ? "image/webp" : "image/jpeg";
+      const url = typeof URL.createObjectURL === "function"
+        ? URL.createObjectURL(new Blob([ib as unknown as BlobPart], { type: mime }))
+        : `data:${mime};base64,`;
+      imgBlobByRid.set(rId, url);
+      return url;
+    };
+
+    // 2b. Parse word/numbering.xml to tell bullet vs decimal numbered lists
+    const numFmtMap = new Map<string, string>(); // `${numId}:${ilvl}` -> "bullet" | "decimal" | ...
+    const numBytes = await readEntryBytes("word/numbering.xml");
+    if (numBytes) {
+      const nXml = dec.decode(numBytes);
+      const absFmts = new Map<string, Map<string, string>>();
+      for (const am of nXml.matchAll(/<w:abstractNum\b[^>]*w:abstractNumId="(\d+)"[^>]*>([\s\S]*?)<\/w:abstractNum>/g)) {
+        const lvlMap = new Map<string, string>();
+        for (const lm of (am[2] || "").matchAll(/<w:lvl\b[^>]*w:ilvl="(\d+)"[^>]*>([\s\S]*?)<\/w:lvl>/g)) {
+          const fm = /<w:numFmt\b[^>]*w:val="([^"]+)"/i.exec(lm[2] || "");
+          if (fm) lvlMap.set(lm[1]!, fm[1]!);
+        }
+        absFmts.set(am[1]!, lvlMap);
+      }
+      for (const nm of nXml.matchAll(/<w:num\b[^>]*w:numId="(\d+)"[^>]*>([\s\S]*?)<\/w:num>/g)) {
+        const aid = /<w:abstractNumId\b[^>]*w:val="(\d+)"/i.exec(nm[2] || "")?.[1];
+        const lvls = aid ? absFmts.get(aid) : undefined;
+        if (lvls) {
+          for (const [ilvl, fmt] of lvls) numFmtMap.set(`${nm[1]}:${ilvl}`, fmt);
+        }
+      }
     }
+
+    const cleanXml = rawXml
+      .replace(/<w:del\b[^>]*>[\s\S]*?<\/w:del>/g, "")
+      .replace(/<w:instrText\b[^>]*>[\s\S]*?<\/w:instrText>/g, "");
+    const bodyMatch = /<w:body\b[^>]*>([\s\S]*?)<\/w:body>/.exec(cleanXml);
+    const bodyXml = bodyMatch ? bodyMatch[1]! : cleanXml;
+
+    // Walk top-level <w:p> and <w:tbl> elements in document order
+    const topNodes: Array<{ tag: "p" | "tbl"; xml: string }> = [];
+    let scan = 0;
+    while (scan < bodyXml.length) {
+      const nextP = bodyXml.indexOf("<w:p", scan);
+      const nextT = bodyXml.indexOf("<w:tbl", scan);
+      if (nextP < 0 && nextT < 0) break;
+      const pickTbl = nextT >= 0 && (nextP < 0 || nextT < nextP);
+      const start = pickTbl ? nextT : nextP;
+      const afterTag = bodyXml.charCodeAt(start + (pickTbl ? 6 : 4));
+      if (afterTag !== 62 && afterTag !== 32 && afterTag !== 9 && afterTag !== 10 && afterTag !== 13 && afterTag !== 47) {
+        scan = start + 4;
+        continue;
+      }
+      const tag = pickTbl ? "tbl" : "p";
+      const openEnd = bodyXml.indexOf(">", start);
+      if (openEnd < 0) break;
+      if (bodyXml.charCodeAt(openEnd - 1) === 47) {
+        scan = openEnd + 1;
+        continue;
+      }
+      const closeTag = `</w:${tag}>`;
+      const end = bodyXml.indexOf(closeTag, openEnd + 1);
+      if (end < 0) break;
+      topNodes.push({ tag, xml: bodyXml.slice(start, end + closeTag.length) });
+      scan = end + closeTag.length;
+    }
+
+    const pages: OfficeStripPage[] = [];
+    let curBlocks: OfficeDocBlock[] = [];
+    let curLines: string[] = [];
+    let curChars = 0;
+    let curImgs = 0;
+    const flushPage = () => {
+      if (curBlocks.length === 0) return;
+      const title = (curLines[0] || `Page ${pages.length + 1}`).slice(0, 72);
+      pages.push({ index: pages.length + 1, title, lines: curLines, blocks: curBlocks });
+      curBlocks = [];
+      curLines = [];
+      curChars = 0;
+      curImgs = 0;
+    };
+
+    const listCounters = new Map<string, number>();
+
+    for (const node of topNodes) {
+      if (pages.length >= 40) break;
+      if (node.tag === "tbl") {
+        const rows: string[][] = [];
+        for (const trm of closed(node.xml, "w:tr").matchAll(/<w:tr\b[\s\S]*?<\/w:tr>/g)) {
+          const cells: string[] = [];
+          for (const tcm of closed(trm[0], "w:tc").matchAll(/<w:tc\b[\s\S]*?<\/w:tc>/g)) {
+            const cellText = xmlTexts(tcm[0], "w:t").map(decodeXmlEntities).join("").replace(/\s+/g, " ").trim();
+            cells.push(cellText);
+          }
+          if (cells.some(Boolean)) rows.push(cells);
+        }
+        if (rows.length > 0) {
+          curBlocks.push({ kind: "tbl", rows });
+          const plain = rows.map((r) => r.join(" | ")).join("\n");
+          curLines.push(plain);
+          curChars += plain.length;
+          if (curChars >= 1150) flushPage();
+        }
+        continue;
+      }
+
+      const pXml = node.xml;
+      const hasPageBreak = /<w:br\b[^>]*w:type="page"/i.test(pXml);
+      const pPr = /<w:pPr\b[^>]*>([\s\S]*?)<\/w:pPr>/.exec(pXml)?.[1] || "";
+      const styleVal = /<w:pStyle\b[^>]*w:val="([^"]+)"/i.exec(pPr)?.[1] || "";
+      const isCentered = /<w:jc\b[^>]*w:val="center"/i.test(pPr);
+      const numPr = /<w:numPr\b[^>]*>([\s\S]*?)<\/w:numPr>/.exec(pPr)?.[1] || "";
+      const numId = /<w:numId\b[^>]*w:val="(\d+)"/i.exec(numPr)?.[1] || "";
+      const ilvl = /<w:ilvl\b[^>]*w:val="(\d+)"/i.exec(numPr)?.[1] || "0";
+      const pPrBold = /<w:b\b(?![^>]*w:val="(?:0|false)")/i.test(pPr);
+      const pPrSz = Number(/<w:sz\b[^>]*w:val="(\d+)"/i.exec(pPr)?.[1] || 0);
+
+      // Extract embedded images in this paragraph
+      const paraRids: string[] = [];
+      for (const bm of pXml.matchAll(/<a:blip\b[^>]*r:embed="([^"]+)"/gi)) paraRids.push(bm[1]!);
+      for (const vm of pXml.matchAll(/<v:imagedata\b[^>]*r:id="([^"]+)"/gi)) paraRids.push(vm[1]!);
+      for (const rId of paraRids) {
+        const blobUrl = await resolveEmbedImg(rId);
+        if (blobUrl) {
+          curBlocks.push({ kind: "img", blobUrl });
+          curImgs++;
+        }
+      }
+
+      // Extract styled runs
+      let plain = "";
+      let html = "";
+      let allBold = true;
+      let maxSz = pPrSz;
+      let hadText = false;
+      for (const rm of closed(pXml, "w:r").matchAll(/<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g)) {
+        const rBody = rm[1] || "";
+        const rPr = /<w:rPr\b[^>]*>([\s\S]*?)<\/w:rPr>/.exec(rBody)?.[1] || "";
+        const isBold = pPrBold || /<w:b\b(?![^>]*w:val="(?:0|false)")/i.test(rPr);
+        const isItalic = /<w:i\b(?![^>]*w:val="(?:0|false)")/i.test(rPr);
+        const sz = Number(/<w:sz\b[^>]*w:val="(\d+)"/i.exec(rPr)?.[1] || 0);
+        if (sz > maxSz) maxSz = sz;
+        let runText = "";
+        for (const tm of rBody.matchAll(/<w:tab\b[^>]*\/?>|<w:(?:br|cr)\b[^>]*\/?>|<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)) {
+          const w = tm[0]!;
+          if (w.startsWith("<w:tab")) runText += " ";
+          else if (w.startsWith("<w:br") || w.startsWith("<w:cr")) runText += "\n";
+          else runText += decodeXmlEntities(tm[1] || "");
+        }
+        if (!runText) continue;
+        plain += runText;
+        if (runText.trim()) {
+          hadText = true;
+          if (!isBold) allBold = false;
+        }
+        let chunk = esc(runText).replace(/\n/g, "<br>");
+        if (isItalic) chunk = `<em>${chunk}</em>`;
+        if (isBold) chunk = `<strong>${chunk}</strong>`;
+        html += chunk;
+      }
+
+      const trimmedPlain = plain.trim();
+      if (trimmedPlain) {
+        const isHeading =
+          /^(?:title|subtitle|heading)/i.test(styleVal) ||
+          (hadText && allBold && (maxSz >= 26 || isCentered || (trimmedPlain.length <= 72 && trimmedPlain.endsWith(":"))));
+        if (numId && numId !== "0" && !isHeading) {
+          const key = `${numId}:${ilvl}`;
+          const fmt = numFmtMap.get(key) || "decimal";
+          let bullet = "•";
+          if (fmt !== "bullet" && fmt !== "none") {
+            const nextN = (listCounters.get(key) || 0) + 1;
+            listCounters.set(key, nextN);
+            bullet = `${nextN}.`;
+          }
+          curBlocks.push({ kind: "li", bullet, text: trimmedPlain, html: html.trim() });
+          curLines.push(`${bullet} ${trimmedPlain}`);
+        } else if (isHeading) {
+          curBlocks.push({ kind: "h", text: trimmedPlain, html: html.trim(), center: isCentered });
+          curLines.push(trimmedPlain);
+        } else {
+          curBlocks.push({ kind: "p", text: trimmedPlain, html: html.trim(), center: isCentered });
+          curLines.push(trimmedPlain);
+        }
+        curChars += trimmedPlain.length;
+      }
+      if (hasPageBreak || curChars >= 1150 || curImgs >= 2) flushPage();
+    }
+    flushPage();
     return pages;
   }
 
@@ -894,7 +1111,72 @@ export async function extractOfficePagesFromZip(
 }
 
 const officeStripCache = new Map<string, OfficeStripPage[]>();
-const officeStripPending = new Set<string>();
+const officeStripInflight = new Map<string, Promise<OfficeStripPage[] | null>>();
+
+function fallbackPagesFromExcerpt(textExcerpt?: string): OfficeStripPage[] {
+  const raw = (textExcerpt || "").trim();
+  if (!raw) return [];
+  const pageMatches = [...raw.matchAll(/\[Page\s+(\d+)\]\s*([^\n]*)\n([\s\S]*?)(?=(?:\n\n\[Page\s+\d+\])|$)/g)];
+  if (pageMatches.length > 0) {
+    return pageMatches.map((m, i) => {
+      const heading = (m[2] || "").trim();
+      const bodyLines = (m[3] || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const lines = bodyLines.length > 0 ? bodyLines : heading ? [heading] : [];
+      return { index: i + 1, title: heading || lines[0] || `Page ${i + 1}`, lines };
+    });
+  }
+  const paras = raw.split(/\r?\n+/).map((l) => l.trim()).filter(Boolean);
+  const pages: OfficeStripPage[] = [];
+  let cur: string[] = [];
+  let chars = 0;
+  for (const p of paras) {
+    cur.push(p);
+    chars += p.length;
+    if (chars >= 900 && pages.length < 30) {
+      pages.push({ index: pages.length + 1, title: cur[0]!.slice(0, 72), lines: cur });
+      cur = [];
+      chars = 0;
+    }
+  }
+  if (cur.length > 0) pages.push({ index: pages.length + 1, title: cur[0]!.slice(0, 72), lines: cur });
+  return pages;
+}
+
+async function fetchOfficeBufferWithRetry(url: string): Promise<ArrayBuffer | null> {
+  const delays = [1000, 2200, 4000];
+  for (let attempt = 0; ; attempt++) {
+    const r = await fetch(url);
+    if (r.ok) return r.arrayBuffer();
+    if (r.status === 404 && attempt < delays.length && !url.startsWith("blob:")) {
+      await new Promise((res) => window.setTimeout(res, delays[attempt]));
+      continue;
+    }
+    return null;
+  }
+}
+
+function renderDocxBlocksHtml(blocks: OfficeDocBlock[]): string {
+  return blocks
+    .map((b) => {
+      if (b.kind === "img" && b.blobUrl) {
+        return `<img class="fw-docx-img" src="${esc(b.blobUrl)}" alt="Embedded figure" loading="lazy" />`;
+      }
+      if (b.kind === "tbl" && b.rows?.length) {
+        const body = b.rows
+          .map((row, ri) => `<tr>${row.map((c) => (ri === 0 ? `<th>${esc(c)}</th>` : `<td>${esc(c)}</td>`)).join("")}</tr>`)
+          .join("");
+        return `<table class="fw-docx-tbl"><tbody>${body}</tbody></table>`;
+      }
+      if (b.kind === "h") {
+        return `<div class="fw-docx-h${b.center ? " is-center" : ""}">${b.html || esc(b.text || "")}</div>`;
+      }
+      if (b.kind === "li") {
+        return `<div class="fw-docx-li"><span class="fw-docx-bul">${esc(b.bullet || "•")}</span><span>${b.html || esc(b.text || "")}</span></div>`;
+      }
+      return `<p${b.center ? ' class="is-center"' : ""}>${b.html || esc(b.text || "")}</p>`;
+    })
+    .join("");
+}
 
 function docStripShell(badge: string, title: string, btnLabel: string, onOpen: () => void): { wrap: HTMLElement; strip: HTMLElement; titleWrap: HTMLElement } {
   const wrap = document.createElement("div");
@@ -919,8 +1201,9 @@ export function renderOfficeStripSegment(
   onOpen: () => void,
   onLayoutChange?: () => void,
 ): HTMLElement {
-  const isSlides = /\.(?:pptx|key)$/i.test(att.name);
-  const { wrap, strip, titleWrap } = docStripShell(isSlides ? "SLIDES" : "DOC", att.originalName || att.name, "Download ↗", onOpen);
+  const displayName = att.originalName || att.name;
+  const isSlides = /\.(?:pptx|key)$/i.test(displayName);
+  const { wrap, strip, titleWrap } = docStripShell(isSlides ? "SLIDES" : "DOC", displayName, "Download ↗", onOpen);
   const countSpan = document.createElement("span");
   countSpan.className = "fw-pdf-meta";
   titleWrap.appendChild(countSpan);
@@ -929,7 +1212,7 @@ export function renderOfficeStripSegment(
     strip.innerHTML = "";
     countSpan.textContent = pages.length > 0 ? `${pages.length} ${isSlides ? "slides" : "pages"}` : "";
     if (pages.length === 0) {
-      strip.innerHTML = `<div class="fw-pdf-fallback"><span>${esc(att.name)}</span></div>`;
+      strip.innerHTML = `<div class="fw-pdf-fallback"><span>${esc(displayName)}</span></div>`;
       return;
     }
     for (const p of pages) {
@@ -946,6 +1229,8 @@ export function renderOfficeStripSegment(
           <div class="fw-slide-title">${esc(p.title)}</div>
           <ul class="fw-slide-bullets">${p.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
         `;
+      } else if (p.blocks && p.blocks.length > 0) {
+        card.innerHTML = `<div class="fw-docx-body">${renderDocxBlocksHtml(p.blocks)}</div>`;
       } else {
         card.innerHTML = `<div class="fw-docx-body">${p.lines.map((l) => `<p>${esc(l)}</p>`).join("")}</div>`;
       }
@@ -961,23 +1246,36 @@ export function renderOfficeStripSegment(
   const cached = officeStripCache.get(att.assetId);
   if (cached) {
     paintPages(cached);
-  } else if (assetUrl && !officeStripPending.has(att.assetId)) {
-    strip.innerHTML = `<div class="fw-pdf-fallback"><span>Tinking.... reading ${esc(att.name)}</span></div>`;
-    officeStripPending.add(att.assetId);
-    // The reader (the page's rare part) is asked for beside the file.
-    void Promise.all([fetch(assetUrl).then((r) => (r.ok ? r.arrayBuffer() : null)), rarePart()])
-      .then(([ab, r]) => (ab ? r.extractOfficePagesFromZip(ab, att.name) : []))
-      .then((pages) => {
-        officeStripPending.delete(att.assetId);
-        officeStripCache.set(att.assetId, pages);
-        if (strip.isConnected) paintPages(pages);
-      })
-      .catch(() => {
-        officeStripPending.delete(att.assetId);
-        if (strip.isConnected) paintPages([]);
-      });
   } else {
-    strip.innerHTML = `<div class="fw-pdf-fallback"><span>Tinking.... loading ${esc(att.name)}</span></div>`;
+    const excerptFallback = fallbackPagesFromExcerpt(att.textExcerpt);
+    if (excerptFallback.length > 0) {
+      paintPages(excerptFallback);
+    } else {
+      strip.innerHTML = `<div class="fw-pdf-fallback"><span>Tinking.... ${assetUrl ? "reading" : "loading"} ${esc(displayName)}</span></div>`;
+    }
+    if (assetUrl) {
+      let pending = officeStripInflight.get(att.assetId);
+      if (!pending) {
+        // The reader (the page's rare part) is asked for beside the file.
+        pending = Promise.all([fetchOfficeBufferWithRetry(assetUrl), rarePart()])
+          .then(([ab, r]) => (ab ? r.extractOfficePagesFromZip(ab, displayName) : null))
+          .then((pages) => {
+            officeStripInflight.delete(att.assetId);
+            if (pages && pages.length > 0) officeStripCache.set(att.assetId, pages);
+            return pages;
+          })
+          .catch(() => {
+            officeStripInflight.delete(att.assetId);
+            return null;
+          });
+        officeStripInflight.set(att.assetId, pending);
+      }
+      void pending.then((pages) => {
+        if (!strip.isConnected) return;
+        if (pages && pages.length > 0) paintPages(pages);
+        else if (excerptFallback.length === 0) paintPages([]);
+      });
+    }
   }
 
   return wrap;

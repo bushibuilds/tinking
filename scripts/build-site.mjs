@@ -94,6 +94,13 @@ const swap = {
       contents: "export const openKeys = undefined, backdropRow = undefined;",
       loader: "js",
     }));
+    // Keep glb-viewer.ts out of index.html on the site too (/app/glb.js, lazy-loaded via loadGlbViewer()).
+    build.onResolve({ filter: /[\\/]glb-viewer\.js$/ }, (a) =>
+      a.importer.endsWith(`${path.sep}glb-load.ts`) ? { path: "glb-viewer", namespace: "glb-stub" } : undefined);
+    build.onLoad({ filter: /.*/, namespace: "glb-stub" }, () => ({
+      contents: "export const renderGlbModelSegment = undefined, buildTinkMascotGlb = undefined;",
+      loader: "js",
+    }));
   },
 };
 
@@ -301,6 +308,22 @@ const siteRareBuild = await esbuild.build({
 });
 const siteRareJs = siteRareBuild.outputFiles[0].text;
 
+// Lazy-loaded WebGL2 3D viewer (.glb / .gltf / .stl) (/app/glb.js).
+const siteGlbBuild = await esbuild.build({
+  entryPoints: [path.join(root, "src/ui/glb-viewer.ts")],
+  bundle: true,
+  format: "iife",
+  globalName: "__tinkGlb",
+  platform: "browser",
+  target: ["es2022"],
+  minify: true,
+  write: false,
+  metafile: true,
+  legalComments: "none",
+  charset: "utf8",
+});
+const siteGlbJs = siteGlbBuild.outputFiles[0].text;
+
 // Client-side PDF.js rasterizer: lazy-loaded only when a Field contains a PDF card.
 const pdfBuild = await esbuild.build({
   entryPoints: [path.join(root, "src/ui/pdf-client.ts")],
@@ -329,7 +352,7 @@ const pdfWorkerBuild = await esbuild.build({
 const pdfWorkerJs = pdfWorkerBuild.outputFiles[0].text;
 
 // The site's bundles keep no licence comments either: what they take from node_modules joins THIRD-PARTY-NOTICES.md.
-writeNotices(root, new Set([...packagesOf(bundle.metafile), ...packagesOf(chromeBuild.metafile), ...packagesOf(siteRareBuild.metafile), ...packagesOf(pdfBuild.metafile)]), { merge: true });
+writeNotices(root, new Set([...packagesOf(bundle.metafile), ...packagesOf(chromeBuild.metafile), ...packagesOf(siteRareBuild.metafile), ...packagesOf(siteGlbBuild.metafile), ...packagesOf(pdfBuild.metafile)]), { merge: true });
 {
   const o = (chromeJs.match(/\bhttps?:\/\/[a-z0-9.-]+(?::\d+)?/gi) ?? []).filter((x) => !allowed.has(x.toLowerCase()));
   if (o.length) {
@@ -340,10 +363,12 @@ writeNotices(root, new Set([...packagesOf(bundle.metafile), ...packagesOf(chrome
   console.log(`  chrome.js: ${kb(Buffer.byteLength(chromeJs))} raw, ${kb(b)} brotli (loaded only on a cloud Field's page)`);
   const rb = zlib.brotliCompressSync(Buffer.from(siteRareJs), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 } }).length;
   console.log(`  rare.js: ${kb(Buffer.byteLength(siteRareJs))} raw, ${kb(rb)} brotli (lazy-loaded UI sheets)`);
+  const gb = zlib.brotliCompressSync(Buffer.from(siteGlbJs), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 } }).length;
+  console.log(`  glb.js: ${kb(Buffer.byteLength(siteGlbJs))} raw, ${kb(gb)} brotli (lazy-loaded 3D .glb/.stl viewer)`);
   console.log(`  pdf.js: ${kb(Buffer.byteLength(pdfJs))} raw, pdf.worker.js: ${kb(Buffer.byteLength(pdfWorkerJs))} raw (lazy-loaded only on PDF cards)`);
 }
 
-const files = { "index.html": html, "sw.js": sw, "chrome.js": chromeJs, "rare.js": siteRareJs, "pdf.js": pdfJs, "pdf.worker.js": pdfWorkerJs };
+const files = { "index.html": html, "sw.js": sw, "chrome.js": chromeJs, "rare.js": siteRareJs, "glb.js": siteGlbJs, "pdf.js": pdfJs, "pdf.worker.js": pdfWorkerJs };
 const stamp = {
   build: "site",
   time: Date.now(),

@@ -72,6 +72,7 @@ const EXT_TO_MIME: Record<string, string> = {
   ".flac": "audio/flac",
   ".glb": "model/gltf-binary",
   ".gltf": "model/gltf+json",
+  ".stl": "model/stl",
   ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -176,7 +177,7 @@ const IMAGE_EXTS = new Set([
 
 const VIDEO_EXTS = new Set([".mp4", ".webm", ".mov", ".m4v", ".ogv"]);
 const AUDIO_EXTS = new Set([".mp3", ".wav", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".flac"]);
-const MODEL3D_EXTS = new Set([".glb", ".gltf"]);
+const MODEL3D_EXTS = new Set([".glb", ".gltf", ".stl"]);
 
 export function inferMimeType(filename: string, fallback = "application/octet-stream"): string {
   const ext = path.extname(filename).toLowerCase();
@@ -193,11 +194,14 @@ function extFromMime(mimeType: string): string {
 
 export function sanitizeFilename(filename: string): string {
   const base = path.basename(filename || "file");
-  const clean = base
+  let clean = base
     .replace(/[^a-zA-Z0-9._-]/g, "_")
     .replace(/^\.+/, "")
-    .replace(/_+/g, "_")
-    .slice(0, 80);
+    .replace(/_+/g, "_");
+  if (clean.length > 80) {
+    const ext = path.extname(clean);
+    clean = ext && ext.length <= 12 ? clean.slice(0, 80 - ext.length) + ext : clean.slice(0, 80);
+  }
   return clean || "file";
 }
 
@@ -206,7 +210,15 @@ function classifyMediaKind(filename: string, mimeType: string): MediaKind {
   const ext = path.extname(filename).toLowerCase();
   if (mime.startsWith("image/") || IMAGE_EXTS.has(ext)) return "image";
   if (mime.startsWith("audio/") || AUDIO_EXTS.has(ext)) return "audio";
-  if (mime.startsWith("model/gltf") || MODEL3D_EXTS.has(ext)) return "model3d";
+  if (
+    mime.startsWith("model/gltf") ||
+    mime === "model/stl" ||
+    mime === "application/sla" ||
+    mime === "application/vnd.ms-pki.stl" ||
+    MODEL3D_EXTS.has(ext)
+  ) {
+    return "model3d";
+  }
   if (mime.startsWith("video/") || VIDEO_EXTS.has(ext)) return "video";
   if (
     mime === "application/pdf" ||

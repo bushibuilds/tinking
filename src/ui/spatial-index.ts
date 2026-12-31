@@ -70,11 +70,12 @@ function baseWidth(card: Card, kind?: string): number {
       if (atts && atts.length > 0) {
         for (let i = 0; i < atts.length; i++) {
           const a = atts[i];
-          if (a.mimeType === "application/pdf" || /\.pdf$/i.test(a.name)) return Math.max(rawW, 420);
-          if (/\.(?:pptx|docx|key|pages)$/i.test(a.name)) return Math.max(rawW, 384);
+          const nm = a.originalName || a.name;
+          if (a.mimeType === "application/pdf" || /\.pdf$/i.test(nm)) return Math.max(rawW, 420);
+          if (/\.(?:pptx|docx|key|pages)$/i.test(nm) || /officedocument\.(?:wordprocessingml|presentationml)/i.test(a.mimeType)) return Math.max(rawW, 410);
           if (a.kind === "video") return Math.max(rawW, 384);
           if (a.kind === "audio") return Math.max(rawW, 330);
-          if (a.kind === "model3d") return Math.max(rawW, 320);
+          if (a.kind === "model3d" || /\.(?:glb|gltf|stl)$/i.test(nm) || /^model\/(?:gltf|stl)/i.test(a.mimeType)) return Math.max(rawW, 320);
           if (a.kind === "document" && a.textExcerpt) return Math.max(rawW, 340);
         }
       }

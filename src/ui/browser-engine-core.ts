@@ -25,7 +25,7 @@ const MAX_RETRIES = 4;
  */
 const SAFE_TYPES = new Set([
   "image/png", "image/jpeg", "image/webp", "image/gif", "image/avif", "video/mp4", "video/webm",
-  "audio/mpeg", "audio/wav", "audio/ogg", "audio/mp4", "application/pdf", "model/gltf-binary",
+  "audio/mpeg", "audio/wav", "audio/ogg", "audio/mp4", "application/pdf", "model/gltf-binary", "model/stl",
   "text/csv", "text/plain", "text/markdown", "application/json",
 ]);
 

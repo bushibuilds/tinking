@@ -3758,8 +3758,8 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
     return;
   }
   // A file kind saved blank: the device's own picker, for that kind of file.
-  const fileCmd = /^\/(?:(audio)|(glb|model)|(pdf|quote)|(slides|deck|pptx|docx))\s*$/i.exec(trimmed);
-  if (fileCmd) return pickFileForSpot(["audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac", ".glb,.gltf,model/gltf-binary", ".pdf,application/pdf", ".pptx,.key,.docx,.pages"][fileCmd.findIndex((g, i) => i && g) - 1]!);
+  const fileCmd = /^\/(?:(audio)|(glb|stl|model)|(pdf|quote)|(slides|deck|pptx|docx))\s*$/i.exec(trimmed);
+  if (fileCmd) return pickFileForSpot(["audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac", ".stl,.glb,.gltf,model/stl,model/gltf-binary,application/sla", ".pdf,application/pdf", ".pptx,.key,.docx,.pages"][fileCmd.findIndex((g, i) => i && g) - 1]!);
   if (/^\/(?:3d|tink3d)(?:\s+tink)?\s*$/i.test(trimmed)) {
     void drop3dTinkMascot(editId, spotOpt);
     return;

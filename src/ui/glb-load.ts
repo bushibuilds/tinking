@@ -25,12 +25,23 @@ export function loadGlbViewer(): Promise<GlbViewer> {
   loading ??= (async () => {
     const g = globalThis as unknown as Record<string, GlbViewer | undefined>;
     if (!g[GLB_GLOBAL]) {
-      const code = source ? await source() : "";
-      if (!code) throw new Error("no 3D viewer here");
-      const s = document.createElement("script");
-      s.textContent = code;
-      document.head.appendChild(s);
-      s.remove();
+      if (__SITE__) {
+        await new Promise<void>((resolve, reject) => {
+          const s = document.createElement("script");
+          s.src = "/app/glb.js";
+          s.async = true;
+          s.onload = () => resolve();
+          s.onerror = () => reject(new Error("glb.js load failed"));
+          document.head.appendChild(s);
+        });
+      } else {
+        const code = source ? await source() : "";
+        if (!code) throw new Error("no 3D viewer here");
+        const s = document.createElement("script");
+        s.textContent = code;
+        document.head.appendChild(s);
+        s.remove();
+      }
     }
     const v = g[GLB_GLOBAL];
     if (!v || typeof v.renderGlbModelSegment !== "function") throw new Error("the 3D viewer did not start");
