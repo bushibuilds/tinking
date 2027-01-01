@@ -680,7 +680,7 @@ export async function inspectBrowserTargetMeta(
       if (reader) {
         const chunks: Uint8Array[] = [];
         let total = 0;
-        while (total < 98_304) {
+        while (total < 262_144) {
           const { done, value } = await reader.read();
           if (done) break;
           chunks.push(value);

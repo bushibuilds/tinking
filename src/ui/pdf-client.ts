@@ -65,7 +65,7 @@ function releasePdfWorker(): void {
         // ignore
       }
     }
-  }, isMobilePdfHost() ? 250 : 500);
+  }, 2000);
 }
 
 function canvasToObjectUrl(canvas: HTMLCanvasElement, quality = 0.86): Promise<string> {

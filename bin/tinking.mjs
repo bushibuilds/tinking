@@ -52531,7 +52531,7 @@ async function inspectBrowserTargetMeta(rawUrl, opts = {}) {
       if (reader) {
         const chunks = [];
         let total = 0;
-        while (total < 98304) {
+        while (total < 262144) {
           const { done, value } = await reader.read();
           if (done) break;
           chunks.push(value);

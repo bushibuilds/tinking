@@ -2706,7 +2706,7 @@ function renderBrowserCardSegment(
 
   const lockBtn = mkBarBtn("Lock", "Lock page surface to pan Field over it", "fw-browser-lock-btn");
   const parkBtn = mkBarBtn("Unload", "Unload live page to save memory", "fw-browser-park-btn hidden");
-  const vpBtn = mkBarBtn("", "Switch viewport (Desktop / Mobile 390 / Tablet)");
+  const vpBtn = mkBarBtn("", "Switch viewport (Desktop / Mobile 390 / Tablet)", "fw-browser-vp-btn");
   const vpLabels: Record<BrowserViewportMode, string> = { desktop: "Desktop", mobile: "Mobile 390", tablet: "Tablet" };
   const updateVpBtn = () => {
     vpBtn.textContent = vpLabels[currentVp];
@@ -5318,19 +5318,19 @@ export function renderCards(
       if (handlers.resolvePdfPreview) {
         for (const att of card.meta?.attachments ?? []) {
           if (isPdfAttachment(att)) {
-            const pv = handlers.resolvePdfPreview(att.assetId, handlers.resolveAssetUrl?.(att.assetId) ?? null);
+            const pv = handlers.resolvePdfPreview(att.assetId, handlers.resolveAssetUrl?.(att.assetId) ?? null, card.id);
             pdfSig += pv === null ? "0" : pv === "unavailable" ? "u" : String(pv.pages.length);
           }
         }
         for (const u of Object.values(card.meta?.unfurls ?? {})) {
           if (isPdfUnfurl(u) && u.previewAssetId) {
-            const pv = handlers.resolvePdfPreview(u.previewAssetId, handlers.resolveAssetUrl?.(u.previewAssetId) ?? null);
+            const pv = handlers.resolvePdfPreview(u.previewAssetId, handlers.resolveAssetUrl?.(u.previewAssetId) ?? null, card.id);
             pdfSig += pv === null ? "0" : pv === "unavailable" ? "u" : String(pv.pages.length);
           }
         }
         if (__SITE__) {
           for (const pdf of extractDirectPdfUrls(card.text)) {
-            const pv = handlers.resolvePdfPreview(pdf.url, pdf.url);
+            const pv = handlers.resolvePdfPreview(pdf.url, pdf.url, card.id);
             pdfSig += pv === null ? "0" : pv === "unavailable" ? "u" : String(pv.pages.length);
           }
         }
