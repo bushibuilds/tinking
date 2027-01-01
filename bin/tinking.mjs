@@ -25784,9 +25784,15 @@ function estimateVisualCardSize(card, parsed) {
   if (p.kind === "shell") {
     heuristicH = Math.max(card.h || DEFAULT_TERM_H, 256);
   } else {
-    let h2 = 46;
+    const rawStyleSize = card.meta?.textStyle?.size;
+    const fontSize = typeof rawStyleSize === "number" && Number.isFinite(rawStyleSize) && rawStyleSize > 14 ? Math.min(120, rawStyleSize) : 14;
+    const isDisplay = fontSize >= 24 || Boolean(card.meta?.textStyle?.bg);
+    let h2 = isDisplay ? 64 : 46;
     const lines = card.text.split(/\r?\n/);
-    const charsPerLine = Math.max(24, Math.floor((w2 - 28) / 7.1));
+    const horizPad = isDisplay ? 64 : 28;
+    const charW = fontSize > 14 ? fontSize * (card.meta?.textStyle?.weight === "bold" || fontSize >= 32 ? 0.6 : 0.54) : 7.1;
+    const charsPerLine = Math.max(4, Math.floor((w2 - horizPad) / charW));
+    const lineH = fontSize > 14 ? Math.ceil(fontSize * 1.3) : 20.5;
     let wrappedLines = 0;
     let extraVisualH = 0;
     let inFence = false;
@@ -25834,11 +25840,12 @@ function estimateVisualCardSize(card, parsed) {
         fenceLines.push(line);
         continue;
       }
-      const cleanLine = line.replace(/data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi, "[image]");
+      const cleanLine = line.replace(/data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi, "[image]").replace(/\[\[file:assets\/[^\]]+\]\]/gi, "").trim();
+      if (!cleanLine && line.includes("[[file:assets/")) continue;
       wrappedLines += Math.max(1, Math.ceil(cleanLine.length / charsPerLine));
     }
     if (inFence) flushFence();
-    h2 += Math.ceil(wrappedLines * 20.5) + extraVisualH;
+    h2 += Math.ceil(wrappedLines * lineH) + extraVisualH + (isDisplay ? 10 : 0);
     const unfurls = Object.values(card.meta?.unfurls ?? {});
     for (const u2 of unfurls) {
       if (u2.kind === "pdf" || u2.mimeType === "application/pdf") {
@@ -25852,8 +25859,8 @@ function estimateVisualCardSize(card, parsed) {
     const attachments = card.meta?.attachments ?? [];
     for (const att of attachments) {
       if (att.mimeType === "application/pdf" || /\.(?:pdf|docx)$/i.test(att.name) || att.kind === "document") h2 += 560;
-      else if (att.kind === "model3d" || /\.(?:stl|glb|gltf|obj|3mf)$/i.test(att.name)) h2 += 230;
-      else if (att.kind === "image") h2 += attachments.length === 1 && wrappedLines <= 2 ? Math.max(185, Math.round(Math.min(w2, 960) * 0.66)) : 185;
+      else if (att.kind === "model3d" || /\.(?:stl|glb|gltf|obj|3mf)$/i.test(att.name)) h2 = attachments.length === 1 && wrappedLines <= 2 ? Math.max(h2, 240) : h2 + 210;
+      else if (att.kind === "image") h2 += attachments.length === 1 && wrappedLines <= 2 ? Math.max(220, Math.round(Math.min(w2, 960) * 0.88)) : 185;
       else if (att.kind === "video") h2 += 215;
       else if (att.textExcerpt) h2 += 235;
       else h2 += 125;
@@ -25884,7 +25891,8 @@ function estimateVisualCardSize(card, parsed) {
   }
   if (typeof card.meta?.measuredH === "number" && Number.isFinite(card.meta.measuredH) && card.meta.measuredH > 0 && card.meta.measuredTextHash === sha256(card.text) && card.meta.measuredHasOutput === hasOutput2) {
     const cappedMeasuredH = p.kind === "agent" && !card.meta?.userResizedH ? Math.min(Math.ceil(card.meta.measuredH), 560) : Math.ceil(card.meta.measuredH);
-    return { w: w2, h: Math.max(64, cappedMeasuredH) };
+    const isDisplay = typeof card.meta?.textStyle?.size === "number" && card.meta.textStyle.size >= 24 || Boolean(card.meta?.textStyle?.bg);
+    return { w: w2, h: Math.max(64, cappedMeasuredH, isDisplay ? heuristicH : 0) };
   }
   return { w: w2, h: heuristicH };
 }
@@ -36134,24 +36142,66 @@ function isWideMediaCard(c, sz) {
 }
 function isShortPillOrLink(c, sz) {
   if (BROWSER_RE2.test(c.text) || (c.meta?.attachments?.length ?? 0) > 0) return false;
-  if (sz.h > 180) return false;
   const trimmed = c.text.trim();
-  return Boolean(c.meta?.textStyle?.bg) || trimmed.length <= 120 && /^https?:\/\/\S+$/i.test(trimmed);
+  if (!trimmed || trimmed.includes("\n") || trimmed.length > 120) return false;
+  if (/^https?:\/\/\S+$/i.test(trimmed)) return true;
+  return Boolean(c.meta?.textStyle?.bg) && sz.h <= 240;
 }
 function rectOverlaps(ax, ay, aw, ah, bx, by, bw, bh, pad = 12) {
   return ax < bx + bw + pad && bx < ax + aw + pad && ay < by + bh + pad && by < ay + ah + pad;
 }
-function unitsAreNonOverlapping(cards, sizes2) {
+function unitsAreNonOverlapping(cards, sizes2, pad = -8) {
   for (let i = 0; i < cards.length; i++) {
     const a = cards[i];
     const sa = sizes2.get(a.id);
     for (let j2 = i + 1; j2 < cards.length; j2++) {
       const b = cards[j2];
       const sb = sizes2.get(b.id);
-      if (rectOverlaps(a.x, a.y, sa.w, sa.h, b.x, b.y, sb.w, sb.h, -8)) return false;
+      if (rectOverlaps(a.x, a.y, sa.w, sa.h, b.x, b.y, sb.w, sb.h, pad)) return false;
     }
   }
   return true;
+}
+function findHumanPillPhotoPairs(cards, sizes2, wires) {
+  const pillByPhotoId = /* @__PURE__ */ new Map();
+  const fusedPillIds = /* @__PURE__ */ new Set();
+  const idSet = new Set(cards.map((c) => c.id));
+  const wiredPairs = /* @__PURE__ */ new Set();
+  for (const w2 of wires) {
+    if (idSet.has(w2.fromId) && idSet.has(w2.toId)) {
+      wiredPairs.add(`${w2.fromId}|${w2.toId}`);
+      wiredPairs.add(`${w2.toId}|${w2.fromId}`);
+    }
+  }
+  const humanPhotos = cards.filter(
+    (c) => c.author === "user" && !c.meta?.textOrigin && c.meta?.attachments?.some((a) => a.kind === "image")
+  );
+  for (const p of cards) {
+    if (p.author !== "user" || p.meta?.textOrigin) continue;
+    const ps = sizes2.get(p.id);
+    if (!isShortPillOrLink(p, ps)) continue;
+    let bestPhoto = null;
+    let bestScore = Infinity;
+    for (const o of humanPhotos) {
+      if (o.id === p.id || pillByPhotoId.has(o.id)) continue;
+      const os4 = sizes2.get(o.id);
+      const isWired = wiredPairs.has(`${p.id}|${o.id}`);
+      const xOverlap = Math.min(p.x + ps.w, o.x + os4.w) - Math.max(p.x, o.x);
+      const vGap = o.y - (p.y + ps.h);
+      const isStackedAbove = xOverlap >= 40 && vGap >= -24 && vGap <= 240;
+      if (!isWired && !isStackedAbove) continue;
+      const score = isStackedAbove ? Math.abs(vGap) : 300 + Math.hypot(p.x - o.x, p.y - o.y);
+      if (score < bestScore) {
+        bestScore = score;
+        bestPhoto = o;
+      }
+    }
+    if (bestPhoto) {
+      pillByPhotoId.set(bestPhoto.id, p);
+      fusedPillIds.add(p.id);
+    }
+  }
+  return { pillByPhotoId, fusedPillIds };
 }
 function layoutConstellationPod(cards, sizes2, wires, explicitHeroId) {
   if (cards.length === 0) return { units: [], w: 0, h: 0 };
@@ -36168,7 +36218,9 @@ function layoutConstellationPod(cards, sizes2, wires, explicitHeroId) {
       deg.set(w3.toId, (deg.get(w3.toId) ?? 0) + 1);
     }
   }
-  const hero = (explicitHeroId ? cards.find((c) => c.id === explicitHeroId) : void 0) ?? [...cards].sort((a, b) => {
+  const { pillByPhotoId, fusedPillIds } = findHumanPillPhotoPairs(cards, sizes2, wires);
+  const fusedHero = !explicitHeroId ? cards.find((c) => pillByPhotoId.has(c.id)) : void 0;
+  const hero = (explicitHeroId ? cards.find((c) => c.id === explicitHeroId) : void 0) ?? fusedHero ?? [...cards].sort((a, b) => {
     const da = deg.get(a.id) ?? 0;
     const db = deg.get(b.id) ?? 0;
     if (db !== da) return db - da;
@@ -36177,8 +36229,8 @@ function layoutConstellationPod(cards, sizes2, wires, explicitHeroId) {
     return ib - ia;
   })[0];
   const heroSz = sizes2.get(hero.id);
-  const rest = cards.filter((c) => c.id !== hero.id);
-  const pill = rest.find((c) => isShortPillOrLink(c, sizes2.get(c.id)));
+  const rest = cards.filter((c) => c.id !== hero.id && !fusedPillIds.has(c.id));
+  const pill = pillByPhotoId.get(hero.id) ?? rest.find((c) => isShortPillOrLink(c, sizes2.get(c.id)));
   const wideFlank = rest.filter((c) => c.id !== pill?.id && isWideMediaCard(c, sizes2.get(c.id)) && !isModel3dCard(c));
   const sats = rest.filter((c) => c.id !== pill?.id && !wideFlank.includes(c));
   const raw = [];
@@ -36220,8 +36272,17 @@ function layoutConstellationPod(cards, sizes2, wires, explicitHeroId) {
     let fy = curMaxY + 56;
     for (const wf of wideFlank) {
       const ws = sizes2.get(wf.id);
-      raw.push({ kind: "card", id: wf.id, rx: Math.round(fx), ry: Math.round(fy), w: ws.w, h: ws.h });
-      fx += ws.w + 48;
+      const wfPill = pillByPhotoId.get(wf.id);
+      if (wfPill) {
+        const wps = sizes2.get(wfPill.id);
+        const blockW = Math.max(ws.w, wps.w);
+        raw.push({ kind: "card", id: wfPill.id, rx: Math.round(fx + (blockW - wps.w) / 2), ry: Math.round(fy), w: wps.w, h: wps.h });
+        raw.push({ kind: "card", id: wf.id, rx: Math.round(fx + (blockW - ws.w) / 2), ry: Math.round(fy + wps.h + 24), w: ws.w, h: ws.h });
+        fx += blockW + 48;
+      } else {
+        raw.push({ kind: "card", id: wf.id, rx: Math.round(fx), ry: Math.round(fy), w: ws.w, h: ws.h });
+        fx += ws.w + 48;
+      }
     }
   }
   const minX = Math.min(...raw.map((u2) => u2.rx));
@@ -36258,10 +36319,12 @@ function layoutDevicePod(cards, sizes2, wires) {
   if (stlCount >= 2 && cards.length >= 3) {
     return layoutConstellationPod(cards, sizes2, wires);
   }
+  const { pillByPhotoId, fusedPillIds } = findHumanPillPhotoPairs(cards, sizes2, wires);
   const pills = [];
   const topCompact = [];
   const wideMedia = [];
   for (const c of cards) {
+    if (fusedPillIds.has(c.id)) continue;
     const s = sizes2.get(c.id);
     if (isShortPillOrLink(c, s) && cards.length >= 2) pills.push(c);
     else if (isWideMediaCard(c, s) && !isModel3dCard(c)) wideMedia.push(c);
@@ -36292,19 +36355,33 @@ function layoutDevicePod(cards, sizes2, wires) {
   } else {
     for (const p of pills) topCompact.push(p);
   }
+  const placeItem = (c, x, y) => {
+    const s = sizes2.get(c.id);
+    const fp = pillByPhotoId.get(c.id);
+    if (!fp) {
+      units.push({ kind: "card", id: c.id, rx: x, ry: y, w: s.w, h: s.h });
+      return s;
+    }
+    const ps = sizes2.get(fp.id);
+    const bw = Math.max(s.w, ps.w);
+    units.push({ kind: "card", id: fp.id, rx: x + Math.round((bw - ps.w) / 2), ry: y, w: ps.w, h: ps.h });
+    units.push({ kind: "card", id: c.id, rx: x + Math.round((bw - s.w) / 2), ry: y + ps.h + 24, w: s.w, h: s.h });
+    return { w: bw, h: ps.h + 24 + s.h };
+  };
   if (topCompact.length > 0) {
     let tx = 0;
     let rowH = 0;
     for (const c of topCompact) {
-      const s = sizes2.get(c.id);
-      if (tx > 0 && tx + s.w > 1120) {
+      const fp = pillByPhotoId.get(c.id);
+      const itemW = fp ? Math.max(sizes2.get(c.id).w, sizes2.get(fp.id).w) : sizes2.get(c.id).w;
+      if (tx > 0 && tx + itemW > 1120) {
         tx = 0;
         curY += rowH + 36;
         rowH = 0;
       }
-      units.push({ kind: "card", id: c.id, rx: tx, ry: curY, w: s.w, h: s.h });
-      tx += s.w + 38;
-      rowH = Math.max(rowH, s.h);
+      const placed = placeItem(c, tx, curY);
+      tx += placed.w + 38;
+      rowH = Math.max(rowH, placed.h);
       maxW = Math.max(maxW, tx - 38);
     }
     curY += rowH + (wideMedia.length > 0 ? 44 : 0);
@@ -36314,15 +36391,16 @@ function layoutDevicePod(cards, sizes2, wires) {
     let wx = 0;
     let rowH = 0;
     for (const c of wideMedia) {
-      const s = sizes2.get(c.id);
-      if (wx > 0 && wx + s.w > 1200) {
+      const fp = pillByPhotoId.get(c.id);
+      const itemW = fp ? Math.max(sizes2.get(c.id).w, sizes2.get(fp.id).w) : sizes2.get(c.id).w;
+      if (wx > 0 && wx + itemW > 1200) {
         wx = 0;
         curY += rowH + 44;
         rowH = 0;
       }
-      units.push({ kind: "card", id: c.id, rx: wx, ry: curY, w: s.w, h: s.h });
-      wx += s.w + 44;
-      rowH = Math.max(rowH, s.h);
+      const placed = placeItem(c, wx, curY);
+      wx += placed.w + 44;
+      rowH = Math.max(rowH, placed.h);
       maxW = Math.max(maxW, wx - 44);
     }
     curY += rowH;
@@ -36331,12 +36409,13 @@ function layoutDevicePod(cards, sizes2, wires) {
 }
 function layoutZoneInternal(doc, zone, zoneCards, zoneBoxes, headerCard, sizes2) {
   const units = [];
+  const preservedIds = /* @__PURE__ */ new Set();
   let bodyTop = 0;
   let totalW = 0;
   if (headerCard) {
     const hs = sizes2.get(headerCard.id);
     units.push({ kind: "card", id: headerCard.id, rx: 0, ry: 0, w: hs.w, h: hs.h });
-    bodyTop = hs.h + 110;
+    bodyTop = hs.h + 120;
     totalW = Math.max(totalW, hs.w);
   }
   const bodyCards = zoneCards.filter((c) => !headerCard || c.id !== headerCard.id);
@@ -36344,8 +36423,8 @@ function layoutZoneInternal(doc, zone, zoneCards, zoneBoxes, headerCard, sizes2)
   const humanCardCount = bodyCards.filter((c) => c.author === "user" && !c.meta?.textOrigin).length;
   const bodyIds = new Set(bodyCards.map((c) => c.id));
   const internalWires = doc.wires.filter((w2) => bodyIds.has(w2.fromId) && bodyIds.has(w2.toId));
-  const autoPreserve = topo === "auto" && bodyCards.length >= 4 && humanCardCount >= Math.ceil(bodyCards.length * 0.7) && internalWires.length >= 3 && unitsAreNonOverlapping(bodyCards, sizes2);
-  if ((topo === "preserve" || autoPreserve) && bodyCards.length > 0 && unitsAreNonOverlapping(bodyCards, sizes2)) {
+  const hasHumanConstellation = bodyCards.length >= 4 && humanCardCount >= Math.max(4, Math.ceil(bodyCards.length * 0.6)) && internalWires.length >= 3 && unitsAreNonOverlapping(bodyCards, sizes2, -36);
+  if ((topo === "preserve" || hasHumanConstellation && topo !== "pods") && bodyCards.length > 0 && unitsAreNonOverlapping(bodyCards, sizes2, -36)) {
     const minX = Math.min(...bodyCards.map((c) => c.x));
     const minY = Math.min(...bodyCards.map((c) => c.y));
     let maxRight2 = 0;
@@ -36355,6 +36434,7 @@ function layoutZoneInternal(doc, zone, zoneCards, zoneBoxes, headerCard, sizes2)
       const rx = Math.round(c.x - minX);
       const ry = Math.round(bodyTop + (c.y - minY));
       units.push({ kind: "card", id: c.id, rx, ry, w: s.w, h: s.h });
+      preservedIds.add(c.id);
       maxRight2 = Math.max(maxRight2, rx + s.w);
       maxBot = Math.max(maxBot, ry + s.h);
     }
@@ -36365,7 +36445,7 @@ function layoutZoneInternal(doc, zone, zoneCards, zoneBoxes, headerCard, sizes2)
       maxBot = Math.max(maxBot, bodyTop + b.h);
       bx += b.w + 96;
     }
-    return { units, w: Math.max(totalW, maxRight2), h: Math.max(bodyTop, maxBot) };
+    return { units, w: Math.max(totalW, maxRight2), h: Math.max(bodyTop, maxBot), preservedIds };
   }
   if (topo === "constellation" && bodyCards.length > 0) {
     const cPod = layoutConstellationPod(bodyCards, sizes2, doc.wires, zone.heroCardId);
@@ -36379,7 +36459,7 @@ function layoutZoneInternal(doc, zone, zoneCards, zoneBoxes, headerCard, sizes2)
       maxBot = Math.max(maxBot, bodyTop + b.h);
       bx += b.w + 96;
     }
-    return { units, w: Math.max(totalW, maxRight2), h: Math.max(bodyTop, maxBot) };
+    return { units, w: Math.max(totalW, maxRight2), h: Math.max(bodyTop, maxBot), preservedIds };
   }
   const adj = /* @__PURE__ */ new Map();
   for (const c of bodyCards) adj.set(c.id, /* @__PURE__ */ new Set());
@@ -36439,7 +36519,7 @@ function layoutZoneInternal(doc, zone, zoneCards, zoneBoxes, headerCard, sizes2)
   for (const b of zoneBoxes) {
     blocks.push({ units: [{ kind: "box", id: b.id, rx: 0, ry: 0, w: b.w, h: b.h }], w: b.w, h: b.h });
   }
-  const cols = blocks.length <= 1 ? 1 : blocks.length <= 4 ? 2 : 3;
+  const cols = blocks.length <= 1 ? 1 : blocks.length === 2 ? 2 : 3;
   const POD_GAP_X = 110;
   const POD_GAP_Y = 100;
   const colWidths = new Array(cols).fill(0);
@@ -36469,7 +36549,7 @@ function layoutZoneInternal(doc, zone, zoneCards, zoneBoxes, headerCard, sizes2)
     curY += rowH + POD_GAP_Y;
   }
   const finalH = blocks.length > 0 ? curY - POD_GAP_Y : bodyTop;
-  return { units, w: Math.max(totalW, maxRight), h: Math.max(bodyTop, finalH) };
+  return { units, w: Math.max(totalW, maxRight), h: Math.max(bodyTop, finalH), preservedIds };
 }
 function applyArchipelagoLayout(doc, spec, askerId, author) {
   const keptCardIds = /* @__PURE__ */ new Set();
@@ -36488,6 +36568,20 @@ function applyArchipelagoLayout(doc, spec, askerId, author) {
   for (const cid of spec.center ?? []) {
     const c = cardById.get(cid);
     if (!c || c.locked || assignedCards.has(c.id) || c.boxId) continue;
+    if ((c.meta?.textStyle?.size ?? 0) >= 32) {
+      const est = estimateVisualCardSize({
+        ...c,
+        meta: { ...c.meta ?? {}, userResizedH: void 0, measuredH: void 0 }
+      });
+      if (est.h > (c.h || 0)) {
+        c.h = est.h;
+        if (c.meta) {
+          delete c.meta.userResizedH;
+          delete c.meta.measuredH;
+        }
+        sizes2.set(c.id, { w: est.w, h: est.h });
+      }
+    }
     assignedCards.add(c.id);
     keptCardIds.add(c.id);
     centerCards.push(c);
@@ -36580,6 +36674,18 @@ function applyArchipelagoLayout(doc, spec, askerId, author) {
       keptCardIds.add(newBanner.id);
       header = newBanner;
     }
+    if (header && !header.locked) {
+      const cleanBanner = header.text.trim();
+      const hFont = header.meta?.textStyle?.size ?? 56;
+      if (!cleanBanner.includes("\n") && cleanBanner.length <= 52 && hFont >= 28) {
+        header.w = Math.min(1560, Math.max(header.w || 460, Math.ceil(cleanBanner.length * hFont * 0.64 + 112)));
+        header.h = Math.ceil(hFont * 1.35 + 56);
+        header.meta = { ...header.meta ?? {}, userResized: true };
+        delete header.meta.userResizedH;
+        delete header.meta.measuredH;
+        sizes2.set(header.id, { w: header.w, h: header.h });
+      }
+    }
     if (zCards.length === 0 && zBoxes.length === 0 && !header) return;
     let slot = z.slot && z.slot in SLOT_COORDS && !usedSlots.has(z.slot) ? z.slot : FALLBACK_SLOT_ORDER.find((s) => !usedSlots.has(s)) ?? "southeast";
     usedSlots.add(slot);
@@ -36658,12 +36764,14 @@ function applyArchipelagoLayout(doc, spec, askerId, author) {
     }
     islands.push({ slot: "center", units, w: w2, h: h2 });
   }
+  const preservedCardIds = new Set(centerCards.map((c) => c.id));
   for (const rz of resolvedZones) {
     const laid = layoutZoneInternal(doc, rz.spec, rz.cards, rz.boxes, rz.header, sizes2);
+    for (const pid of laid.preservedIds) preservedCardIds.add(pid);
     islands.push({ slot: rz.slot, units: laid.units, w: laid.w, h: laid.h });
   }
-  const BOULEVARD_X = 560;
-  const BOULEVARD_Y = 480;
+  const BOULEVARD_X = 640;
+  const BOULEVARD_Y = 420;
   const colW = [0, 0, 0];
   const rowH = [0, 0, 0];
   const gridCells = /* @__PURE__ */ new Map();
@@ -36713,6 +36821,30 @@ function applyArchipelagoLayout(doc, spec, askerId, author) {
       }
       curY += isl.h + BOULEVARD_Y;
     }
+  }
+  const topCards = doc.cards.filter((c) => !c.boxId && !c.locked);
+  for (let pass = 0; pass < 16; pass++) {
+    let movedAny = false;
+    topCards.sort((a, b) => a.y - b.y || a.x - b.x);
+    for (let i = 0; i < topCards.length; i++) {
+      const a = topCards[i];
+      const sa = sizes2.get(a.id) ?? estimateVisualCardSize(a);
+      for (let j2 = i + 1; j2 < topCards.length; j2++) {
+        const b = topCards[j2];
+        if (preservedCardIds.has(a.id) && preservedCardIds.has(b.id)) continue;
+        const sb = sizes2.get(b.id) ?? estimateVisualCardSize(b);
+        if (!rectOverlaps(a.x, a.y, sa.w, sa.h, b.x, b.y, sb.w, sb.h, 16)) continue;
+        const mover = preservedCardIds.has(b.id) && !preservedCardIds.has(a.id) ? a : b;
+        const anchor = mover === b ? a : b;
+        const saAnchor = sizes2.get(anchor.id) ?? estimateVisualCardSize(anchor);
+        const targetY = Math.round(anchor.y + saAnchor.h + 28);
+        if (mover.y < targetY) {
+          mover.y = targetY;
+          movedAny = true;
+        }
+      }
+    }
+    if (!movedAny) break;
   }
   return { keptCardIds };
 }
@@ -53091,6 +53223,8 @@ var RUNNER_LIMITS = {
   beatMs: 15e3,
   outputChars: 6e4,
   adds: 60,
+  moves: 500,
+  wires: 250,
   messageBytes: 9e5
 };
 var RUNNER_SAY = {
@@ -53484,15 +53618,23 @@ function addsOf(before, after, storeDir, allowMutations = false, skipCardId) {
     };
   });
   const boxes = after.boxes.filter((b) => !had.has(b.id)).slice(0, RUNNER_LIMITS.adds).map((b) => ({ id: b.id, title: b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color, ...b.border ? { border: b.border } : {} }));
-  const wires = after.wires.filter((w2) => !had.has(w2.id)).slice(0, RUNNER_LIMITS.adds).map((w2) => ({ id: w2.id, fromId: w2.fromId, toId: w2.toId, kind: w2.kind, label: w2.label }));
+  const wires = after.wires.filter((w2) => !had.has(w2.id)).slice(0, RUNNER_LIMITS.wires).map((w2) => ({ id: w2.id, fromId: w2.fromId, toId: w2.toId, kind: w2.kind, label: w2.label }));
   if (!allowMutations) return { cards, boxes, wires };
   const afterCards = new Map(after.cards.map((c) => [c.id, c]));
   const afterBoxes = new Map(after.boxes.map((b) => [b.id, b]));
   const afterWires = new Set(after.wires.map((w2) => w2.id));
   const moves = [];
   const deleteCardIds = [];
+  let selfMove;
   for (const prev of before.cards) {
-    if (prev.id === skipCardId || prev.locked) continue;
+    if (prev.locked) continue;
+    if (prev.id === skipCardId) {
+      const curSelf = afterCards.get(prev.id);
+      if (curSelf && (curSelf.x !== prev.x || curSelf.y !== prev.y || (curSelf.boxId ?? null) !== (prev.boxId ?? null))) {
+        selfMove = { x: curSelf.x, y: curSelf.y, boxId: curSelf.boxId ?? null };
+      }
+      continue;
+    }
     const cur = afterCards.get(prev.id);
     if (!cur) {
       deleteCardIds.push(prev.id);
@@ -53530,15 +53672,16 @@ function addsOf(before, after, storeDir, allowMutations = false, skipCardId) {
       boxMoves.push({ id: cur.id, title: cur.title, x: cur.x, y: cur.y, w: cur.w, h: cur.h, ...cur.color ? { color: cur.color } : {} });
     }
   }
-  const deleteWireIds = before.wires.filter((w2) => !afterWires.has(w2.id)).map((w2) => w2.id).slice(0, RUNNER_LIMITS.adds);
+  const deleteWireIds = before.wires.filter((w2) => !afterWires.has(w2.id)).map((w2) => w2.id).slice(0, RUNNER_LIMITS.wires);
   return {
     cards,
     boxes,
     wires,
-    ...moves.length ? { moves: moves.slice(0, RUNNER_LIMITS.adds) } : {},
-    ...boxMoves.length ? { boxMoves: boxMoves.slice(0, RUNNER_LIMITS.adds) } : {},
-    ...deleteCardIds.length ? { deleteCardIds: deleteCardIds.slice(0, RUNNER_LIMITS.adds) } : {},
-    ...deleteBoxIds.length ? { deleteBoxIds: deleteBoxIds.slice(0, RUNNER_LIMITS.adds) } : {},
+    ...moves.length ? { moves: moves.slice(0, RUNNER_LIMITS.moves) } : {},
+    ...selfMove ? { selfMove } : {},
+    ...boxMoves.length ? { boxMoves: boxMoves.slice(0, RUNNER_LIMITS.moves) } : {},
+    ...deleteCardIds.length ? { deleteCardIds: deleteCardIds.slice(0, RUNNER_LIMITS.moves) } : {},
+    ...deleteBoxIds.length ? { deleteBoxIds: deleteBoxIds.slice(0, RUNNER_LIMITS.moves) } : {},
     ...deleteWireIds.length ? { deleteWireIds } : {},
     ...uploadAssets.length ? { uploadAssets } : {}
   };

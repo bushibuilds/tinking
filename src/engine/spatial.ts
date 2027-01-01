@@ -64,12 +64,24 @@ export function estimateVisualCardSize(
     heuristicH = Math.max(card.h || DEFAULT_TERM_H, 256);
   } else {
     // Base chrome (header pills + card padding + borders)
-    let h = 46;
+    const rawStyleSize = card.meta?.textStyle?.size;
+    const fontSize =
+      typeof rawStyleSize === "number" && Number.isFinite(rawStyleSize) && rawStyleSize > 14
+        ? Math.min(120, rawStyleSize)
+        : 14;
+    const isDisplay = fontSize >= 24 || Boolean(card.meta?.textStyle?.bg);
+    let h = isDisplay ? 64 : 46;
 
     // Wrapped body text (treat rendered visual fences like ```svg / ```html / ```mermaid
     // as compact preview frames instead of hundreds of raw markup lines, and cap long code blocks)
     const lines = card.text.split(/\r?\n/);
-    const charsPerLine = Math.max(24, Math.floor((w - 28) / 7.1));
+    const horizPad = isDisplay ? 64 : 28;
+    const charW =
+      fontSize > 14
+        ? fontSize * (card.meta?.textStyle?.weight === "bold" || fontSize >= 32 ? 0.6 : 0.54)
+        : 7.1;
+    const charsPerLine = Math.max(4, Math.floor((w - horizPad) / charW));
+    const lineH = fontSize > 14 ? Math.ceil(fontSize * 1.3) : 20.5;
     let wrappedLines = 0;
     let extraVisualH = 0;
     let inFence = false;
@@ -119,11 +131,15 @@ export function estimateVisualCardSize(
         fenceLines.push(line);
         continue;
       }
-      const cleanLine = line.replace(/data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi, "[image]");
+      const cleanLine = line
+        .replace(/data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi, "[image]")
+        .replace(/\[\[file:assets\/[^\]]+\]\]/gi, "")
+        .trim();
+      if (!cleanLine && line.includes("[[file:assets/")) continue;
       wrappedLines += Math.max(1, Math.ceil(cleanLine.length / charsPerLine));
     }
     if (inFence) flushFence();
-    h += Math.ceil(wrappedLines * 20.5) + extraVisualH;
+    h += Math.ceil(wrappedLines * lineH) + extraVisualH + (isDisplay ? 10 : 0);
 
     // Unfurled links
     const unfurls = Object.values(card.meta?.unfurls ?? {});
@@ -141,8 +157,8 @@ export function estimateVisualCardSize(
     const attachments = card.meta?.attachments ?? [];
     for (const att of attachments) {
       if (att.mimeType === "application/pdf" || /\.(?:pdf|docx)$/i.test(att.name) || att.kind === "document") h += 560;
-      else if (att.kind === "model3d" || /\.(?:stl|glb|gltf|obj|3mf)$/i.test(att.name)) h += 230;
-      else if (att.kind === "image") h += attachments.length === 1 && wrappedLines <= 2 ? Math.max(185, Math.round(Math.min(w, 960) * 0.66)) : 185;
+      else if (att.kind === "model3d" || /\.(?:stl|glb|gltf|obj|3mf)$/i.test(att.name)) h = attachments.length === 1 && wrappedLines <= 2 ? Math.max(h, 240) : h + 210;
+      else if (att.kind === "image") h += attachments.length === 1 && wrappedLines <= 2 ? Math.max(220, Math.round(Math.min(w, 960) * 0.88)) : 185;
       else if (att.kind === "video") h += 215;
       else if (att.textExcerpt) h += 235;
       else h += 125;
@@ -196,7 +212,10 @@ export function estimateVisualCardSize(
       p.kind === "agent" && !card.meta?.userResizedH
         ? Math.min(Math.ceil(card.meta.measuredH), 560)
         : Math.ceil(card.meta.measuredH);
-    return { w, h: Math.max(64, cappedMeasuredH) };
+    const isDisplay =
+      (typeof card.meta?.textStyle?.size === "number" && card.meta.textStyle.size >= 24) ||
+      Boolean(card.meta?.textStyle?.bg);
+    return { w, h: Math.max(64, cappedMeasuredH, isDisplay ? heuristicH : 0) };
   }
 
   return { w, h: heuristicH };

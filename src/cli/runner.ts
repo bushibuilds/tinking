@@ -58,6 +58,8 @@ export const RUNNER_LIMITS = {
   beatMs: 15_000,
   outputChars: 60_000,
   adds: 60,
+  moves: 500,
+  wires: 250,
   messageBytes: 900_000,
 };
 export const RUNNER_SAY = {
@@ -492,6 +494,7 @@ export interface RunAdds {
   boxes: Array<Record<string, unknown>>;
   wires: Array<Record<string, unknown>>;
   moves?: Array<Record<string, unknown>>;
+  selfMove?: { x: number; y: number; boxId: string | null };
   boxMoves?: Array<Record<string, unknown>>;
   deleteCardIds?: string[];
   deleteBoxIds?: string[];
@@ -637,15 +640,26 @@ export function addsOf(before: FieldDocument, after: FieldDocument, storeDir?: s
     };
   });
   const boxes = after.boxes.filter((b) => !had.has(b.id)).slice(0, RUNNER_LIMITS.adds).map((b) => ({ id: b.id, title: b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color, ...(b.border ? { border: b.border } : {}) }));
-  const wires = after.wires.filter((w) => !had.has(w.id)).slice(0, RUNNER_LIMITS.adds).map((w) => ({ id: w.id, fromId: w.fromId, toId: w.toId, kind: w.kind, label: w.label }));
+  const wires = after.wires.filter((w) => !had.has(w.id)).slice(0, RUNNER_LIMITS.wires).map((w) => ({ id: w.id, fromId: w.fromId, toId: w.toId, kind: w.kind, label: w.label }));
   if (!allowMutations) return { cards, boxes, wires };
   const afterCards = new Map(after.cards.map((c) => [c.id, c]));
   const afterBoxes = new Map(after.boxes.map((b) => [b.id, b]));
   const afterWires = new Set(after.wires.map((w) => w.id));
   const moves: Array<Record<string, unknown>> = [];
   const deleteCardIds: string[] = [];
+  let selfMove: { x: number; y: number; boxId: string | null } | undefined;
   for (const prev of before.cards) {
-    if (prev.id === skipCardId || prev.locked) continue;
+    if (prev.locked) continue;
+    if (prev.id === skipCardId) {
+      const curSelf = afterCards.get(prev.id);
+      if (
+        curSelf &&
+        (curSelf.x !== prev.x || curSelf.y !== prev.y || (curSelf.boxId ?? null) !== (prev.boxId ?? null))
+      ) {
+        selfMove = { x: curSelf.x, y: curSelf.y, boxId: curSelf.boxId ?? null };
+      }
+      continue;
+    }
     const cur = afterCards.get(prev.id);
     if (!cur) { deleteCardIds.push(prev.id); continue; }
     const prevMeta = cardRichMeta(prev);
@@ -686,15 +700,16 @@ export function addsOf(before: FieldDocument, after: FieldDocument, storeDir?: s
       boxMoves.push({ id: cur.id, title: cur.title, x: cur.x, y: cur.y, w: cur.w, h: cur.h, ...(cur.color ? { color: cur.color } : {}) });
     }
   }
-  const deleteWireIds = before.wires.filter((w) => !afterWires.has(w.id)).map((w) => w.id).slice(0, RUNNER_LIMITS.adds);
+  const deleteWireIds = before.wires.filter((w) => !afterWires.has(w.id)).map((w) => w.id).slice(0, RUNNER_LIMITS.wires);
   return {
     cards,
     boxes,
     wires,
-    ...(moves.length ? { moves: moves.slice(0, RUNNER_LIMITS.adds) } : {}),
-    ...(boxMoves.length ? { boxMoves: boxMoves.slice(0, RUNNER_LIMITS.adds) } : {}),
-    ...(deleteCardIds.length ? { deleteCardIds: deleteCardIds.slice(0, RUNNER_LIMITS.adds) } : {}),
-    ...(deleteBoxIds.length ? { deleteBoxIds: deleteBoxIds.slice(0, RUNNER_LIMITS.adds) } : {}),
+    ...(moves.length ? { moves: moves.slice(0, RUNNER_LIMITS.moves) } : {}),
+    ...(selfMove ? { selfMove } : {}),
+    ...(boxMoves.length ? { boxMoves: boxMoves.slice(0, RUNNER_LIMITS.moves) } : {}),
+    ...(deleteCardIds.length ? { deleteCardIds: deleteCardIds.slice(0, RUNNER_LIMITS.moves) } : {}),
+    ...(deleteBoxIds.length ? { deleteBoxIds: deleteBoxIds.slice(0, RUNNER_LIMITS.moves) } : {}),
     ...(deleteWireIds.length ? { deleteWireIds } : {}),
     ...(uploadAssets.length ? { uploadAssets } : {}),
   };

@@ -89,9 +89,10 @@ function isWideMediaCard(c: Card, sz: { w: number; h: number }): boolean {
 
 function isShortPillOrLink(c: Card, sz: { w: number; h: number }): boolean {
   if (BROWSER_RE.test(c.text) || (c.meta?.attachments?.length ?? 0) > 0) return false;
-  if (sz.h > 180) return false;
   const trimmed = c.text.trim();
-  return Boolean(c.meta?.textStyle?.bg) || (trimmed.length <= 120 && /^https?:\/\/\S+$/i.test(trimmed));
+  if (!trimmed || trimmed.includes("\n") || trimmed.length > 120) return false;
+  if (/^https?:\/\/\S+$/i.test(trimmed)) return true;
+  return Boolean(c.meta?.textStyle?.bg) && sz.h <= 240;
 }
 
 function rectOverlaps(
@@ -108,17 +109,68 @@ function rectOverlaps(
   return ax < bx + bw + pad && bx < ax + aw + pad && ay < by + bh + pad && by < ay + ah + pad;
 }
 
-function unitsAreNonOverlapping(cards: Card[], sizes: Map<string, { w: number; h: number }>): boolean {
+function unitsAreNonOverlapping(
+  cards: Card[],
+  sizes: Map<string, { w: number; h: number }>,
+  pad = -8,
+): boolean {
   for (let i = 0; i < cards.length; i++) {
     const a = cards[i]!;
     const sa = sizes.get(a.id)!;
     for (let j = i + 1; j < cards.length; j++) {
       const b = cards[j]!;
       const sb = sizes.get(b.id)!;
-      if (rectOverlaps(a.x, a.y, sa.w, sa.h, b.x, b.y, sb.w, sb.h, -8)) return false;
+      if (rectOverlaps(a.x, a.y, sa.w, sa.h, b.x, b.y, sb.w, sb.h, pad)) return false;
     }
   }
   return true;
+}
+
+/** Finds human-created pill/link cards paired with a human-created image card so they stay fused atomically. */
+function findHumanPillPhotoPairs(
+  cards: Card[],
+  sizes: Map<string, { w: number; h: number }>,
+  wires: FieldDocument["wires"],
+): { pillByPhotoId: Map<string, Card>; fusedPillIds: Set<string> } {
+  const pillByPhotoId = new Map<string, Card>();
+  const fusedPillIds = new Set<string>();
+  const idSet = new Set(cards.map((c) => c.id));
+  const wiredPairs = new Set<string>();
+  for (const w of wires) {
+    if (idSet.has(w.fromId) && idSet.has(w.toId)) {
+      wiredPairs.add(`${w.fromId}|${w.toId}`);
+      wiredPairs.add(`${w.toId}|${w.fromId}`);
+    }
+  }
+  const humanPhotos = cards.filter(
+    (c) => c.author === "user" && !c.meta?.textOrigin && c.meta?.attachments?.some((a) => a.kind === "image"),
+  );
+  for (const p of cards) {
+    if (p.author !== "user" || p.meta?.textOrigin) continue;
+    const ps = sizes.get(p.id)!;
+    if (!isShortPillOrLink(p, ps)) continue;
+    let bestPhoto: Card | null = null;
+    let bestScore = Infinity;
+    for (const o of humanPhotos) {
+      if (o.id === p.id || pillByPhotoId.has(o.id)) continue;
+      const os = sizes.get(o.id)!;
+      const isWired = wiredPairs.has(`${p.id}|${o.id}`);
+      const xOverlap = Math.min(p.x + ps.w, o.x + os.w) - Math.max(p.x, o.x);
+      const vGap = o.y - (p.y + ps.h);
+      const isStackedAbove = xOverlap >= 40 && vGap >= -24 && vGap <= 240;
+      if (!isWired && !isStackedAbove) continue;
+      const score = isStackedAbove ? Math.abs(vGap) : 300 + Math.hypot(p.x - o.x, p.y - o.y);
+      if (score < bestScore) {
+        bestScore = score;
+        bestPhoto = o;
+      }
+    }
+    if (bestPhoto) {
+      pillByPhotoId.set(bestPhoto.id, p);
+      fusedPillIds.add(p.id);
+    }
+  }
+  return { pillByPhotoId, fusedPillIds };
 }
 
 /** Lays out a radial constellation pod: optional pill above hero, hero centered, satellites in an arc, wide docs flanking. */
@@ -142,8 +194,11 @@ function layoutConstellationPod(
       deg.set(w.toId, (deg.get(w.toId) ?? 0) + 1);
     }
   }
+  const { pillByPhotoId, fusedPillIds } = findHumanPillPhotoPairs(cards, sizes, wires);
+  const fusedHero = !explicitHeroId ? cards.find((c) => pillByPhotoId.has(c.id)) : undefined;
   const hero =
     (explicitHeroId ? cards.find((c) => c.id === explicitHeroId) : undefined) ??
+    fusedHero ??
     [...cards].sort((a, b) => {
       const da = deg.get(a.id) ?? 0;
       const db = deg.get(b.id) ?? 0;
@@ -154,8 +209,8 @@ function layoutConstellationPod(
     })[0]!;
   const heroSz = sizes.get(hero.id)!;
 
-  const rest = cards.filter((c) => c.id !== hero.id);
-  const pill = rest.find((c) => isShortPillOrLink(c, sizes.get(c.id)!));
+  const rest = cards.filter((c) => c.id !== hero.id && !fusedPillIds.has(c.id));
+  const pill = pillByPhotoId.get(hero.id) ?? rest.find((c) => isShortPillOrLink(c, sizes.get(c.id)!));
   const wideFlank = rest.filter((c) => c.id !== pill?.id && isWideMediaCard(c, sizes.get(c.id)!) && !isModel3dCard(c));
   const sats = rest.filter((c) => c.id !== pill?.id && !wideFlank.includes(c));
 
@@ -206,8 +261,17 @@ function layoutConstellationPod(
     let fy = curMaxY + 56;
     for (const wf of wideFlank) {
       const ws = sizes.get(wf.id)!;
-      raw.push({ kind: "card", id: wf.id, rx: Math.round(fx), ry: Math.round(fy), w: ws.w, h: ws.h });
-      fx += ws.w + 48;
+      const wfPill = pillByPhotoId.get(wf.id);
+      if (wfPill) {
+        const wps = sizes.get(wfPill.id)!;
+        const blockW = Math.max(ws.w, wps.w);
+        raw.push({ kind: "card", id: wfPill.id, rx: Math.round(fx + (blockW - wps.w) / 2), ry: Math.round(fy), w: wps.w, h: wps.h });
+        raw.push({ kind: "card", id: wf.id, rx: Math.round(fx + (blockW - ws.w) / 2), ry: Math.round(fy + wps.h + 24), w: ws.w, h: ws.h });
+        fx += blockW + 48;
+      } else {
+        raw.push({ kind: "card", id: wf.id, rx: Math.round(fx), ry: Math.round(fy), w: ws.w, h: ws.h });
+        fx += ws.w + 48;
+      }
     }
   }
 
@@ -256,11 +320,13 @@ function layoutDevicePod(
     return layoutConstellationPod(cards, sizes, wires);
   }
 
-  // Separate: accent link pill (centered above photo/browser), compact top items (blurb, photo, STL), and wide media (/browser, PDF).
+  // Separate: fused human pill+photo pairs, accent link pills, compact top items (blurb, photo, STL), and wide media (/browser, PDF).
+  const { pillByPhotoId, fusedPillIds } = findHumanPillPhotoPairs(cards, sizes, wires);
   const pills: Card[] = [];
   const topCompact: Card[] = [];
   const wideMedia: Card[] = [];
   for (const c of cards) {
+    if (fusedPillIds.has(c.id)) continue;
     const s = sizes.get(c.id)!;
     if (isShortPillOrLink(c, s) && cards.length >= 2) pills.push(c);
     else if (isWideMediaCard(c, s) && !isModel3dCard(c)) wideMedia.push(c);
@@ -298,19 +364,34 @@ function layoutDevicePod(
     for (const p of pills) topCompact.push(p);
   }
 
+  const placeItem = (c: Card, x: number, y: number): { w: number; h: number } => {
+    const s = sizes.get(c.id)!;
+    const fp = pillByPhotoId.get(c.id);
+    if (!fp) {
+      units.push({ kind: "card", id: c.id, rx: x, ry: y, w: s.w, h: s.h });
+      return s;
+    }
+    const ps = sizes.get(fp.id)!;
+    const bw = Math.max(s.w, ps.w);
+    units.push({ kind: "card", id: fp.id, rx: x + Math.round((bw - ps.w) / 2), ry: y, w: ps.w, h: ps.h });
+    units.push({ kind: "card", id: c.id, rx: x + Math.round((bw - s.w) / 2), ry: y + ps.h + 24, w: s.w, h: s.h });
+    return { w: bw, h: ps.h + 24 + s.h };
+  };
+
   if (topCompact.length > 0) {
     let tx = 0;
     let rowH = 0;
     for (const c of topCompact) {
-      const s = sizes.get(c.id)!;
-      if (tx > 0 && tx + s.w > 1120) {
+      const fp = pillByPhotoId.get(c.id);
+      const itemW = fp ? Math.max(sizes.get(c.id)!.w, sizes.get(fp.id)!.w) : sizes.get(c.id)!.w;
+      if (tx > 0 && tx + itemW > 1120) {
         tx = 0;
         curY += rowH + 36;
         rowH = 0;
       }
-      units.push({ kind: "card", id: c.id, rx: tx, ry: curY, w: s.w, h: s.h });
-      tx += s.w + 38;
-      rowH = Math.max(rowH, s.h);
+      const placed = placeItem(c, tx, curY);
+      tx += placed.w + 38;
+      rowH = Math.max(rowH, placed.h);
       maxW = Math.max(maxW, tx - 38);
     }
     curY += rowH + (wideMedia.length > 0 ? 44 : 0);
@@ -322,15 +403,16 @@ function layoutDevicePod(
     let wx = 0;
     let rowH = 0;
     for (const c of wideMedia) {
-      const s = sizes.get(c.id)!;
-      if (wx > 0 && wx + s.w > 1200) {
+      const fp = pillByPhotoId.get(c.id);
+      const itemW = fp ? Math.max(sizes.get(c.id)!.w, sizes.get(fp.id)!.w) : sizes.get(c.id)!.w;
+      if (wx > 0 && wx + itemW > 1200) {
         wx = 0;
         curY += rowH + 44;
         rowH = 0;
       }
-      units.push({ kind: "card", id: c.id, rx: wx, ry: curY, w: s.w, h: s.h });
-      wx += s.w + 44;
-      rowH = Math.max(rowH, s.h);
+      const placed = placeItem(c, wx, curY);
+      wx += placed.w + 44;
+      rowH = Math.max(rowH, placed.h);
       maxW = Math.max(maxW, wx - 44);
     }
     curY += rowH;
@@ -347,33 +429,38 @@ function layoutZoneInternal(
   zoneBoxes: Box[],
   headerCard: Card | null,
   sizes: Map<string, { w: number; h: number }>,
-): { units: PlacedUnit[]; w: number; h: number } {
+): { units: PlacedUnit[]; w: number; h: number; preservedIds: Set<string> } {
   const units: PlacedUnit[] = [];
+  const preservedIds = new Set<string>();
   let bodyTop = 0;
   let totalW = 0;
 
   if (headerCard) {
     const hs = sizes.get(headerCard.id)!;
     units.push({ kind: "card", id: headerCard.id, rx: 0, ry: 0, w: hs.w, h: hs.h });
-    bodyTop = hs.h + 110;
+    bodyTop = hs.h + 120;
     totalW = Math.max(totalW, hs.w);
   }
 
   const bodyCards = zoneCards.filter((c) => !headerCard || c.id !== headerCard.id);
   const topo = zone.topology ?? "auto";
 
-  // Preserve mode (or human radial constellation): keep relative (dx, dy) of cards intact, place boxes cleanly beside.
+  // Preserve mode (or any human-crafted radial constellation, even if AI wrote topology="constellation"):
+  // keep relative (dx, dy) of cards intact and place boxes cleanly beside.
   const humanCardCount = bodyCards.filter((c) => c.author === "user" && !c.meta?.textOrigin).length;
   const bodyIds = new Set(bodyCards.map((c) => c.id));
   const internalWires = doc.wires.filter((w) => bodyIds.has(w.fromId) && bodyIds.has(w.toId));
-  const autoPreserve =
-    topo === "auto" &&
+  const hasHumanConstellation =
     bodyCards.length >= 4 &&
-    humanCardCount >= Math.ceil(bodyCards.length * 0.7) &&
+    humanCardCount >= Math.max(4, Math.ceil(bodyCards.length * 0.6)) &&
     internalWires.length >= 3 &&
-    unitsAreNonOverlapping(bodyCards, sizes);
+    unitsAreNonOverlapping(bodyCards, sizes, -36);
 
-  if ((topo === "preserve" || autoPreserve) && bodyCards.length > 0 && unitsAreNonOverlapping(bodyCards, sizes)) {
+  if (
+    (topo === "preserve" || (hasHumanConstellation && topo !== "pods")) &&
+    bodyCards.length > 0 &&
+    unitsAreNonOverlapping(bodyCards, sizes, -36)
+  ) {
     const minX = Math.min(...bodyCards.map((c) => c.x));
     const minY = Math.min(...bodyCards.map((c) => c.y));
     let maxRight = 0;
@@ -383,6 +470,7 @@ function layoutZoneInternal(
       const rx = Math.round(c.x - minX);
       const ry = Math.round(bodyTop + (c.y - minY));
       units.push({ kind: "card", id: c.id, rx, ry, w: s.w, h: s.h });
+      preservedIds.add(c.id);
       maxRight = Math.max(maxRight, rx + s.w);
       maxBot = Math.max(maxBot, ry + s.h);
     }
@@ -393,7 +481,7 @@ function layoutZoneInternal(
       maxBot = Math.max(maxBot, bodyTop + b.h);
       bx += b.w + 96;
     }
-    return { units, w: Math.max(totalW, maxRight), h: Math.max(bodyTop, maxBot) };
+    return { units, w: Math.max(totalW, maxRight), h: Math.max(bodyTop, maxBot), preservedIds };
   }
 
   if (topo === "constellation" && bodyCards.length > 0) {
@@ -408,7 +496,7 @@ function layoutZoneInternal(
       maxBot = Math.max(maxBot, bodyTop + b.h);
       bx += b.w + 96;
     }
-    return { units, w: Math.max(totalW, maxRight), h: Math.max(bodyTop, maxBot) };
+    return { units, w: Math.max(totalW, maxRight), h: Math.max(bodyTop, maxBot), preservedIds };
   }
 
   // Group bodyCards into connected components (Device/Topic Pods) via wires + tight vertical pill-photo proximity.
@@ -475,8 +563,8 @@ function layoutZoneInternal(
     blocks.push({ units: [{ kind: "box", id: b.id, rx: 0, ry: 0, w: b.w, h: b.h }], w: b.w, h: b.h });
   }
 
-  // Arrange blocks in a compact 2-column (or 3-column for 5+ blocks) grid so every Island has balanced proportions
-  const cols = blocks.length <= 1 ? 1 : blocks.length <= 4 ? 2 : 3;
+  // Arrange blocks in a widescreen 3-column grid (1-2 for small zones) so every Island stays horizontal & scannable
+  const cols = blocks.length <= 1 ? 1 : blocks.length === 2 ? 2 : 3;
   const POD_GAP_X = 110;
   const POD_GAP_Y = 100;
   const colWidths = new Array<number>(cols).fill(0);
@@ -507,7 +595,7 @@ function layoutZoneInternal(
     curY += rowH + POD_GAP_Y;
   }
   const finalH = blocks.length > 0 ? curY - POD_GAP_Y : bodyTop;
-  return { units, w: Math.max(totalW, maxRight), h: Math.max(bodyTop, finalH) };
+  return { units, w: Math.max(totalW, maxRight), h: Math.max(bodyTop, finalH), preservedIds };
 }
 
 /**
@@ -537,11 +625,25 @@ export function applyArchipelagoLayout(
   const assignedCards = new Set<string>([askerId]);
   const assignedBoxes = new Set<string>();
 
-  // 1. Central Thesis Plaza cards
+  // 1. Central Thesis Plaza cards (unclip any giant display card whose fixed h is shorter than its wrapped lines)
   const centerCards: Card[] = [];
   for (const cid of spec.center ?? []) {
     const c = cardById.get(cid);
     if (!c || c.locked || assignedCards.has(c.id) || c.boxId) continue;
+    if ((c.meta?.textStyle?.size ?? 0) >= 32) {
+      const est = estimateVisualCardSize({
+        ...c,
+        meta: { ...(c.meta ?? {}), userResizedH: undefined, measuredH: undefined },
+      });
+      if (est.h > (c.h || 0)) {
+        c.h = est.h;
+        if (c.meta) {
+          delete c.meta.userResizedH;
+          delete c.meta.measuredH;
+        }
+        sizes.set(c.id, { w: est.w, h: est.h });
+      }
+    }
     assignedCards.add(c.id);
     keptCardIds.add(c.id);
     centerCards.push(c);
@@ -651,6 +753,20 @@ export function applyArchipelagoLayout(
       header = newBanner;
     }
 
+    // Auto-fit single-line section banners (both reused and newly minted) so titles stay on 1 crisp horizontal line
+    if (header && !header.locked) {
+      const cleanBanner = header.text.trim();
+      const hFont = header.meta?.textStyle?.size ?? 56;
+      if (!cleanBanner.includes("\n") && cleanBanner.length <= 52 && hFont >= 28) {
+        header.w = Math.min(1560, Math.max(header.w || 460, Math.ceil(cleanBanner.length * hFont * 0.64 + 112)));
+        header.h = Math.ceil(hFont * 1.35 + 56);
+        header.meta = { ...(header.meta ?? {}), userResized: true };
+        delete header.meta.userResizedH;
+        delete header.meta.measuredH;
+        sizes.set(header.id, { w: header.w, h: header.h });
+      }
+    }
+
     if (zCards.length === 0 && zBoxes.length === 0 && !header) return;
 
     let slot: CompassSlot =
@@ -742,14 +858,16 @@ export function applyArchipelagoLayout(
     islands.push({ slot: "center", units, w, h });
   }
 
+  const preservedCardIds = new Set<string>(centerCards.map((c) => c.id));
   for (const rz of resolvedZones) {
     const laid = layoutZoneInternal(doc, rz.spec, rz.cards, rz.boxes, rz.header, sizes);
+    for (const pid of laid.preservedIds) preservedCardIds.add(pid);
     islands.push({ slot: rz.slot, units: laid.units, w: laid.w, h: laid.h });
   }
 
   // 5. Place islands into the 3x3 2D Compass Matrix with wide negative-space boulevards
-  const BOULEVARD_X = 560;
-  const BOULEVARD_Y = 480;
+  const BOULEVARD_X = 640;
+  const BOULEVARD_Y = 420;
   const colW = [0, 0, 0];
   const rowH = [0, 0, 0];
   const gridCells = new Map<string, IslandLayout[]>();
@@ -804,6 +922,32 @@ export function applyArchipelagoLayout(
       }
       curY += isl.h + BOULEVARD_Y;
     }
+  }
+
+  // 6. Final zero-overlap de-collision pass across all top-level cards (keeps preserved human constellations locked)
+  const topCards = doc.cards.filter((c) => !c.boxId && !c.locked);
+  for (let pass = 0; pass < 16; pass++) {
+    let movedAny = false;
+    topCards.sort((a, b) => a.y - b.y || a.x - b.x);
+    for (let i = 0; i < topCards.length; i++) {
+      const a = topCards[i]!;
+      const sa = sizes.get(a.id) ?? estimateVisualCardSize(a);
+      for (let j = i + 1; j < topCards.length; j++) {
+        const b = topCards[j]!;
+        if (preservedCardIds.has(a.id) && preservedCardIds.has(b.id)) continue;
+        const sb = sizes.get(b.id) ?? estimateVisualCardSize(b);
+        if (!rectOverlaps(a.x, a.y, sa.w, sa.h, b.x, b.y, sb.w, sb.h, 16)) continue;
+        const mover = preservedCardIds.has(b.id) && !preservedCardIds.has(a.id) ? a : b;
+        const anchor = mover === b ? a : b;
+        const saAnchor = sizes.get(anchor.id) ?? estimateVisualCardSize(anchor);
+        const targetY = Math.round(anchor.y + saAnchor.h + 28);
+        if (mover.y < targetY) {
+          mover.y = targetY;
+          movedAny = true;
+        }
+      }
+    }
+    if (!movedAny) break;
   }
 
   return { keptCardIds };

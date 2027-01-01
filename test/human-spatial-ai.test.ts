@@ -567,4 +567,96 @@ describe("Human Spatial AI — Local File Ingestion & Cloud Runner Sync", () => 
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("addsOf emits >60 card moves (84) without truncating at 60 and captures selfMove for prompt card", () => {
+    const prompt = makeCard("c_ask", "/agy organize all", { x: -400, y: 8000 });
+    const beforeCards: Card[] = [prompt];
+    const afterCards: Card[] = [{ ...prompt, x: -250, y: 160, boxId: null }];
+    for (let i = 0; i < 84; i++) {
+      const c = makeCard(`c_m${i}`, `Item ${i}`, { x: 0, y: i * 140 });
+      beforeCards.push(c);
+      afterCards.push({ ...c, x: 100 + (i % 6) * 450, y: Math.floor(i / 6) * 260 });
+    }
+    const adds = addsOf(makeDoc(beforeCards), makeDoc(afterCards), undefined, true, prompt.id);
+    assert.equal(adds.moves?.length, 84, "all 84 moved cards preserved beyond 60");
+    assert.deepEqual(adds.selfMove, { x: -250, y: 160, boxId: null }, "prompt card reposition captured as selfMove");
+  });
+
+  it("applyArchipelagoLayout preserves human radial constellations even on topology=constellation, fuses human pill+photo pairs, auto-widens banners, and unclips display center cards", () => {
+    const thesis = makeCard(
+      "c_thesis",
+      "This is the one amazing part of AI that nobody is really talking about much yet, the ability to advance medical technology for lower income populations",
+      {
+        x: 0,
+        y: 0,
+        w: 1600,
+        h: 523,
+        meta: { textStyle: { size: 92, bg: "solid" }, userResized: true, userResizedH: true, measuredH: 523 },
+      },
+    );
+    const asker = makeCard("c_ask", "/agy organize", { x: 0, y: 4000 });
+    // Human radial constellation
+    const hub = makeCard("c_hub", "Nebulizer", { x: 826, y: -393, w: 491, h: 653 });
+    const s1 = makeCard("c_s1", "**Body.STL**\n[[file:assets/1111111111-body.stl]]", { x: 735, y: 488, w: 272, h: 134, meta: { attachments: [{ assetId: "1111111111-body.stl", name: "Body.STL", mimeType: "model/stl", sizeBytes: 100, kind: "model3d", createdAt: "2027-01-01T00:00:00Z" }] } });
+    const s2 = makeCard("c_s2", "**Ring.STL**\n[[file:assets/2222222222-ring.stl]]", { x: 1203, y: 320, w: 272, h: 134, meta: { attachments: [{ assetId: "2222222222-ring.stl", name: "Ring.STL", mimeType: "model/stl", sizeBytes: 100, kind: "model3d", createdAt: "2027-01-01T00:00:00Z" }] } });
+    const s3 = makeCard("c_s3", "**Inlet.STL**\n[[file:assets/3333333333-inlet.stl]]", { x: 546, y: 779, w: 272, h: 134, meta: { attachments: [{ assetId: "3333333333-inlet.stl", name: "Inlet.STL", mimeType: "model/stl", sizeBytes: 100, kind: "model3d", createdAt: "2027-01-01T00:00:00Z" }] } });
+    const origDx1 = s1.x - hub.x;
+    const origDy1 = s1.y - hub.y;
+
+    // Human Glia pill + photo wired to AI STL pod
+    const gliaPill = makeCard("c_gpill", "https://github.com/Gliax", { x: -1346, y: 577, w: 273, h: 139, meta: { textStyle: { size: 52, bg: "solid", color: "#2563eb" } } });
+    const gliaPhoto = makeCard("c_gphoto", "**image.png**\n[[file:assets/4444444444-glia.png]]", { x: -1540, y: 720, w: 920, h: 530, meta: { attachments: [{ assetId: "4444444444-glia.png", name: "image.png", mimeType: "image/png", sizeBytes: 1000, kind: "image", createdAt: "2027-01-01T00:00:00Z" }] } });
+    const gliaAi = makeCard("c_gai", "**More from Glia**", { x: 0, y: 2000, w: 460, h: 140, author: "agent:ai" });
+    const gliaStl1 = makeCard("c_gstl1", "[[file:assets/5555555555-a.stl]]", { x: 0, y: 2200, w: 300, h: 250, author: "agent:ai", meta: { attachments: [{ assetId: "5555555555-a.stl", name: "a.stl", mimeType: "model/stl", sizeBytes: 100, kind: "model3d", createdAt: "2027-01-01T00:00:00Z" }] } });
+    const gliaStl2 = makeCard("c_gstl2", "[[file:assets/6666666666-b.stl]]", { x: 0, y: 2500, w: 300, h: 250, author: "agent:ai", meta: { attachments: [{ assetId: "6666666666-b.stl", name: "b.stl", mimeType: "model/stl", sizeBytes: 100, kind: "model3d", createdAt: "2027-01-01T00:00:00Z" }] } });
+
+    // Reused narrow 900px banner that previously wrapped onto 2 lines
+    const narrowBanner = makeCard("c_banner", "RESPIRATORY & NEONATAL CARE", { x: 0, y: 1000, w: 900, h: 98, author: "agent:ai", meta: { textStyle: { size: 56, weight: "bold", bg: "solid", fill: "#0f766e", color: "#ffffff" } } });
+    const respNote = makeCard("c_rnote", "**Open emergency ventilators**", { x: 0, y: 1200, w: 460, h: 120, author: "agent:ai" });
+
+    const doc = makeDoc(
+      [thesis, asker, hub, s1, s2, s3, gliaPill, gliaPhoto, gliaAi, gliaStl1, gliaStl2, narrowBanner, respNote],
+      [],
+      [
+        makeWire("w1", s1.id, hub.id, "context"),
+        makeWire("w2", s2.id, hub.id, "context"),
+        makeWire("w3", s3.id, hub.id, "context"),
+        makeWire("wg1", gliaPill.id, gliaPhoto.id, "context"),
+        makeWire("wg2", gliaPill.id, gliaAi.id, "context"),
+        makeWire("wg3", gliaAi.id, gliaStl1.id, "context"),
+        makeWire("wg4", gliaAi.id, gliaStl2.id, "context"),
+      ],
+    );
+
+    applyArchipelagoLayout(
+      doc,
+      {
+        center: [thesis.id],
+        zones: [
+          { title: "PROJECT FREEAIR", color: "#0284c7", slot: "north", topology: "constellation", cardIds: [hub.id, s1.id, s2.id, s3.id] },
+          { headerCardId: narrowBanner.id, slot: "east", topology: "pods", cardIds: [respNote.id] },
+          { title: "CLINICAL TOOLS", color: "#7c3aed", slot: "southwest", topology: "pods", cardIds: [gliaPill.id, gliaPhoto.id, gliaAi.id, gliaStl1.id, gliaStl2.id] },
+        ],
+      },
+      asker.id,
+      "agent:antigravity",
+    );
+
+    // 1. Human FreeAir radial constellation preserved even though AI passed topology="constellation"
+    assert.equal(s1.x - hub.x, origDx1, "human radial constellation preserved despite topology=constellation");
+    assert.equal(s1.y - hub.y, origDy1, "human radial constellation preserved despite topology=constellation");
+
+    // 2. Human Glia pill stays directly above Glia photo (not split apart by AI STLs)
+    const pillSz = estimateVisualCardSize(gliaPill);
+    const vGap = gliaPhoto.y - (gliaPill.y + pillSz.h);
+    assert.ok(vGap >= 16 && vGap <= 48, `Glia pill must stay directly above Glia photo, got vGap=${vGap}`);
+
+    // 3. Reused banner widened for single-line rendering and stands clear above respNote
+    assert.ok(narrowBanner.w > 900, `reused banner should widen for 1-line title, got w=${narrowBanner.w}`);
+    assert.ok(respNote.y >= narrowBanner.y + estimateVisualCardSize(narrowBanner).h + 20, "respNote clear of banner");
+
+    // 4. Giant display center thesis card unclipped
+    assert.ok(thesis.h > 523, `giant display thesis h should expand beyond clipped 523, got h=${thesis.h}`);
+    assert.equal(thesis.meta?.userResizedH, undefined, "userResizedH cleared on expanded display thesis");
+  });
 });
