@@ -25,7 +25,7 @@
 //   { t: "fail", tinkId, why }                    did not run, or did not finish, in one plain line
 // object -> runner: also { t: "runs", runs: [{ tinkId, sig, askedAt, s }] } whenever the asks change, and { t: "bye", why }.
 import { execFile, execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -37,6 +37,7 @@ import { parseCard } from "../engine/parser.js";
 import { computeCardTrust } from "../engine/hash.js";
 import { isTriggerDue } from "../engine/trigger.js";
 import { answerOps, safeDrawing, takeDrawings } from "../engine/answer.js";
+import { analyzeBoardDna } from "../engine/board-dna.js";
 import { sha256 } from "../engine/hash.js";
 import { decideRun, FIELD_ID_RE, fieldKey, RUNNER_HARNESSES, shellInputOf, textBase, trustShown, type RunnerKind, type RunnerPendingInfo, type RunnerTrust, type RunnerYesList } from "../engine/runner-gate.js";
 import { getHarnessAdapter, getHarnessCatalog, resolveSafeWorkspaceCwd, type HarnessToolEvent } from "../engine/harnesses.js";
@@ -478,6 +479,13 @@ export interface RunOut {
   lastRunAt: string;
   meta: Record<string, unknown>;
 }
+export interface RunUploadAsset {
+  assetId: string;
+  filePath: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+}
 export interface RunAdds {
   cards: Array<Record<string, unknown>>;
   boxes: Array<Record<string, unknown>>;
@@ -487,6 +495,7 @@ export interface RunAdds {
   deleteCardIds?: string[];
   deleteBoxIds?: string[];
   deleteWireIds?: string[];
+  uploadAssets?: RunUploadAsset[];
 }
 
 const META_BACK = ["shell", "receipt", "outputOrigin", "notice", "answerOnField", "conjure", "dissolved", "chatAiMode", "toolsNoticeShown", "lastInputSignature", "chatMessages"];
@@ -523,11 +532,82 @@ export function outOf(card: Card): RunOut {
   };
 }
 
-/** What a run added (and on trusted owner runs, moved/re-boxed/deleted) on the copy here. */
+function cardRichMeta(c: Card): Record<string, unknown> | undefined {
+  const m = c.meta;
+  if (!m) return undefined;
+  const out: Record<string, unknown> = {};
+  if (typeof m.sourceStepId === "string" && m.sourceStepId) out.sourceStepId = m.sourceStepId;
+  if (typeof m.sourceTurn === "number" && Number.isFinite(m.sourceTurn)) out.sourceTurn = m.sourceTurn;
+  if (typeof m.sourceModel === "string" && m.sourceModel) out.sourceModel = m.sourceModel;
+  if (typeof m.sourcePrompt === "string" && m.sourcePrompt) out.sourcePrompt = m.sourcePrompt;
+  if (m.role === "hero") out.role = "hero";
+  if (m.imageCardMode === "frameless" || m.imageCardMode === "card") out.imageCardMode = m.imageCardMode;
+  if (m.userResized === true) out.userResized = true;
+  if (m.userResizedH === true) out.userResizedH = true;
+  if (m.pinned === true) out.pinned = true;
+  if (m.textStyle && typeof m.textStyle === "object" && Object.keys(m.textStyle).length > 0) {
+    out.textStyle = m.textStyle;
+  }
+  if (Array.isArray(m.attachments) && m.attachments.length > 0) {
+    out.attachments = m.attachments.slice(0, 12).map((a) => ({
+      assetId: a.assetId,
+      name: a.name,
+      ...(a.originalName ? { originalName: a.originalName } : {}),
+      mimeType: a.mimeType,
+      sizeBytes: a.sizeBytes,
+      kind: a.kind,
+      ...(a.textExcerpt ? { textExcerpt: a.textExcerpt.slice(0, 2000) } : {}),
+      createdAt: a.createdAt,
+    }));
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** What a run added (and on trusted owner runs, moved/re-boxed/edited/deleted/attached) on the copy here. */
 export function addsOf(before: FieldDocument, after: FieldDocument, storeDir?: string, allowMutations = false, skipCardId?: string): RunAdds {
   const had = new Set([...before.cards.map((c) => c.id), ...before.boxes.map((b) => b.id), ...before.wires.map((w) => w.id)]);
+  const existingAssetIds = new Set<string>();
+  for (const bc of before.cards) {
+    for (const att of bc.meta?.attachments ?? []) existingAssetIds.add(att.assetId);
+  }
+  const uploadAssets: RunUploadAsset[] = [];
+  const seenUploads = new Set<string>();
+  const maybeQueueUpload = (assetId: string): boolean => {
+    if (!allowMutations || !storeDir || !/^[A-Za-z0-9_.-]+$/.test(assetId) || assetId.includes("..")) return false;
+    if (existingAssetIds.has(assetId)) return true;
+    if (seenUploads.has(assetId)) return true;
+    if (uploadAssets.length >= 20) return false;
+    try {
+      const filePath = path.join(storeDir, "assets", assetId);
+      if (!fs.existsSync(filePath)) return false;
+      const st = fs.statSync(filePath);
+      if (!st.isFile() || st.size <= 0 || st.size > 20 * 1024 * 1024) return false;
+      const buf = fs.readFileSync(filePath);
+      const hash = createHash("sha256").update(buf).digest("hex");
+      if (!assetId.startsWith(`${hash.slice(0, 10)}-`)) return false;
+      seenUploads.add(assetId);
+      uploadAssets.push({
+        assetId,
+        filePath,
+        mimeType: inferMimeType(assetId),
+        sizeBytes: buf.byteLength,
+        sha256: hash,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const cards = after.cards.filter((c) => !had.has(c.id)).slice(0, RUNNER_LIMITS.adds).map((c) => {
+    const uploadedSet = new Set<string>();
+    for (const att of c.meta?.attachments ?? []) {
+      if (maybeQueueUpload(att.assetId)) uploadedSet.add(att.assetId);
+    }
     const text = String(cut(c.text.replace(/\[\[file:assets\/([^\]]*)\]\]/g, (_m, assetId: string) => {
+      if (maybeQueueUpload(assetId)) {
+        uploadedSet.add(assetId);
+        return `[[file:assets/${assetId}]]`;
+      }
       if (storeDir && /^[A-Za-z0-9_.-]+$/.test(assetId)) {
         try {
           const p = path.join(storeDir, "assets", assetId);
@@ -542,11 +622,17 @@ export function addsOf(before: FieldDocument, after: FieldDocument, storeDir?: s
       }
       return RUNNER_SAY.drawing;
     })));
+    const rich = cardRichMeta(c);
+    if (rich && Array.isArray(rich.attachments)) {
+      rich.attachments = (rich.attachments as Array<{ assetId: string }>).filter((a) => uploadedSet.has(a.assetId) || existingAssetIds.has(a.assetId));
+      if ((rich.attachments as unknown[]).length === 0) delete rich.attachments;
+    }
     return {
       id: c.id,
       text,
       x: c.x, y: c.y, w: c.w, h: c.h, color: c.color, boxId: c.boxId,
       ...(c.meta?.role === "hero" ? { role: "hero" as const } : {}),
+      ...(rich && Object.keys(rich).length > 0 ? { meta: rich } : {}),
     };
   });
   const boxes = after.boxes.filter((b) => !had.has(b.id)).slice(0, RUNNER_LIMITS.adds).map((b) => ({ id: b.id, title: b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color, ...(b.border ? { border: b.border } : {}) }));
@@ -561,8 +647,32 @@ export function addsOf(before: FieldDocument, after: FieldDocument, storeDir?: s
     if (prev.id === skipCardId || prev.locked) continue;
     const cur = afterCards.get(prev.id);
     if (!cur) { deleteCardIds.push(prev.id); continue; }
-    if (cur.x !== prev.x || cur.y !== prev.y || cur.w !== prev.w || cur.h !== prev.h || (cur.boxId ?? null) !== (prev.boxId ?? null) || cur.color !== prev.color) {
-      moves.push({ id: cur.id, x: cur.x, y: cur.y, w: cur.w, h: cur.h, boxId: cur.boxId ?? null, ...(cur.color ? { color: cur.color } : {}) });
+    const prevMeta = cardRichMeta(prev);
+    const curMeta = cardRichMeta(cur);
+    const metaChanged = JSON.stringify(prevMeta ?? null) !== JSON.stringify(curMeta ?? null);
+    const textChanged = cur.text !== prev.text;
+    if (
+      cur.x !== prev.x ||
+      cur.y !== prev.y ||
+      cur.w !== prev.w ||
+      cur.h !== prev.h ||
+      (cur.boxId ?? null) !== (prev.boxId ?? null) ||
+      cur.color !== prev.color ||
+      textChanged ||
+      metaChanged
+    ) {
+      for (const att of cur.meta?.attachments ?? []) maybeQueueUpload(att.assetId);
+      moves.push({
+        id: cur.id,
+        x: cur.x,
+        y: cur.y,
+        w: cur.w,
+        h: cur.h,
+        boxId: cur.boxId ?? null,
+        ...(cur.color ? { color: cur.color } : {}),
+        ...(textChanged ? { text: String(cut(cur.text)) } : {}),
+        ...(metaChanged && curMeta ? { meta: curMeta } : {}),
+      });
     }
   }
   const boxMoves: Array<Record<string, unknown>> = [];
@@ -585,6 +695,7 @@ export function addsOf(before: FieldDocument, after: FieldDocument, storeDir?: s
     ...(deleteCardIds.length ? { deleteCardIds: deleteCardIds.slice(0, RUNNER_LIMITS.adds) } : {}),
     ...(deleteBoxIds.length ? { deleteBoxIds: deleteBoxIds.slice(0, RUNNER_LIMITS.adds) } : {}),
     ...(deleteWireIds.length ? { deleteWireIds } : {}),
+    ...(uploadAssets.length ? { uploadAssets } : {}),
   };
 }
 
@@ -968,32 +1079,54 @@ export async function runTink(
   }
   fs.writeFileSync(path.join(storeDir, "fields", `${field}.field.json`), JSON.stringify(copy), { mode: 0o600 });
   // Write a clean, full-Field Markdown reference in cwd so agents with file tools (e.g. agy/claude)
-  // can read or grep every card on large Fields that exceed the inline prompt budget.
+  // can read or grep every card (plus coordinates, styles, attachments, and wires) on large Fields.
   try {
     const boxMap = new Map(copy.boxes.map((b) => [b.id, b.title || b.id]));
     const grouped = new Map<string, Card[]>();
     for (const c of copy.cards) {
       if (c.id === tinkId || c.id.startsWith("card_linked_")) continue;
-      const key = c.boxId && boxMap.has(c.boxId) ? boxMap.get(c.boxId)! : "(Ungrouped)";
+      const key = c.boxId && boxMap.has(c.boxId) ? `${boxMap.get(c.boxId)!} [${c.boxId}]` : "(Ungrouped)";
       const list = grouped.get(key) ?? [];
       list.push(c);
       grouped.set(key, list);
     }
-    const md: string[] = [`# Field Context: ${copy.title || field} (${copy.cards.length} cards, ${copy.boxes.length} boxes)\n`];
+    const md: string[] = [`# Field Context: ${copy.title || field} (${copy.cards.length} cards, ${copy.boxes.length} boxes, ${copy.wires.length} wires)\n`];
+    const dna = analyzeBoardDna(copy, tinkId);
+    if (dna) md.push(dna, "");
     for (const [group, list] of grouped) {
       md.push(`## ${group} (${list.length} cards)\n`);
       for (const c of list) {
         const cleanText = c.text.replace(/\[\[file:assets\/([^\]]+)\]\]/g, (_m, aid: string) =>
           IMG_EXT_RE.test(aid) ? `[Image: .field/assets/${aid}]` : `[Attachment: .field/assets/${aid}]`,
         );
+        const metaBits: string[] = [
+          `pos=(${Math.round(c.x)}, ${Math.round(c.y)})`,
+          `size=${Math.round(c.w)}x${Math.round(c.h)}`,
+          `author=${c.author}`,
+        ];
+        if (c.boxId) metaBits.push(`box=${c.boxId}`);
+        if (c.color && c.color !== "paper") metaBits.push(`color=${c.color}`);
+        if (c.meta?.textStyle) metaBits.push(`textStyle=${JSON.stringify(c.meta.textStyle)}`);
+        if (c.meta?.imageCardMode) metaBits.push(`frame=${c.meta.imageCardMode}`);
+        if (c.meta?.attachments?.length) {
+          metaBits.push(`files=[${c.meta.attachments.map((a) => `${a.originalName || a.name} (${a.kind})`).join(", ")}]`);
+        }
         const attParts: string[] = [];
         for (const att of c.meta?.attachments ?? []) {
           if (att.textExcerpt) {
             attParts.push(`\n#### Attachment: ${att.name}\n${att.textExcerpt.slice(0, 60_000)}`);
           }
         }
-        md.push(`### ${c.id}\n${cleanText.trim()}${attParts.join("")}\n`);
+        md.push(`### ${c.id} · ${metaBits.join(" · ")}\n${cleanText.trim()}${attParts.join("")}\n`);
       }
+    }
+    if (copy.wires.length > 0) {
+      md.push(`## Wires (${copy.wires.length})\n`);
+      for (const w of copy.wires.slice(0, 300)) {
+        const lbl = w.label ? `${w.kind}: ${w.label}` : w.kind;
+        md.push(`- ${w.id}: ${w.fromId} --[${lbl}]--> ${w.toId}`);
+      }
+      md.push("");
     }
     if (linkedSections.length > 0) {
       md.push("\n---\n# Linked Thoughts (Authenticated Live Context)\n", ...linkedSections);
@@ -1083,15 +1216,27 @@ export function runnerCopy(doc: FieldDocument, field: string, tinkId: string): F
 
 /**
  * The copy a run by trust uses: the Field as the service gave it, authors and all (decision: full AI tools in
- * trusted mode). Still paused, the Tink's outgoing wires off, and nothing of what was stored on the Tink.
+ * trusted mode). Still paused, downstream runnable outgoing wires off, and nothing of what was stored on the Tink.
+ * Passive pointing wires (from this Tink to a Box or non-actionable note/media/data card) are preserved so the
+ * engine can resolve what the owner pointed the prompt at.
  */
 export function trustedCopy(doc: FieldDocument, field: string, tinkId: string): FieldDocument {
+  const boxIds = new Set(doc.boxes.map((b) => b.id));
+  const cardById = new Map(doc.cards.map((c) => [c.id, c]));
+  const keepWire = (w: FieldDocument["wires"][number]): boolean => {
+    if (w.fromId !== tinkId) return true;
+    if (boxIds.has(w.toId)) return true;
+    const target = cardById.get(w.toId);
+    if (!target) return false;
+    const k = parseCard(target.text).kind;
+    return k === "idea" || k === "data" || k === "result";
+  };
   return {
     ...doc,
     name: field,
     autoDispatchPaused: true,
     cards: doc.cards.map((c) => (c.id === tinkId ? { ...c, author: "user" as Card["author"], meta: targetMeta(c), status: "idle" as Card["status"], lastOutput: null, lastError: null } : c)),
-    wires: doc.wires.filter((w) => w.fromId !== tinkId),
+    wires: doc.wires.filter(keepWire),
   };
 }
 
@@ -1381,7 +1526,32 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
           if (last && last.role === "assistant") last.text = processed;
         }
       }
-      let msg = JSON.stringify({ t: "done", tinkId: a.tinkId, out, adds });
+      // Upload any real local assets (images, PDFs, 3D STLs, SVGs) attached by a trusted run before sending `{ t: "done" }`.
+      const { uploadAssets, ...wireAdds } = adds;
+      if (Array.isArray(uploadAssets) && uploadAssets.length > 0 && c.handle === cl.handle && typeof fetch === "function") {
+        for (const asset of uploadAssets) {
+          try {
+            const bytes = fs.readFileSync(asset.filePath);
+            const upUrl = `${cl.api}/api/live/${encodeURIComponent(c.handle)}/${encodeURIComponent(c.field)}/runner/file/${encodeURIComponent(asset.assetId)}`;
+            const upRes = await fetch(upUrl, {
+              method: "PUT",
+              headers: {
+                authorization: `Bearer ${f.token}`,
+                "content-type": asset.mimeType,
+                "x-sha256": asset.sha256,
+              },
+              body: new Uint8Array(bytes),
+              signal: AbortSignal.timeout(30_000),
+            });
+            if (!upRes.ok) {
+              log(`${c.field}/${a.tinkId}: asset upload ${asset.assetId} returned ${upRes.status}`);
+            }
+          } catch (upErr) {
+            log(`${c.field}/${a.tinkId}: asset upload ${asset.assetId} failed: ${upErr instanceof Error ? upErr.message : String(upErr)}`);
+          }
+        }
+      }
+      let msg = JSON.stringify({ t: "done", tinkId: a.tinkId, out, adds: wireAdds });
       if (Buffer.byteLength(msg) > RUNNER_LIMITS.messageBytes) {
         // Too big for one message: the output is cut further and the answer's Tinks are left out.
         out.lastOutput = typeof out.lastOutput === "string" ? out.lastOutput.slice(0, 20_000) + RUNNER_SAY.cut(20_000) : null;
@@ -1390,6 +1560,14 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       }
       const r = await ask(c, JSON.parse(msg), `done:${a.tinkId}`);
       log(`${c.field}/${a.tinkId}: ${out.status}${r && r.t === "no" ? ` (not kept: ${String(r.why)})` : ""}`);
+      // Immediately trigger background /browser screenshot capture if the run added or edited any /browser cards.
+      const touchedBrowser = [...(wireAdds.cards ?? []), ...(wireAdds.moves ?? [])].some(
+        (x) => typeof x.text === "string" && /^\s*\/(?:browser|web)\s+https?:\/\//i.test(x.text),
+      );
+      if (touchedBrowser && r && r.t !== "no") {
+        shotScannedRevs.delete(`${c.handle}/${c.field}`);
+        void syncBrowserShots([{ handle: c.handle, field: c.field, rev: Date.now() }], cl, f);
+      }
     } catch (e) {
       const why = `The run did not finish on ${f.name}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);
       logged("did not finish");

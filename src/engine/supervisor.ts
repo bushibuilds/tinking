@@ -1,16 +1,23 @@
-import { LOCAL_MACHINE, PID, cwd as hostCwd, randomUUID, type ChildProcess } from "./host.js";
+import { LOCAL_MACHINE, PID, cwd as hostCwd, fs, path, randomUUID, type ChildProcess } from "./host.js";
 import {
   MAX_CONCURRENT_DISPATCHES,
   MAX_CRON_DISPATCHES_PER_EPOCH,
   MAX_WATCH_DISPATCHES_PER_EPOCH,
+  WIRE_KINDS,
 } from "../constants.js";
-import type {
-  AgentDispatchStep,
-  Card,
-  ChatMessage,
-  FieldDocument,
-  TriggerOrigin,
+import {
+  cleanTextStyle,
+  type AgentDispatchStep,
+  type AttachmentItem,
+  type Card,
+  type ChatMessage,
+  type FieldDocument,
+  type TextStyle,
+  type TriggerOrigin,
+  type WireKind,
 } from "../types.js";
+import { safeDrawing } from "./drawing.js";
+import { inferMimeType, storeAssetBuffer } from "./media.js";
 import { isSafeSessionId, resolveAgentConfig, resolveSafeWorkspaceCwd, type HarnessToolEvent } from "./harnesses.js";
 import { computeCardTrust, computeWireTrust, sha256 } from "./hash.js";
 import { parseCard } from "./parser.js";
@@ -34,10 +41,180 @@ import {
   withFieldLock,
   withFieldLockAsync,
 } from "./runtime.js";
-import { resolveFieldOverlaps } from "./spatial.js";
+import { recomputeBoxBounds, resolveFieldOverlaps } from "./spatial.js";
 import { newRunId, runEnds, runSaw, runStarts, sessionSaw, sessionSawCommand, sharedHarnessOf, sweepOldRuns } from "./run-sight.js";
 import { mediaLeftOutNotice, prepareAiMedia, sweepAiFiles, TOOLS_WITHHELD_NOTICE, type PreparedMedia } from "./ai-media.js";
 import { buildVoicePrompt } from "./voice-prompt.js";
+
+const MAX_INGEST_FILES = 16;
+const MAX_INGEST_BYTES = 15 * 1024 * 1024;
+const ALLOWED_INGEST_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".pdf", ".docx", ".stl", ".glb", ".gltf", ".obj", ".3mf"]);
+
+function looksLikeHtmlOrError(buf: Buffer): boolean {
+  const head = buf.subarray(0, Math.min(256, buf.byteLength)).toString("utf8").trimStart().toLowerCase();
+  return head.startsWith("<!doctype html") || head.startsWith("<html") || head.startsWith("<head") || head.startsWith("<?xml");
+}
+
+function pngRatio(buf: Buffer): number | undefined {
+  if (buf.byteLength < 24) return undefined;
+  const w = buf.readUInt32BE(16);
+  const h = buf.readUInt32BE(20);
+  return w > 0 && h > 0 ? Math.min(3, Math.max(0.2, h / w)) : undefined;
+}
+
+function jpegRatio(buf: Buffer): number | undefined {
+  let i = 2;
+  while (i + 8 < buf.byteLength) {
+    if (buf[i] !== 0xff) break;
+    const marker = buf[i + 1]!;
+    if (marker === 0xd8 || marker === 0xd9) { i += 2; continue; }
+    const len = buf.readUInt16BE(i + 2);
+    if (len < 2 || i + 2 + len > buf.byteLength) break;
+    if ((marker >= 0xc0 && marker <= 0xc3) || (marker >= 0xc5 && marker <= 0xc7) || (marker >= 0xc9 && marker <= 0xcb)) {
+      const h = buf.readUInt16BE(i + 5);
+      const w = buf.readUInt16BE(i + 7);
+      return w > 0 && h > 0 ? Math.min(3, Math.max(0.2, h / w)) : undefined;
+    }
+    i += 2 + len;
+  }
+  return undefined;
+}
+
+function validateIngestBytes(ext: string, buf: Buffer): { ok: true; buf: Buffer; ratio?: number } | { ok: false } {
+  if (buf.byteLength === 0 || buf.byteLength > MAX_INGEST_BYTES) return { ok: false };
+  if (ext === ".png") {
+    const ok = buf.byteLength >= 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a;
+    return ok ? { ok: true, buf, ratio: pngRatio(buf) } : { ok: false };
+  }
+  if (ext === ".jpg" || ext === ".jpeg") {
+    const ok = buf.byteLength >= 16 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+    return ok ? { ok: true, buf, ratio: jpegRatio(buf) } : { ok: false };
+  }
+  if (ext === ".webp") {
+    const ok = buf.byteLength >= 16 && buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP";
+    return ok ? { ok: true, buf } : { ok: false };
+  }
+  if (ext === ".gif") {
+    const sig = buf.subarray(0, 6).toString("ascii");
+    return sig === "GIF87a" || sig === "GIF89a" ? { ok: true, buf } : { ok: false };
+  }
+  if (ext === ".svg") {
+    const clean = safeDrawing(buf.toString("utf8"));
+    return clean ? { ok: true, buf: Buffer.from(clean, "utf8") } : { ok: false };
+  }
+  if (ext === ".pdf") {
+    return buf.byteLength >= 16 && buf.subarray(0, 5).toString("ascii") === "%PDF-" ? { ok: true, buf } : { ok: false };
+  }
+  if (ext === ".docx" || ext === ".3mf") {
+    return buf.byteLength >= 32 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04 ? { ok: true, buf } : { ok: false };
+  }
+  if (ext === ".glb") {
+    return buf.byteLength >= 12 && buf.subarray(0, 4).toString("ascii") === "glTF" ? { ok: true, buf } : { ok: false };
+  }
+  if (ext === ".gltf") {
+    if (looksLikeHtmlOrError(buf)) return { ok: false };
+    try {
+      const parsed = JSON.parse(buf.toString("utf8")) as Record<string, unknown>;
+      return parsed && typeof parsed === "object" && "asset" in parsed ? { ok: true, buf } : { ok: false };
+    } catch {
+      return { ok: false };
+    }
+  }
+  if (ext === ".stl") {
+    if (looksLikeHtmlOrError(buf)) return { ok: false };
+    // Binary STL: 80-byte header + uint32 triangle count + 50 bytes per triangle
+    if (buf.byteLength >= 84) {
+      const triCount = buf.readUInt32LE(80);
+      if (triCount > 0 && 84 + triCount * 50 === buf.byteLength) return { ok: true, buf };
+    }
+    // ASCII STL: starts with "solid" and contains facet/vertex geometry
+    const sample = buf.subarray(0, Math.min(4096, buf.byteLength)).toString("utf8");
+    if (/^\s*solid\b/i.test(sample) && /\bfacet\s+normal\b/i.test(sample) && /\bvertex\b/i.test(sample)) {
+      return { ok: true, buf };
+    }
+    return { ok: false };
+  }
+  if (ext === ".obj") {
+    if (looksLikeHtmlOrError(buf)) return { ok: false };
+    const sample = buf.subarray(0, Math.min(4096, buf.byteLength)).toString("utf8");
+    return /^v\s+-?\d/m.test(sample) ? { ok: true, buf } : { ok: false };
+  }
+  return { ok: false };
+}
+
+/**
+ * Resolves `[[attach:relative/path.ext]]` tokens emitted by a trusted `[mode=auto]` agent run.
+ * Strictly confined inside `fs.realpathSync(jobCwd)`, validates binary headers (rejecting HTML
+ * 404 pages masquerading as `.stl`/`.png`/`.pdf`), stores valid files in `dataDir/assets/`, and
+ * replaces tokens with `[[file:assets/<assetId>]]`.
+ */
+export function ingestLocalAgentFiles(
+  text: string,
+  jobCwd: string,
+  dataDir: string,
+  allowLocal: boolean,
+): { text: string; attachments: Map<string, AttachmentItem>; ratios: Record<string, number> } {
+  const attachments = new Map<string, AttachmentItem>();
+  const ratios: Record<string, number> = {};
+  if (!allowLocal || !text.includes("[[attach:")) {
+    return { text, attachments, ratios };
+  }
+  let realCwd: string;
+  try {
+    realCwd = fs.realpathSync(jobCwd);
+  } catch {
+    return { text, attachments, ratios };
+  }
+  const cache = new Map<string, { assetId: string; ratio?: number } | null>();
+  const out = text.replace(/\[\[attach:([^\]]{1,260})\]\]/g, (_full, rawRel: string) => {
+    const rel = rawRel.trim().replace(/^\.\//, "");
+    if (!rel || rel.startsWith("/") || rel.startsWith("~") || rel.includes("\0") || rel.split(/[\\/]/).includes("..")) {
+      return "";
+    }
+    if (cache.has(rel)) {
+      const hit = cache.get(rel);
+      return hit ? `[[file:assets/${hit.assetId}]]` : "";
+    }
+    if (attachments.size >= MAX_INGEST_FILES) {
+      cache.set(rel, null);
+      return "";
+    }
+    const ext = path.extname(rel).toLowerCase();
+    if (!ALLOWED_INGEST_EXTS.has(ext)) {
+      cache.set(rel, null);
+      return "";
+    }
+    try {
+      const candidate = path.resolve(realCwd, rel);
+      const resolved = fs.realpathSync(candidate);
+      if (resolved !== realCwd && !resolved.startsWith(realCwd + path.sep)) {
+        cache.set(rel, null);
+        return "";
+      }
+      const st = fs.statSync(resolved);
+      if (!st.isFile() || st.size <= 0 || st.size > MAX_INGEST_BYTES) {
+        cache.set(rel, null);
+        return "";
+      }
+      const rawBuf = fs.readFileSync(resolved);
+      const checked = validateIngestBytes(ext, rawBuf);
+      if (!checked.ok) {
+        cache.set(rel, null);
+        return "";
+      }
+      const baseName = path.basename(resolved);
+      const att = storeAssetBuffer(dataDir, baseName, inferMimeType(baseName), checked.buf);
+      attachments.set(att.assetId, att);
+      if (checked.ratio !== undefined) ratios[att.assetId] = checked.ratio;
+      cache.set(rel, { assetId: att.assetId, ratio: checked.ratio });
+      return `[[file:assets/${att.assetId}]]`;
+    } catch {
+      cache.set(rel, null);
+      return "";
+    }
+  });
+  return { text: out, attachments, ratios };
+}
 
 /**
  * The message a chat Tink answers: the last one the person typed here. A message that came with a
@@ -598,11 +775,12 @@ export class DispatchSupervisor {
           : `[Field Interaction Tools]\n` +
             `You have live access to this Tinking Field (field: "${job.fieldName}") via the tinking MCP tools ` +
             `(\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`). ` +
-            `Whenever the person asks you to add, map, build, arrange, clean up, organize, wire, or attach items or images on the Field, ` +
-            `actually do it directly on field "${job.fieldName}". To move, re-box, delete duplicates/clutter, or tidy existing cards on THIS Field (works on both local and cloud Fields even if MCP is out of sync), emit a <field-ops> JSON block in your reply: ` +
-            `<field-ops>{"boxes":[{"id":"box_new1","title":"Section","color":"sky"}],"moves":[{"id":"card_xxx","boxId":"box_new1"}],"deleteCardIds":["card_dup1"],"deleteBoxIds":["box_old"],"tidy":true}</field-ops>. ` +
-            `You can also use MCP tools (\`field_batch\`, \`field_tidy\`, \`field_add_link\`) when your MCP view matches this Field. ` +
-            `Never overwrite or delete your own running Tink ("${job.cardId}"). What you place with these tools is already on the Field: do not repeat or describe it in your reply.` +
+            `If \`field-context.md\` exists in your working directory, it holds the complete text, coordinates (x, y, w×h), styles, attachments, and wires of every card on this Field — read it directly if you need full board details. ` +
+            `Whenever the person asks you to add, map, build, arrange, clean up, organize, wire, or attach items or media on the Field, ` +
+            `actually do it directly on field "${job.fieldName}". To move, edit, style, unbox, wire, delete clutter, or attach downloaded files to EXISTING cards on THIS Field (works on both local and cloud Fields), emit a <field-ops> JSON block in your reply:\n` +
+            `<field-ops>{"boxes":[{"id":"box_new1","title":"Section","color":"sky"}],"moves":[{"id":"card_xxx","boxId":null,"x":1200,"y":4200,"w":420}],"edits":[{"id":"card_yyy","text":"Updated text","textStyle":{"size":48,"bg":"solid","fill":"#2563eb","color":"#ffffff"},"imageCardMode":"frameless","attach":"downloads/photo.jpg"}],"wires":[{"fromId":"card_a","toId":"card_b","kind":"context","label":"part of"}],"deleteCardIds":["card_dup1"],"deleteBoxIds":["box_old"]}</field-ops>\n` +
+            `And for NEW visual cards, emit Tink blocks right alongside <field-ops> (using \`[layout=vignettes]\` or \`[layout=constellation]\`, display styles \`[size=48 bg=solid fill=#2563eb ink=#ffffff]\`, live web windows \`/browser https://...\` with \`[w=920 h=600]\`, and real downloaded files \`[[attach:downloads/file.stl]]\` / \`[[attach:downloads/photo.jpg]]\`). ` +
+            `NEVER overwrite, move, or delete your own running Tink ("${job.cardId}") or untouched human cards. What you place is already on the Field: do not write a narration sticky note explaining what you did.` +
             (subgraph.scope && subgraph.scope.mode !== "field" ? ` You read only what is shown to you here; \`field_read\` shows the same.` : "");
 
         if (isChat) {
@@ -655,7 +833,8 @@ export class DispatchSupervisor {
                 '- To add Tinks to THIS Thought when asked: wrap them in <tinks>...</tinks> (separate cards with --- on its own line). To put new Tinks inside an existing Box, head them with `=== Exact Existing Box Title`. Wire new Tinks to existing card IDs (`-> card_xxx: label`) so they land right next to the cards they connect to.\n' +
                 '- To create a BRAND-NEW Thought: wrap its Tinks in <new-field title="Title Here" backdrop="#0b1020">...</new-field> (backdrop is optional: any #rrggbb hex or preset). To append to another Thought: <to-field field="f-xxxxx">...</to-field>.\n' +
                 '- NEVER output raw ```mermaid code blocks — Tinking IS a spatial creative canvas! Use its full visual & interactive palette:\n' +
-                '  • Spatial layouts (put on line 1): `[layout=hub]` (central hero card with radiating Boxes — ideal for concept/product overviews & mind maps), `[layout=grid]` (balanced 2x2 / 3x2 board), `[layout=flow]` (left-to-right pipelines), `[layout=layers]` (horizontal swimlanes stacked top-to-bottom), or `[layout=timeline]` (horizontal milestone spine).\n' +
+                '  • Spatial layouts (put on line 1): `[layout=vignettes]` (open-air unboxed editorial galleries with bold display headlines — best when matching freeform human boards), `[layout=constellation]` (central hero visual + title pill + radial satellites wired in), `[layout=hub]` (central hero card with radiating Boxes), `[layout=grid]`, `[layout=flow]`, `[layout=layers]`, or `[layout=timeline]`.\n' +
+                '  • Display Typography & Media: `[size=48 bg=solid fill=#2563eb ink=#ffffff]` for headline/link pills, `/browser https://...` with `[w=920 h=600]` for live web windows with screenshots, and `[[attach:downloads/file.ext]]` for real downloaded photos, PDFs, or 3D `.stl`/`.glb` models.\n' +
                 '  • Cover / Centerpiece: open with `[role=hero color=sky] **Title**` + crisp 1–2 line thesis (automatically becomes the Thought Anchor cover).\n' +
                 '  • Editorial Boxes: `=== Box Title [color=sky|lavender|sage|peach|butter line=solid|dashed|dotted fill=soft weight=medium corners=square]` — use `fill=soft` for key focal zones and `line=dashed` for open questions/blockers. Let the Box carry the section color; use card `[color=...]` selectively for callouts/focal points rather than painting every card the same color as its Box.\n' +
                 '  • Bespoke `<svg>` Visuals: you can embed clean inline `<svg viewBox="0 0 360 220">...</svg>` diagrams, concentric rings, charts, or visual emblems directly inside a Tink (with a short caption) to make the Field visually unforgettable.\n' +
@@ -969,9 +1148,12 @@ export class DispatchSupervisor {
           const durationMs = result.durationMs ?? Date.now() - started;
           const fieldOpsMatch = result.output.match(/<field-ops>([\s\S]*?)<\/field-ops>/i);
           const fieldOpsRaw = fieldOpsMatch?.[1]?.trim() ?? null;
+          const strippedWithoutFieldOps = fieldOpsRaw
+            ? result.output.replace(/<field-ops>[\s\S]*?<\/field-ops>/gi, "").trim()
+            : result.output;
           let chatTinksBlock: string | null = null;
           let chatVisibleOutput = fieldOpsRaw
-            ? result.output.replace(/<field-ops>[\s\S]*?<\/field-ops>/gi, "").trim() || "Updated your Thought."
+            ? strippedWithoutFieldOps || "Updated your Thought."
             : result.output;
           if (prep.isChat) {
             const tm = chatVisibleOutput.match(/<tinks>([\s\S]*?)<\/tinks>/i);
@@ -1205,35 +1387,41 @@ export class DispatchSupervisor {
             retryCount,
           });
           const preCardIds = new Set(doc.cards.map((c) => c.id));
-          const hasExternalFieldTag = /<(?:new-field|to-field)\b/i.test(chatVisibleOutput);
-          if (!prep.isChat) {
-            if (!hasExternalFieldTag) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`);
-          } else if (chatTinksBlock) {
-            this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, chatTinksBlock);
-          }
-          // Smart local placement: on an existing board, place newly added unboxed cards near the existing
-          // cards they wire to (instead of scattering them far to the right edge of the canvas).
-          if (preCardIds.size > 1) {
-            const existingById = new Map(doc.cards.filter((c) => preCardIds.has(c.id)).map((c) => [c.id, c]));
-            const newUnboxed = doc.cards.filter((c) => !preCardIds.has(c.id) && !c.boxId);
-            for (const nc of newUnboxed) {
-              const linked = doc.wires
-                .filter((w) => (w.fromId === nc.id && existingById.has(w.toId)) || (w.toId === nc.id && existingById.has(w.fromId)))
-                .map((w) => existingById.get(w.fromId === nc.id ? w.toId : w.fromId)!)
-                .filter((t) => t.id !== job.cardId);
-              if (linked.length > 0) {
-                const anchor = linked[0]!;
-                nc.x = Math.round(anchor.x + (anchor.w || 280) + 48);
-                nc.y = Math.round(anchor.y);
-              }
-            }
-          }
           let wantTidy: "relayout" | "deoverlap" | null = null;
+          // Apply <field-ops> BEFORE layAnswer so deleted boxes / moved cards clear the canvas cleanly for new Tinks.
           if (fieldOpsRaw && this.allowExplicitMode) {
             try {
               const fops = JSON.parse(fieldOpsRaw) as {
                 boxes?: Array<{ id?: string; title?: string; color?: string; x?: number; y?: number; w?: number; h?: number }>;
-                moves?: Array<{ id?: string; boxId?: string | null; boxTitle?: string; x?: number; y?: number; w?: number; h?: number; color?: string }>;
+                moves?: Array<{
+                  id?: string;
+                  boxId?: string | null;
+                  boxTitle?: string;
+                  x?: number;
+                  y?: number;
+                  w?: number;
+                  h?: number;
+                  color?: string;
+                  text?: string;
+                  textStyle?: TextStyle | null;
+                  imageCardMode?: "frameless" | "card";
+                  attach?: string;
+                }>;
+                edits?: Array<{
+                  id?: string;
+                  text?: string;
+                  attach?: string;
+                  boxId?: string | null;
+                  boxTitle?: string;
+                  x?: number;
+                  y?: number;
+                  w?: number;
+                  h?: number;
+                  color?: string;
+                  textStyle?: TextStyle | null;
+                  imageCardMode?: "frameless" | "card";
+                }>;
+                wires?: Array<{ fromId?: string; toId?: string; kind?: string; label?: string }>;
                 deleteCardIds?: string[];
                 deleteBoxIds?: string[];
                 deleteWireIds?: string[];
@@ -1242,6 +1430,8 @@ export class DispatchSupervisor {
               const boxById = new Map(doc.boxes.map((b) => [b.id, b]));
               const boxIdByTitle = new Map(doc.boxes.map((b) => [(b.title || "").toLowerCase(), b.id]));
               const agentAuthor = `agent:${prep.resolved.harnessId}` as Card["author"];
+              const touchedBoxIds = new Set<string>();
+              const explicitCoordBoxIds = new Set<string>();
               if (Array.isArray(fops.boxes)) {
                 for (const b of fops.boxes.slice(0, 30)) {
                   if (!b || typeof b.title !== "string" || !b.title.trim()) continue;
@@ -1251,7 +1441,11 @@ export class DispatchSupervisor {
                   if (existing && !existing.locked) {
                     existing.title = title;
                     if (typeof b.color === "string") existing.color = b.color as Card["color"];
-                    existing.updatedAt = finishedAt;
+                    if (typeof b.x === "number" && Number.isFinite(b.x)) existing.x = b.x;
+                    if (typeof b.y === "number" && Number.isFinite(b.y)) existing.y = b.y;
+                    if (typeof b.w === "number" && Number.isFinite(b.w)) existing.w = b.w;
+                    if (typeof b.h === "number" && Number.isFinite(b.h)) existing.h = b.h;
+                    touchedBoxIds.add(id);
                   } else if (!existing) {
                     const nb = {
                       id,
@@ -1261,33 +1455,84 @@ export class DispatchSupervisor {
                       y: typeof b.y === "number" ? b.y : 80,
                       w: typeof b.w === "number" ? b.w : 320,
                       h: typeof b.h === "number" ? b.h : 240,
+                      locked: false,
                       author: agentAuthor,
-                      createdAt: finishedAt,
-                      updatedAt: finishedAt,
                     };
                     doc.boxes.push(nb);
                     boxById.set(id, nb);
+                    touchedBoxIds.add(id);
                   }
                   boxIdByTitle.set(title.toLowerCase(), id);
                 }
               }
-              if (Array.isArray(fops.moves)) {
-                const cardById = new Map(doc.cards.map((c) => [c.id, c]));
-                for (const mv of fops.moves.slice(0, 100)) {
-                  if (!mv || typeof mv.id !== "string" || mv.id === job.cardId) continue;
-                  const target = cardById.get(mv.id);
-                  if (!target || target.locked) continue;
-                  if (mv.boxId === null) target.boxId = null;
-                  else if (typeof mv.boxId === "string" && boxById.has(mv.boxId)) target.boxId = mv.boxId;
-                  else if (typeof mv.boxTitle === "string" && boxIdByTitle.has(mv.boxTitle.trim().toLowerCase())) {
-                    target.boxId = boxIdByTitle.get(mv.boxTitle.trim().toLowerCase())!;
+              const cardById = new Map(doc.cards.map((c) => [c.id, c]));
+              const applyCardOp = (op: NonNullable<typeof fops.moves>[number]) => {
+                if (!op || typeof op.id !== "string" || op.id === job.cardId) return;
+                const target = cardById.get(op.id);
+                if (!target || target.locked) return;
+                if (target.boxId) touchedBoxIds.add(target.boxId);
+                if (op.boxId === null) target.boxId = null;
+                else if (typeof op.boxId === "string" && boxById.has(op.boxId)) target.boxId = op.boxId;
+                else if (typeof op.boxTitle === "string" && boxIdByTitle.has(op.boxTitle.trim().toLowerCase())) {
+                  target.boxId = boxIdByTitle.get(op.boxTitle.trim().toLowerCase())!;
+                }
+                if (target.boxId) touchedBoxIds.add(target.boxId);
+                let hadExplicitPos = false;
+                if (typeof op.x === "number" && Number.isFinite(op.x)) { target.x = Math.round(op.x); hadExplicitPos = true; }
+                if (typeof op.y === "number" && Number.isFinite(op.y)) { target.y = Math.round(op.y); hadExplicitPos = true; }
+                if (hadExplicitPos && target.boxId) explicitCoordBoxIds.add(target.boxId);
+                if (hadExplicitPos) target.meta = { ...(target.meta ?? {}), pinned: true };
+                if (typeof op.w === "number" && Number.isFinite(op.w)) {
+                  target.w = Math.min(1600, Math.max(160, Math.round(op.w)));
+                  target.meta = { ...(target.meta ?? {}), userResized: true };
+                }
+                if (typeof op.h === "number" && Number.isFinite(op.h)) {
+                  target.h = Math.min(1400, Math.max(64, Math.round(op.h)));
+                  target.meta = { ...(target.meta ?? {}), userResizedH: true };
+                }
+                if (typeof op.color === "string") target.color = op.color as Card["color"];
+                if (typeof op.text === "string" && op.text.trim()) {
+                  const ingested = ingestLocalAgentFiles(op.text, job.cwd, this.store.getDataDir(), this.allowExplicitMode);
+                  target.text = ingested.text.slice(0, 60_000);
+                  if (ingested.attachments.size > 0) {
+                    const prevAtts = target.meta?.attachments ?? [];
+                    const prevIds = new Set(prevAtts.map((a) => a.assetId));
+                    const added = [...ingested.attachments.values()].filter((a) => !prevIds.has(a.assetId));
+                    target.meta = { ...(target.meta ?? {}), attachments: [...prevAtts, ...added] };
                   }
-                  if (typeof mv.x === "number" && Number.isFinite(mv.x)) target.x = mv.x;
-                  if (typeof mv.y === "number" && Number.isFinite(mv.y)) target.y = mv.y;
-                  if (typeof mv.w === "number" && Number.isFinite(mv.w)) target.w = mv.w;
-                  if (typeof mv.h === "number" && Number.isFinite(mv.h)) target.h = mv.h;
-                  if (typeof mv.color === "string") target.color = mv.color as Card["color"];
-                  target.updatedAt = finishedAt;
+                }
+                if (typeof op.attach === "string" && op.attach.trim()) {
+                  const ingested = ingestLocalAgentFiles(`[[attach:${op.attach.trim()}]]`, job.cwd, this.store.getDataDir(), this.allowExplicitMode);
+                  if (ingested.attachments.size > 0) {
+                    const added = [...ingested.attachments.values()];
+                    const prevAtts = target.meta?.attachments ?? [];
+                    const prevIds = new Set(prevAtts.map((a) => a.assetId));
+                    const merged = [...prevAtts, ...added.filter((a) => !prevIds.has(a.assetId))];
+                    target.meta = { ...(target.meta ?? {}), attachments: merged };
+                    if (ingested.text.trim() && !target.text.includes(ingested.text.trim())) {
+                      target.text = `${ingested.text.trim()}\n${target.text}`.trim();
+                    }
+                  }
+                }
+                if (op.textStyle === null) {
+                  if (target.meta) delete target.meta.textStyle;
+                } else if (op.textStyle && typeof op.textStyle === "object") {
+                  const cleaned = cleanTextStyle(op.textStyle);
+                  if (cleaned) target.meta = { ...(target.meta ?? {}), textStyle: cleaned };
+                }
+                if (op.imageCardMode === "frameless" || op.imageCardMode === "card") {
+                  target.meta = { ...(target.meta ?? {}), imageCardMode: op.imageCardMode };
+                }
+                target.updatedAt = finishedAt;
+              };
+              if (Array.isArray(fops.moves)) {
+                for (const mv of fops.moves.slice(0, 100)) {
+                  if (mv && typeof mv.id === "string" && mv.id !== job.cardId) applyCardOp(mv);
+                }
+              }
+              if (Array.isArray(fops.edits)) {
+                for (const ed of fops.edits.slice(0, 100)) {
+                  if (ed && typeof ed.id === "string" && ed.id !== job.cardId) applyCardOp(ed);
                 }
               }
               const delCards = new Set(
@@ -1302,6 +1547,9 @@ export class DispatchSupervisor {
                 (Array.isArray(fops.deleteWireIds) ? fops.deleteWireIds : []).filter((id): id is string => typeof id === "string"),
               );
               if (delCards.size > 0) {
+                for (const c of doc.cards) {
+                  if (!c.locked && delCards.has(c.id) && c.boxId) touchedBoxIds.add(c.boxId);
+                }
                 doc.cards = doc.cards.filter((c) => c.locked || !delCards.has(c.id));
               }
               if (delBoxes.size > 0) {
@@ -1313,11 +1561,37 @@ export class DispatchSupervisor {
               }
               const keptNodes = new Set([...doc.cards.map((c) => c.id), ...doc.boxes.map((b) => b.id)]);
               doc.wires = doc.wires.filter((w) => !delWires.has(w.id) && keptNodes.has(w.fromId) && keptNodes.has(w.toId));
-              // Tightly repack cards inside every unlocked Box so deleted/re-boxed cards never leave giant empty boxes.
+              if (Array.isArray(fops.wires)) {
+                const existingWireKeys = new Set(doc.wires.map((w) => `${w.fromId}>${w.toId}:${w.kind}`));
+                for (const nw of fops.wires.slice(0, 80)) {
+                  if (!nw || typeof nw.fromId !== "string" || typeof nw.toId !== "string") continue;
+                  if (nw.fromId === nw.toId || !keptNodes.has(nw.fromId) || !keptNodes.has(nw.toId)) continue;
+                  const kind: WireKind = typeof nw.kind === "string" && (WIRE_KINDS as readonly string[]).includes(nw.kind)
+                    ? (nw.kind as WireKind)
+                    : "context";
+                  const wk = `${nw.fromId}>${nw.toId}:${kind}`;
+                  if (existingWireKeys.has(wk)) continue;
+                  existingWireKeys.add(wk);
+                  doc.wires.push({
+                    id: `wire_${randomUUID().slice(0, 8)}`,
+                    fromId: nw.fromId,
+                    toId: nw.toId,
+                    kind,
+                    label: typeof nw.label === "string" ? nw.label.trim().slice(0, 80) : "",
+                    author: agentAuthor,
+                    armedHash: null,
+                  });
+                }
+              }
+              // Only refit Boxes that were actually modified; NEVER clobber untouched boxes or explicitly placed members!
               for (const b of doc.boxes) {
-                if (b.locked) continue;
+                if (b.locked || !touchedBoxIds.has(b.id)) continue;
                 const members = doc.cards.filter((c) => c.boxId === b.id && !c.locked);
                 if (members.length === 0) continue;
+                if (explicitCoordBoxIds.has(b.id) || members.some((m) => m.meta?.pinned)) {
+                  recomputeBoxBounds(doc, b.id);
+                  continue;
+                }
                 const cols = members.length >= 4 ? 2 : 1;
                 const padX = 28, padTop = 52, padBot = 28, gapX = 28, gapY = 28;
                 let cx = b.x + padX, cy = b.y + padTop, rowH = 0, col = 0, maxR = b.x + 280, maxB = b.y + 140;
@@ -1340,6 +1614,49 @@ export class DispatchSupervisor {
               else if (fops.tidy === "deoverlap") wantTidy = "deoverlap";
             } catch {
               // ignore malformed <field-ops> JSON
+            }
+          }
+          const hasExternalFieldTag = /<(?:new-field|to-field)\b/i.test(chatVisibleOutput);
+          const allowLocalFiles = this.allowExplicitMode;
+          if (!prep.isChat) {
+            if (!hasExternalFieldTag && (!fieldOpsRaw || strippedWithoutFieldOps.length > 0)) {
+              const ingested = ingestLocalAgentFiles(
+                typeof card.lastOutput === "string" ? card.lastOutput : "",
+                job.cwd,
+                this.store.getDataDir(),
+                allowLocalFiles,
+              );
+              if (ingested.attachments.size > 0 || ingested.text !== card.lastOutput) {
+                card.lastOutput = ingested.text;
+              }
+              this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, undefined, {
+                attachments: ingested.attachments,
+                ratios: ingested.ratios,
+              });
+            }
+          } else if (chatTinksBlock) {
+            const ingested = ingestLocalAgentFiles(chatTinksBlock, job.cwd, this.store.getDataDir(), allowLocalFiles);
+            this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, ingested.text, {
+              attachments: ingested.attachments,
+              ratios: ingested.ratios,
+            });
+          }
+          // Smart local placement: ONLY for a single unplaced unboxed sticky note wired to an existing card
+          // (never override multi-card visual layouts like vignettes/constellations or explicitly pinned cards).
+          if (preCardIds.size > 1) {
+            const existingById = new Map(doc.cards.filter((c) => preCardIds.has(c.id)).map((c) => [c.id, c]));
+            const newUnboxed = doc.cards.filter((c) => !preCardIds.has(c.id) && !c.boxId);
+            if (newUnboxed.length === 1 && !newUnboxed[0]!.meta?.pinned) {
+              const nc = newUnboxed[0]!;
+              const linked = doc.wires
+                .filter((w) => (w.fromId === nc.id && existingById.has(w.toId)) || (w.toId === nc.id && existingById.has(w.fromId)))
+                .map((w) => existingById.get(w.fromId === nc.id ? w.toId : w.fromId)!)
+                .filter((t) => t.id !== job.cardId && !t.boxId);
+              if (linked.length > 0) {
+                const anchor = linked[0]!;
+                nc.x = Math.round(anchor.x + (anchor.w || 280) + 48);
+                nc.y = Math.round(anchor.y);
+              }
             }
           }
           this.lastFinished.set(`${job.fieldName}:${job.cardId}`, JSON.parse(JSON.stringify(card)) as Card);

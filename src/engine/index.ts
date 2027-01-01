@@ -95,6 +95,7 @@ export {
   withFieldLockAsync,
   type FieldSearchResult,
 } from "./runtime.js";
+export { analyzeBoardDna } from "./board-dna.js";
 export {
   COMMANDS,
   closestCommand,
@@ -121,4 +122,4 @@ export {
   syncSingleCardBoxMembership,
   type SpatialRectItem,
 } from "./spatial.js";
-export { DispatchSupervisor } from "./supervisor.js";
+export { DispatchSupervisor, ingestLocalAgentFiles } from "./supervisor.js";

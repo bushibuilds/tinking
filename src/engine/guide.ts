@@ -34,7 +34,8 @@ Cards hold things. Wires pass things. Boxes group things. A slash on a card's fi
 ${commandRows()}
 
 - A card with no command is a note. It can hold checklists (\`- [ ]\`), links, files, and \`$...$\` / \`$$...$$\` LaTeX math.
-- Rich Tink slash commands (\`/portal <field>\`, \`/notes\`, \`/sketch\`, \`/voice\`, \`/3d\`, \`/cite <arxiv|doi|pubmed>\`, \`/pdf\`, \`/code <lang>\`, \`/math <latex>\`, \`/map <lat, lon>\`, \`/social <url>\`, \`/music <url>\`, \`/slides\`, \`/web <url>\`, \`/button <label>\` with its link on the next line) create visual cards without triggering AI runs. A card's \`style\` gives its words an overlay look (preset, bg, color) and a button its shape and fill.
+- Rich Tink slash commands (\`/browser <url>\` / \`/web <url>\`, \`/portal <field>\`, \`/notes\`, \`/sketch\`, \`/voice\`, \`/3d\`, \`/cite <arxiv|doi|pubmed>\`, \`/pdf\`, \`/code <lang>\`, \`/math <latex>\`, \`/map <lat, lon>\`, \`/social <url>\`, \`/music <url>\`, \`/slides\`, \`/button <label>\` with its link on the next line) create visual cards without triggering AI runs. A card's \`style\` (\`textStyle\`) gives its words an overlay look (size 10–96, preset, bg, fill, color, weight, align) and a button its shape and fill.
+- Match the Field's visual language: on freeform visual Fields, prefer open-air unboxed vignettes, bold display titles, full-scale \`/browser\` windows (~920x600), frameless photos, 3D \`.stl\` satellites, and radial constellations over cramming 10+ text blurbs into one giant Box.
 - Any other \`/word\` is a note and never runs. Do not invent commands. A role is an option: \`/ai [role=reviewer] ...\`.
 - Options go in brackets on the first line: \`[harness= model= effort= role= sees= session=]\`. Changing only options never starts a run.
 - \`/ask\` with numbered lines offers choices; with none, the person types an answer. Either way the answer flows on as the card's output.

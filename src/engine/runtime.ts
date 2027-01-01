@@ -122,6 +122,7 @@ import {
 } from "./spatial.js";
 import type { DispatchSupervisor } from "./supervisor.js";
 import { answerOps, drawingRatio, shouldDissolveAi, takeDrawings } from "./answer.js";
+import { analyzeBoardDna } from "./board-dna.js";
 import { COMMAND_KINDS, keptHome, originOf, publishedToDocument, type PublishedField } from "./published.js";
 
 function seedCardPlacement(
@@ -2015,30 +2016,23 @@ export function extractChatArtifact(raw: string, split = false): string[] {
 }
 
 export const ANSWER_IN_TINKS = __SITE__ ? "" : (
-  "Your reply is not shown as text. It is laid on the Field as cards beside the question, so write it as cards:\n" +
+  "Your reply is not shown as text. It is laid on the Field as cards, so design it the way a creative human lays out a visual board:\n" +
   "- Match the scale of what was asked. A greeting, short reply, direct answer, or single piece of writing is ONE plain card with no === box and no <svg> drawing.\n" +
-  "- One idea per card, in this Field's own voice and length. Put a line of --- between cards only when you have distinct ideas to separate.\n" +
-  "- Show what is better seen than read. When an idea is genuinely visual (a diagram, chart, scene, or before-and-after, never filler for a greeting or plain reply), a card can be more than words:\n" +
-  "  a drawing you make yourself: write the card as one <svg viewBox=...>...</svg> and it becomes a picture " +
-  "(plain shapes and a few words, no links, scripts or outside files; a caption may follow it);\n" +
-  "  a checklist (- [ ] lines), an equation (/math), code (/code lang), a place (/map lat, lon (Label));\n" +
-  "  a picture, video, page, post, song or paper from the web: its address alone on a line. Only an address " +
-  "shown to you here or one you found by searching in this run, never one from memory.\n" +
-  "  Where this Field speaks in pictures, answer in pictures. Words stay for what words say best.\n" +
-  "- Answer in the forms this Field already uses. A card that does something (/data, /compute, ?, /ask, /every, /ai) " +
-  "belongs only where the Field has them or the person asks; otherwise write notes.\n" +
-  "- Write only what the Field does not already say. Where a card shown here already says it, point to that card " +
-  "with a wire instead of saying it again.\n" +
-  "- To join a card to another, put a line under it: `<- id: why` draws a wire from that card into yours, " +
-  "`-> id: why` from yours to it. id is the id of a card shown here, or a number for the nth card of your reply.\n" +
-  "- `=== title` starts a box for the cards that follow.\n" +
-  "- Where a card stands says something, and so does its size. Left alone, your cards stand in a column to the right " +
-  "of the question. To place one, put a line under it: `@ right of id`, `@ below id`, `@ left of id` or `@ above id` " +
-  "(id as for wires, or `question` for the card that asked), or `@ x,y` for a spot in the numbers of the Layout below. " +
-  "Add `w 480` on the same line to set its width (`@ below id, w 480`; 160 to 900; a card is 248 wide unless you say). Cards in a row share one y, and leave 40 between cards. Use it the way a person arranging " +
-  "a board would: steps in a row left to right, a remark beside the card it is about, what belongs together close " +
-  "together, the main thing wider, a comparison side by side. Read the Layout first: follow the arrangement that " +
-  "is there, use the empty space, and never put a card on top of another.\n" +
+  "- MATCH THE BOARD DNA: Read `## Board DNA` below first. If the person works freeform on an open canvas with large display titles, `/browser` windows, frameless photos, 3D `.stl` models, and radial constellations, build in that SAME visual language — NEVER dump 10+ identical 300px text blurbs into one tall coffin Box.\n" +
+  "- One visual idea per card, separated by `---`. Never emit a leading meta-narration or apology sticky note (\"I reorganized the board below...\" / \"Here are the cards...\") — put the actual content directly on the canvas.\n" +
+  "- Use Tinking's full visual palette:\n" +
+  "  • Display Headlines & Accent Pills: put `[size=52 bg=solid fill=#2563eb ink=#ffffff]` or `[size=64 weight=bold]` on line 1 for crisp section headers and link pills (hex `#rrggbb` colors, `bg=solid|soft|outline`, `align=center`, `preset=classic|typewriter|strong|serif|neon|marker`).\n" +
+  "  • Live Web Windows: `/browser https://...` with `[w=920 h=600]` renders an interactive webpage with a live screenshot preview — vastly better than bare URL text for repos, docs, and project homepages. Only use URLs shown here or verified in this run, never invent URLs from memory.\n" +
+  "  • Real Files, Photos, PDFs & 3D Models (when you have shell/web tools in `[mode=auto]`): download REAL `.jpg`/`.png`/`.webp` photos, `.pdf` papers/manuals, or `.stl`/`.glb` 3D print files into `./downloads/` (verify each file is genuine binary data, never an HTML 404 page) and embed them with `[[attach:downloads/filename.ext]]` (use `[frame=off w=520]` for frameless hero photos, `[frame=off w=300]` for 3D `.stl` models, `[w=660 h=760]` for inline PDFs).\n" +
+  "  • Custom `<svg>` Diagrams: ONLY for genuine original schematics, architectures, or charts (plain shapes + crisp labels, no scripts/links). NEVER draw generic pastel 3-box `<svg>` placeholders when real `/browser` windows, real photos/STLs, or native Tinks say it better.\n" +
+  "  • Structured primitives: checklists (`- [ ]`), equations (`/math`), code (`/code lang`), places (`/map lat, lon (Label)`). Only add runnable cards (`/data`, `/compute`, `?`, `/ask`, `/every`, `/ai`) when the Field uses them or the person asks.\n" +
+  "- Spatial Layouts (optional first line before cards):\n" +
+  "  • `[layout=vignettes]` — open-air unboxed editorial gallery: each `=== Theme` becomes a bold floating display headline above its visual cards/media/browser windows with generous breathing room (NO giant wrapper box).\n" +
+  "  • `[layout=constellation]` — radial exploded-view anatomy: central `[role=hero]` visual/photo with a title pill above and satellite cards (`.stl`s, specs, `/browser`, docs) arrayed radially around it with wires (`<-` / `->`).\n" +
+  "  • `[layout=hub]` (hero + flanking Boxes), `[layout=grid]`, `[layout=flow]`, `[layout=layers]`, `[layout=timeline]`.\n" +
+  "- Wiring & Placement:\n" +
+  "  • `<- id: why` draws a wire from that card into yours; `-> id: why` from yours to it (`id` is an existing card id, a `[id=alias]` on one of your cards, or `1..N`). Point to existing cards instead of repeating them.\n" +
+  "  • `@ right of id`, `@ below id`, `@ left of id`, `@ above id`, or `@ x,y` (in Layout pixels from your card) plus `w 520` (160–1400) or `[w=920 h=600]`. Read `## Board DNA` open anchors and NEVER place unboxed cards inside existing Box rects or over the person's untouched cards.\n" +
   "Say nothing about tools, folders, this format, or what you are about to do.");
 
 export const LOCAL_ANSWER_IN_TINKS = __SITE__ ? "" : (
@@ -2384,7 +2378,55 @@ export function compileSubgraph(
     collectMedia(source, trusted, false, p.title);
   };
 
-  const scopeMode = resolveScopeMode(card, parsed, contextWires.length > 0);
+  let scopeMode = resolveScopeMode(card, parsed, contextWires.length > 0);
+  const extraDirectFromIds: string[] = [];
+  const extraPointingEdges: Array<{ fromId: string; toId: string; kind: string }> = [];
+  const hasExplicitSees = Boolean(parsed.agentSpec?.rawAttrs?.sees);
+  if (!hasExplicitSees && scopeMode === "none") {
+    const boxIdSet = new Set(doc.boxes.map((b) => b.id));
+    const cardById = new Map(doc.cards.map((c) => [c.id, c]));
+    const isPassiveTarget = (c: Card): boolean => {
+      if (ownAnswer(c)) return false;
+      const k = parseCard(c.text).kind;
+      return k === "idea" || k === "data" || k === "result";
+    };
+    for (const w of doc.wires) {
+      if (w.fromId === cardId && w.toId !== cardId) {
+        if (boxIdSet.has(w.toId)) {
+          extraDirectFromIds.push(w.toId);
+          extraPointingEdges.push({ fromId: w.fromId, toId: w.toId, kind: w.kind });
+        } else {
+          const target = cardById.get(w.toId);
+          if (target && isPassiveTarget(target)) {
+            extraDirectFromIds.push(target.id);
+            if (target.boxId && boxIdSet.has(target.boxId)) extraDirectFromIds.push(target.boxId);
+            extraPointingEdges.push({ fromId: w.fromId, toId: w.toId, kind: w.kind });
+          }
+        }
+      } else if (w.toId === cardId && (w.kind === "flow" || w.kind === "watch") && w.fromId !== cardId) {
+        if (boxIdSet.has(w.fromId)) {
+          extraDirectFromIds.push(w.fromId);
+          extraPointingEdges.push({ fromId: w.fromId, toId: w.toId, kind: w.kind });
+        } else {
+          const src = cardById.get(w.fromId);
+          if (src && !ownAnswer(src) && parseCard(src.text).kind === "idea") {
+            extraDirectFromIds.push(src.id);
+            extraPointingEdges.push({ fromId: w.fromId, toId: w.toId, kind: w.kind });
+          }
+        }
+      }
+    }
+    if (extraDirectFromIds.length > 0) {
+      scopeMode = "wired";
+    } else if (
+      doc.cards.length > 1 &&
+      /\b(?:lay\s+(?:these|them|this|it|all|everything)\s+out|re-?layout|re-?organize|organize\s+(?:these|them|this|the\s+(?:board|field|thought)|everything)|clean\s+up|tidy\s+(?:up|this|the)|arrange\s+(?:these|them|this)|group\s+(?:these|them)|sort\s+(?:these|them))\b/i.test(
+        activeTurn,
+      )
+    ) {
+      scopeMode = "field";
+    }
+  }
   const scopeEntries = (): number => {
     let n = 0;
     for (const e of trustedContext) if (!e.fromScope && !e.outputOnly) n++;
@@ -2398,8 +2440,9 @@ export function compileSubgraph(
     const { hits, edges } = collectWiredSubgraph(doc, cardId, {
       kindOf: (c) => parseCard(c.text).kind,
       transitive: scopeMode === "wired",
+      ...(extraDirectFromIds.length > 0 ? { extraDirectFromIds } : {}),
     });
-    wiredEdges = edges;
+    wiredEdges = extraPointingEdges.length > 0 ? [...extraPointingEdges, ...edges] : edges;
     for (const h of hits) {
       const b = h.viaBoxId ? boxMap.get(h.viaBoxId) : h.hop > 1 && h.card.boxId ? boxMap.get(h.card.boxId) : undefined;
       pushEntry(h.card, b ? boxName(b) : undefined, h.hop > 1);
@@ -2660,6 +2703,8 @@ export function compileSubgraph(
   if (!opts.localPrompt) {
     const layout = layoutSection(doc, card, [...trustedContext, ...untrustedNotes].filter((e) => !e.outputOnly).map((e) => e.sourceId));
     if (layout) sections.push(layout);
+    const dna = analyzeBoardDna(doc, card.id);
+    if (dna) sections.push(dna);
   }
 
   const promptEnvelope = sections.join("\n\n");
@@ -4654,7 +4699,13 @@ export class FieldStore {
    * An AI Tink's reply goes on the Field as Tinks (answer.ts); the Tink itself keeps only the question.
    * The Field is already loaded and locked; the caller saves.
    */
-  layAnswer(doc: FieldDocument, asker: Card, by: string, overrideOutput?: string): void {
+  layAnswer(
+    doc: FieldDocument,
+    asker: Card,
+    by: string,
+    overrideOutput?: string,
+    extra?: { attachments?: ReadonlyMap<string, AttachmentItem>; ratios?: Readonly<Record<string, number>> },
+  ): void {
     const rawOut = overrideOutput !== undefined ? overrideOutput : asker.lastOutput;
     if (typeof rawOut !== "string") return;
     // Always an agent's: nothing a model wrote may arrive as the person's own, already trusted.
@@ -4668,7 +4719,7 @@ export class FieldStore {
     }
     // A drawing in the reply becomes a picture file, and its Tink shows it.
     const pictures: AttachmentItem[] = [];
-    const ratios: Record<string, number> = {};
+    const ratios: Record<string, number> = { ...(extra?.ratios ?? {}) };
     const reply = takeDrawings(rawOut, (svg) => {
       try {
         const pic = storeAssetBuffer(this.dataDir, "drawing.svg", "image/svg+xml", new TextEncoder().encode(svg) as unknown as Buffer);
@@ -4680,7 +4731,10 @@ export class FieldStore {
       }
     });
     const dissolve = overrideOutput === undefined && shouldDissolveAi(doc, asker);
-    const ops = answerOps(doc, asker, reply, author, shown, pictures, ratios, { dissolve });
+    const ops = answerOps(doc, asker, reply, author, shown, pictures, ratios, {
+      dissolve,
+      ...(extra?.attachments ? { extraAttachments: extra.attachments } : {}),
+    });
     if (!ops) return;
     const hadWire = new Set(doc.wires.map((w) => w.id));
     this.applyBatch(doc, ops);

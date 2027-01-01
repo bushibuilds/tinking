@@ -25741,6 +25741,10 @@ function cleanProvenance(v2) {
   if (forkedFromField) out.forkedFromField = forkedFromField;
   return Object.keys(out).length ? out : void 0;
 }
+function isDarkBackdrop(color) {
+  const n2 = parseInt(color.slice(1), 16);
+  return (0.2126 * (n2 >> 16 & 255) + 0.7152 * (n2 >> 8 & 255) + 0.0722 * (n2 & 255)) / 255 < 0.42;
+}
 
 // src/engine/spatial.ts
 var COLLAPSED_BOX_W = 280;
@@ -27000,40 +27004,63 @@ function safeDrawing(svg) {
 var MAX_TINKS = 36;
 var NEXT = /^\s*-{3,}\s*$/;
 var VALID_COLORS = new Set(CARD_COLORS);
-var VALID_LAYOUTS = /* @__PURE__ */ new Set(["auto", "flow", "grid", "layers", "hub", "timeline"]);
+var VALID_LAYOUTS = /* @__PURE__ */ new Set(["auto", "flow", "grid", "layers", "hub", "timeline", "constellation", "vignettes"]);
 var VALID_LINES = /* @__PURE__ */ new Set(["solid", "dashed", "dotted", "none"]);
 var VALID_WEIGHTS = /* @__PURE__ */ new Set(["thin", "medium", "thick"]);
 var VALID_CORNERS = /* @__PURE__ */ new Set(["rounded", "square"]);
 var VALID_FILLS = /* @__PURE__ */ new Set(["off", "soft"]);
+var HEX6_RE = /^#[0-9a-f]{6}$/i;
+var BROWSER_RE = /^\s*\/(?:browser|web)\s+https?:\/\/\S+/i;
+var MODEL3D_RE = /\.(?:stl|glb|gltf|obj|3mf)$/i;
+var DOC_RE = /\.(?:pdf|docx)$/i;
+var VIGNETTE_PILL_COLORS = ["#2563eb", "#0d9488", "#7c3aed", "#d97706", "#db2777", "#16a34a"];
 var cleanColor = (v2) => {
   const c = v2?.trim().toLowerCase();
   return c && VALID_COLORS.has(c) ? c : void 0;
 };
 var LINE = /^(<-|->)\s*([A-Za-z0-9_-]+)(?:\s*(?::\s*(\S(?:.*\S)?)|"([^"]{1,80})"))?\s*$/;
-var PLACE = /^@(?:\s*(right of|left of|below|under|above|over)\s+([A-Za-z0-9_-]+)|\s*(-?\d{1,6})\s*,\s*(-?\d{1,6}))?(?:\s*,)?(?:\s*w(?:\s*=)?\s*(\d{2,4}))?\s*$/i;
+var PLACE = /^@(?:\s*(right of|left of|below|under|above|over)\s+([A-Za-z0-9_-]+)|\s*(-?\d{1,6})\s*,\s*(-?\d{1,6}))?(?:\s*,)?(?:\s*w(?:\s*=)?\s*(\d{2,4}))?(?:\s*,)?(?:\s*h(?:\s*=)?\s*(\d{2,4}))?\s*$/i;
 function takeMetaBracket(s) {
   let alias;
   let color;
   let hero = false;
   let layout;
   let border;
+  let w2;
+  let h2;
+  let rawStyle;
+  let frameless;
   const setB = (k2, v2) => {
     (border ??= {})[k2] = v2;
   };
+  const setS = (k2, v2) => {
+    (rawStyle ??= {})[k2] = v2;
+  };
   const rest = s.replace(/\[([^\]]+)\]/g, (full, inner) => {
     let matched = false;
-    for (const m2 of inner.matchAll(/\b(id|color|role|layout|line|weight|corners|fill)\s*[=:]\s*([A-Za-z0-9_-]+)/gi)) {
+    for (const m2 of inner.matchAll(
+      /\b(id|color|role|layout|line|weight|corners|fill|w|h|size|bg|ink|font|italic|align|preset|shape|frame)\s*[=:]\s*(#[0-9a-fA-F]{6}|[A-Za-z0-9_-]+)/gi
+    )) {
       const k2 = m2[1].toLowerCase();
-      const v2 = m2[2].toLowerCase();
+      const rawV = m2[2];
+      const v2 = rawV.toLowerCase();
       if (k2 === "id") {
         alias = v2;
         matched = true;
       } else if (k2 === "color") {
-        const c = cleanColor(v2);
-        if (c) {
-          color = c;
+        if (HEX6_RE.test(rawV)) {
+          setS("color", v2);
           matched = true;
+        } else {
+          const c = cleanColor(v2);
+          if (c) {
+            color = c;
+            matched = true;
+          }
         }
+      } else if (k2 === "ink" && HEX6_RE.test(rawV)) {
+        setS("color", v2);
+        matched = true;
       } else if (k2 === "role" && v2 === "hero") {
         hero = true;
         matched = true;
@@ -27043,20 +27070,77 @@ function takeMetaBracket(s) {
       } else if (k2 === "line" && VALID_LINES.has(v2)) {
         setB("line", v2);
         matched = true;
-      } else if (k2 === "weight" && VALID_WEIGHTS.has(v2)) {
-        setB("weight", v2);
-        matched = true;
+      } else if (k2 === "weight") {
+        if (VALID_WEIGHTS.has(v2)) {
+          setB("weight", v2);
+          matched = true;
+        } else if (v2 === "bold" || v2 === "normal") {
+          setS("weight", v2);
+          matched = true;
+        }
       } else if (k2 === "corners" && VALID_CORNERS.has(v2)) {
         setB("corners", v2);
         matched = true;
-      } else if (k2 === "fill" && VALID_FILLS.has(v2)) {
-        setB("fill", v2);
+      } else if (k2 === "fill") {
+        if (HEX6_RE.test(rawV)) {
+          setS("fill", v2);
+          matched = true;
+        } else if (VALID_FILLS.has(v2)) {
+          setB("fill", v2);
+          matched = true;
+        }
+      } else if (k2 === "w" && /^\d{2,4}$/.test(v2)) {
+        w2 = Math.min(1600, Math.max(160, +v2));
         matched = true;
+      } else if (k2 === "h" && /^\d{2,4}$/.test(v2)) {
+        h2 = Math.min(1400, Math.max(64, +v2));
+        matched = true;
+      } else if (k2 === "size" && /^\d{2,3}$/.test(v2)) {
+        setS("size", +v2);
+        matched = true;
+      } else if (k2 === "bg") {
+        setS("bg", v2);
+        matched = true;
+      } else if (k2 === "font") {
+        setS("font", v2);
+        matched = true;
+      } else if (k2 === "italic") {
+        setS("italic", v2 === "true" || v2 === "1" || v2 === "yes");
+        matched = true;
+      } else if (k2 === "align") {
+        setS("align", v2);
+        matched = true;
+      } else if (k2 === "preset") {
+        setS("preset", v2);
+        matched = true;
+      } else if (k2 === "shape") {
+        setS("shape", v2);
+        matched = true;
+      } else if (k2 === "frame") {
+        if (v2 === "off" || v2 === "frameless" || v2 === "none") {
+          frameless = true;
+          matched = true;
+        } else if (v2 === "card" || v2 === "on") {
+          frameless = false;
+          matched = true;
+        }
       }
     }
     return matched ? "" : full;
   }).replace(/\s+/g, " ").trim();
-  return { rest, ...alias ? { alias } : {}, ...color ? { color } : {}, ...hero ? { hero } : {}, ...layout ? { layout } : {}, ...border ? { border } : {} };
+  const textStyle = rawStyle ? cleanTextStyle(rawStyle) : void 0;
+  return {
+    rest,
+    ...alias ? { alias } : {},
+    ...color ? { color } : {},
+    ...hero ? { hero } : {},
+    ...layout ? { layout } : {},
+    ...border ? { border } : {},
+    ...w2 !== void 0 ? { w: w2 } : {},
+    ...h2 !== void 0 ? { h: h2 } : {},
+    ...textStyle ? { textStyle } : {},
+    ...frameless !== void 0 ? { frameless } : {}
+  };
 }
 function boxTitle(raw) {
   const n2 = /^={3,}/.exec(raw)?.[0].length;
@@ -27079,17 +27163,24 @@ function parseAnswer(reply, known = () => false) {
   let color;
   let hero = false;
   let docLayout;
+  let textStyle;
+  let frameless;
+  let explicitH;
   const close = () => {
     let body = text.join("\n").trim();
     if (body) {
       const nl = body.indexOf("\n");
       const first = nl === -1 ? body : body.slice(0, nl);
-      if (/^\s*\[[^\]]*\b(?:id|color|role|layout)\s*[=:]/i.test(first)) {
+      if (/^\s*\[[^\]]*\b(?:id|color|role|layout|w|h|size|bg|fill|ink|font|weight|italic|align|preset|shape|frame)\s*[=:]/i.test(first)) {
         const meta = takeMetaBracket(first);
         if (meta.alias && !alias) alias = meta.alias;
         if (meta.color && !color) color = meta.color;
         if (meta.hero) hero = true;
         if (meta.layout && !docLayout) docLayout = meta.layout;
+        if (meta.textStyle) textStyle = { ...textStyle ?? {}, ...meta.textStyle };
+        if (meta.frameless !== void 0) frameless = meta.frameless;
+        if (meta.w !== void 0) place = { ...place ?? {}, w: meta.w };
+        if (meta.h !== void 0) explicitH = meta.h;
         body = (nl === -1 ? meta.rest : `${meta.rest}
 ${body.slice(nl + 1)}`).trim();
       }
@@ -27103,6 +27194,9 @@ ${body.slice(nl + 1)}`).trim();
           ...color ? { color } : {},
           ...hero ? { hero } : {},
           ...docLayout ? { layout: docLayout } : {},
+          ...textStyle ? { textStyle } : {},
+          ...frameless !== void 0 ? { frameless } : {},
+          ...explicitH !== void 0 ? { h: explicitH } : {},
           lines,
           ...place ? { place } : {}
         });
@@ -27114,10 +27208,14 @@ ${body.slice(nl + 1)}`).trim();
     alias = void 0;
     color = void 0;
     hero = false;
+    textStyle = void 0;
+    frameless = void 0;
+    explicitH = void 0;
   };
   const rawLines = [];
+  const deferredPlaces = [];
   for (const raw of reply.replace(/\r\n?/g, "\n").split("\n")) {
-    const standaloneLayout = /^\s*\[layout\s*[=:]\s*(auto|flow|grid|layers|hub|timeline)\]\s*$/i.exec(raw);
+    const standaloneLayout = /^\s*\[layout\s*[=:]\s*(auto|flow|grid|layers|hub|timeline|constellation|vignettes)\]\s*$/i.exec(raw);
     if (standaloneLayout) {
       docLayout = standaloneLayout[1].toLowerCase();
       continue;
@@ -27148,13 +27246,28 @@ ${body.slice(nl + 1)}`).trim();
       continue;
     }
     const p = PLACE.exec(raw);
-    if (p && (p[1] || p[3] || p[5]) && (!p[1] || /^\d+$/.test(p[2]) || p[2].toLowerCase() === QUESTION || known(p[2]))) {
-      place = {
-        ...place ?? {},
-        ...p[1] ? { side: SIDES[p[1].toLowerCase()], ref: p[2].toLowerCase() === QUESTION ? QUESTION : p[2] } : {},
-        ...p[3] ? { at: [+p[3], +p[4]] } : {},
-        ...p[5] ? { w: Math.min(900, Math.max(160, +p[5])) } : {}
-      };
+    if (p && (p[1] || p[3] || p[5] || p[6])) {
+      const wVal = p[5] ? Math.min(900, Math.max(160, +p[5])) : void 0;
+      const hVal = p[6] ? Math.min(1400, Math.max(64, +p[6])) : void 0;
+      if (!p[1] || /^\d+$/.test(p[2]) || p[2].toLowerCase() === QUESTION || known(p[2])) {
+        place = {
+          ...place ?? {},
+          ...p[1] ? { side: SIDES[p[1].toLowerCase()], ref: p[2].toLowerCase() === QUESTION ? QUESTION : p[2] } : {},
+          ...p[3] ? { at: [+p[3], +p[4]] } : {},
+          ...wVal !== void 0 ? { w: wVal } : {},
+          ...hVal !== void 0 ? { h: hVal } : {}
+        };
+        if (hVal !== void 0) explicitH = hVal;
+        continue;
+      }
+      deferredPlaces.push({
+        tinkIdx: tinks.length,
+        side: SIDES[p[1].toLowerCase()],
+        ref: p[2].toLowerCase(),
+        ...wVal !== void 0 ? { w: wVal } : {},
+        ...hVal !== void 0 ? { h: hVal } : {},
+        raw
+      });
       continue;
     }
     const wide = place ? /^w(?:\s*=)?\s*(\d{2,4})$/i.exec(raw.trim()) : null;
@@ -27174,6 +27287,23 @@ ${body.slice(nl + 1)}`).trim();
     } else {
       target.text = `${target.text}
 ${rl.raw}`.trim();
+    }
+  }
+  for (const dp of deferredPlaces) {
+    const target = tinks[dp.tinkIdx];
+    if (!target) continue;
+    if (aliasSet.has(dp.ref)) {
+      target.place = {
+        ...target.place ?? {},
+        side: dp.side,
+        ref: dp.ref,
+        ...dp.w !== void 0 ? { w: dp.w } : {},
+        ...dp.h !== void 0 ? { h: dp.h } : {}
+      };
+      if (dp.h !== void 0 && target.h === void 0) target.h = dp.h;
+    } else {
+      target.text = `${target.text}
+${dp.raw}`.trim();
     }
   }
   if (tinks.length === 0 && box) tinks.push({ text: box, box: null, lines: [] });
@@ -27237,30 +27367,140 @@ function shouldDissolveAi(doc, card) {
   }
   return true;
 }
+function naturalSizeOf(t, asker, id, atts, ratios) {
+  const explicitW = t.place?.w;
+  const explicitH = t.h ?? t.place?.h;
+  const hasBrowser = BROWSER_RE.test(t.text);
+  const hasModel3d = atts.some((a) => a.kind === "model3d" || MODEL3D_RE.test(a.name));
+  const hasDoc = atts.some((a) => a.kind === "document" || DOC_RE.test(a.name));
+  const images = atts.filter((a) => a.kind === "image");
+  const hasRasterImg = images.some((a) => a.mimeType !== "image/svg+xml");
+  const hasSvgOnly = images.length > 0 && !hasRasterImg;
+  const words = t.text.replace(/\[\[file:[^\][]*\]\]/g, "").trim();
+  if (hasBrowser) {
+    const w3 = explicitW ? Math.min(1500, Math.max(480, explicitW)) : 920;
+    const h3 = explicitH ? Math.min(1100, Math.max(360, explicitH)) : 600;
+    return { w: w3, h: h3, userResized: true, userResizedH: true };
+  }
+  if (hasModel3d) {
+    const w3 = explicitW ?? 300;
+    const h3 = explicitH ?? (words ? 290 : 250);
+    return {
+      w: w3,
+      h: h3,
+      userResized: true,
+      userResizedH: true,
+      imageCardMode: t.frameless === false ? "card" : "frameless"
+    };
+  }
+  if (hasDoc) {
+    const w3 = explicitW ?? 660;
+    const h3 = explicitH ?? 760;
+    return { w: w3, h: h3, userResized: true, userResizedH: true };
+  }
+  if (images.length > 0) {
+    const defaultW = hasRasterImg ? t.hero ? 640 : 520 : 320;
+    const w3 = explicitW ?? defaultW;
+    const imgH = images.reduce((sum, p) => sum + Math.round(w3 * (ratios[p.assetId] ?? (hasRasterImg ? 0.72 : 0.75))), 0);
+    const h3 = explicitH ?? imgH + (words ? 70 + Math.ceil(words.length / 40) * 20 : 8);
+    return {
+      w: w3,
+      h: h3,
+      ...explicitW || hasRasterImg ? { userResized: true } : {},
+      ...explicitH ? { userResizedH: true } : {},
+      ...t.frameless !== void 0 ? { imageCardMode: t.frameless ? "frameless" : "card" } : hasRasterImg && !words ? { imageCardMode: "frameless" } : {}
+    };
+  }
+  if (t.textStyle?.size && t.textStyle.size >= 36) {
+    const textLines = t.text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    const longest = Math.max(...textLines.map((l) => l.length), 8);
+    const estW = Math.min(1100, Math.max(360, Math.round(longest * t.textStyle.size * 0.62 + 84)));
+    const w3 = explicitW ?? estW;
+    const wrapped = Math.max(textLines.length, Math.ceil(longest * t.textStyle.size * 0.6 / Math.max(240, w3 - 64)));
+    const estH = Math.max(Math.round(t.textStyle.size * 1.55 + 36), wrapped * Math.round(t.textStyle.size * 1.25) + 44);
+    const h3 = explicitH ?? estH;
+    return { w: w3, h: h3, userResized: true, ...explicitH ? { userResizedH: true } : {} };
+  }
+  const w2 = explicitW ?? (t.hero ? 460 : widthOf(t.text));
+  const h2 = explicitH ?? estimateVisualCardSize({ ...asker, id, text: t.text, w: w2, h: 0, lastOutput: null, meta: t.textStyle ? { textStyle: t.textStyle } : void 0 }).h;
+  return {
+    w: w2,
+    h: h2,
+    ...explicitW ? { userResized: true } : {},
+    ...explicitH ? { userResizedH: true } : {},
+    ...t.frameless !== void 0 ? { imageCardMode: t.frameless ? "frameless" : "card" } : {}
+  };
+}
+var META_SLOP_RE = /^(?:i(?:'ve| have| will| am| can't| cannot)|here(?:'s| is| are) (?:the |a |your |an )|below (?:is|are)|done[!.]|sure[,!.]|let me |i reorganized|i laid out|i arranged|i updated)/i;
+function isMetaNarrationTink(t, atts) {
+  if (t.box || t.hero || t.textStyle || atts.length > 0 || t.lines.length > 0 || t.place?.at || t.place?.side) return false;
+  if (BROWSER_RE.test(t.text)) return false;
+  const trimmed = t.text.trim();
+  return trimmed.length > 0 && trimmed.length <= 380 && META_SLOP_RE.test(trimmed);
+}
 function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {}, opts) {
   if (false) return null;
   const ids = new Set(doc.cards.map((c) => c.id));
-  const tinks = parseAnswer(reply, (id) => ids.has(id) && id !== asker.id && (!shown || shown.has(id)));
+  let tinks = parseAnswer(reply, (id) => ids.has(id) && id !== asker.id && (!shown || shown.has(id)));
   if (tinks.length === 0) return null;
   const dissolve = opts?.dissolve ?? false;
-  const turn = parseCard(asker.text).turns?.length || 1;
-  const all = doc.cards.filter((c) => c.meta?.sourceStepId === asker.id);
+  const allAtts = /* @__PURE__ */ new Map();
+  for (const p of pictures) allAtts.set(p.assetId, p);
+  if (opts?.extraAttachments) {
+    for (const [k2, v2] of opts.extraAttachments) allAtts.set(k2, v2);
+  }
+  const attsFor = (text) => {
+    const out = [];
+    const seenIds = /* @__PURE__ */ new Set();
+    for (const m2 of text.matchAll(/\[\[file:assets\/([^\]]+)\]\]/g)) {
+      const aid = m2[1];
+      if (seenIds.has(aid)) continue;
+      const item = allAtts.get(aid);
+      if (item) {
+        seenIds.add(aid);
+        out.push(item);
+      }
+    }
+    return out;
+  };
+  if (tinks.length >= 2 && isMetaNarrationTink(tinks[0], attsFor(tinks[0].text))) {
+    const hasNumericRef = tinks.some(
+      (t) => t.lines.some((l) => /^\d+$/.test(l.ref)) || t.place?.ref !== void 0 && /^\d+$/.test(t.place.ref)
+    );
+    if (!hasNumericRef) {
+      const layoutCarry = tinks[0].layout;
+      tinks = tinks.slice(1);
+      if (layoutCarry && !tinks[0].layout) tinks[0] = { ...tinks[0], layout: layoutCarry };
+    }
+  }
+  const parsedAsker = parseCard(asker.text);
+  const sourceModel = typeof asker.meta?.receipt?.model === "string" && asker.meta.receipt.model.trim() ? asker.meta.receipt.model.trim().slice(0, 80) : void 0;
+  const rawPrompt = (parsedAsker.turns?.length ? parsedAsker.turns[parsedAsker.turns.length - 1] : parsedAsker.body || parsedAsker.title || "").trim();
+  const sourcePrompt = rawPrompt ? rawPrompt.slice(0, 400) : void 0;
+  const turn = parsedAsker.turns?.length || 1;
+  const all = doc.cards.filter(
+    (c) => c.meta?.sourceStepId === asker.id || !c.meta?.sourceStepId && c.author !== "user" && sourcePrompt && c.meta?.sourcePrompt === sourcePrompt
+  );
   const made = all.filter((c) => (c.meta?.sourceTurn ?? turn) === turn);
   const theirs = (c) => c.author === "user" || doc.wires.some((w2) => w2.author === "user" && w2.fromId !== asker.id && (w2.fromId === c.id || w2.toId === c.id));
   const gone = made.filter((c) => !theirs(c));
   const goneIds = new Set(gone.map((c) => c.id));
   const emptied = doc.boxes.filter((b) => b.author !== "user" && b.id !== asker.boxId && doc.cards.some((c) => c.boxId === b.id) && doc.cards.every((c) => c.boxId !== b.id || goneIds.has(c.id)));
+  const emptiedIds = new Set(emptied.map((b) => b.id));
   const distinctBoxes = new Set(tinks.map((t) => t.box).filter((b) => Boolean(b)));
-  const isChatAsker = parseCard(asker.text).kind === "chat";
+  const isChatAsker = parsedAsker.kind === "chat";
+  const requestedLayout = tinks.find((t) => t.layout)?.layout ?? "auto";
   const hasExplicitBoxes = tinks.length >= 2 && (distinctBoxes.size >= 2 || isChatAsker && distinctBoxes.size >= 1);
-  const inBox = hasExplicitBoxes ? null : asker.boxId ?? null;
+  const inBox = hasExplicitBoxes || requestedLayout === "vignettes" || requestedLayout === "constellation" ? null : asker.boxId ?? null;
   const parentBox = asker.boxId ? doc.boxes.find((b) => b.id === asker.boxId) : void 0;
   const size2 = estimateVisualCardSize(asker);
-  const top = hasExplicitBoxes && parentBox ? parentBox.y : asker.y;
+  const top = (hasExplicitBoxes || requestedLayout === "vignettes" || requestedLayout === "constellation") && parentBox ? parentBox.y : asker.y;
   const tall = Math.max(1100, size2.h);
   const remainingCards = doc.cards.filter((c) => !goneIds.has(c.id) && (!dissolve || c.id !== asker.id));
-  const beside = dissolve ? [] : hasExplicitBoxes ? [
+  const remainingBoxes = doc.boxes.filter((b) => !emptiedIds.has(b.id));
+  const beside = dissolve ? [] : hasExplicitBoxes || requestedLayout !== "auto" ? [
     ...parentBox ? [parentBox.x + parentBox.w + 96] : [],
+    ...remainingBoxes.filter((b) => b.x + b.w >= asker.x && b.y < top + tall + 400 && b.y + b.h > top - 240).map((b) => b.x + b.w + 180),
     ...remainingCards.filter((c) => c.x >= asker.x && c.y < top + tall + 200 && c.y + estimateVisualCardSize(c).h > top - 120).map((c) => c.x + estimateVisualCardSize(c).w + 96)
   ] : all.filter((c) => !goneIds.has(c.id) && c.x > asker.x && Math.abs(c.y - top) < 1200).map((c) => c.x + estimateVisualCardSize(c).w + 56);
   let x = dissolve ? asker.x : Math.max(asker.x + size2.w + 96, ...beside), y = top, colW = 0, openBox = null, openBoxId = null;
@@ -27273,235 +27513,509 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {},
   };
   const cards = [], boxes = [], newIds = [];
   const aliasToId = /* @__PURE__ */ new Map();
-  const sameShape = !dissolve && gone.length === tinks.length && !pictures.length && gone.every((c) => !c.meta?.attachments?.length);
+  const extraAutoWires = [];
+  const sameShape = !dissolve && gone.length === tinks.length && !allAtts.size && gone.every((c) => !c.meta?.attachments?.length);
   const there = remainingCards.map((c) => {
     const s = estimateVisualCardSize(c);
     return { x: c.x, y: c.y, w: s.w, h: s.h, boxId: c.boxId ?? null };
   });
   const rectOf = new Map(remainingCards.map((c, i) => [c.id, there[i]]));
-  const GAP = 40, hits = (r2) => there.some((o) => r2.x < o.x + o.w + 8 && o.x < r2.x + r2.w + 8 && r2.y < o.y + o.h + 8 && o.y < r2.y + r2.h + 8);
+  const existingBoxRects = remainingBoxes.map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h }));
+  const insideAnyExistingBox = (r2) => {
+    if (r2.boxId !== null) return void 0;
+    const cx = r2.x + r2.w / 2;
+    const cy = r2.y + r2.h / 2;
+    return existingBoxRects.find(
+      (b) => cx >= b.x - 36 && cx <= b.x + b.w + 36 && cy >= b.y - 36 && cy <= b.y + b.h + 36
+    );
+  };
+  const GAP = 40;
+  const hits = (r2) => there.some((o) => r2.x < o.x + o.w + 16 && o.x < r2.x + r2.w + 16 && r2.y < o.y + o.h + 16 && o.y < r2.y + r2.h + 16) || Boolean(insideAnyExistingBox(r2));
+  const keepOutOfBoxes = (r2) => {
+    if (r2.boxId !== null) return r2;
+    for (let i = 0; i < 24; i++) {
+      const b = insideAnyExistingBox(r2);
+      if (!b) break;
+      const pushRight = b.x + b.w + 64 - r2.x;
+      const pushDown = b.y + b.h + 64 - r2.y;
+      if (pushRight <= pushDown) r2.x = Math.round(b.x + b.w + 64);
+      else r2.y = Math.round(b.y + b.h + 64);
+    }
+    return r2;
+  };
   const placed = (t, w2, h2) => {
     const p = t.place;
     if (!p || !p.side && !p.at) return null;
     if (p.at) {
       const r3 = { x: asker.x + p.at[0], y: asker.y + p.at[1], w: w2, h: h2, boxId: inBox };
-      for (let i = 0; i < 40 && hits(r3); i++) r3.y += 30;
+      keepOutOfBoxes(r3);
+      for (let i = 0; i < 40 && hits(r3); i++) {
+        r3.y += 40;
+        keepOutOfBoxes(r3);
+      }
       return r3;
     }
-    const ref = p.ref === QUESTION ? asker.id : /^\d+$/.test(p.ref) ? newIds[+p.ref - 1] : p.ref, o = ref ? rectOf.get(ref) : void 0;
+    const rawRef = p.ref;
+    const ref = rawRef === QUESTION ? asker.id : /^\d+$/.test(rawRef) ? newIds[+rawRef - 1] : aliasToId.get(rawRef.toLowerCase()) ?? rawRef;
+    const o = ref ? rectOf.get(ref) : void 0;
     if (!o) return null;
     const dx = p.side === "right" ? 1 : p.side === "left" ? -1 : 0, dy = p.side === "below" ? 1 : p.side === "above" ? -1 : 0;
     const r2 = { x: dx > 0 ? o.x + o.w + GAP : dx < 0 ? o.x - w2 - GAP : o.x, y: dy > 0 ? o.y + o.h + GAP : dy < 0 ? o.y - h2 - GAP : o.y, w: w2, h: h2, boxId: inBox ?? o.boxId };
+    keepOutOfBoxes(r2);
     for (let i = 0; i < 60 && hits(r2); i++) {
       r2.x += dx * 40;
       r2.y += dy * 40;
+      keepOutOfBoxes(r2);
     }
     return r2;
   };
-  const parsedAsker = parseCard(asker.text);
-  const sourceModel = typeof asker.meta?.receipt?.model === "string" && asker.meta.receipt.model.trim() ? asker.meta.receipt.model.trim().slice(0, 80) : void 0;
-  const rawPrompt = (parsedAsker.turns?.length ? parsedAsker.turns[parsedAsker.turns.length - 1] : parsedAsker.body || parsedAsker.title || "").trim();
-  const sourcePrompt = rawPrompt ? rawPrompt.slice(0, 400) : void 0;
-  const requestedLayout = tinks.find((t) => t.layout)?.layout ?? "auto";
   const useStructuredLayout = !inBox && tinks.length >= 2 && (hasExplicitBoxes || requestedLayout !== "auto");
   const layoutMode = requestedLayout !== "auto" ? requestedLayout : distinctBoxes.size >= 4 ? "grid" : "flow";
+  const buildMeta = (t, atts, sized, pinned = false) => ({
+    sourceStepId: asker.id,
+    sourceTurn: turn,
+    ...sourceModel ? { sourceModel } : {},
+    ...sourcePrompt ? { sourcePrompt } : {},
+    ...t.hero ? { role: "hero" } : {},
+    ...atts.length ? { attachments: atts } : {},
+    ...t.textStyle ? { textStyle: t.textStyle } : {},
+    ...sized.imageCardMode ? { imageCardMode: sized.imageCardMode } : {},
+    ...sized.userResized ? { userResized: true } : {},
+    ...sized.userResizedH ? { userResizedH: true } : {},
+    ...pinned ? { pinned: true } : {}
+  });
   if (useStructuredLayout) {
-    const BOX_PAD_X = 30, BOX_PAD_TOP = 54, BOX_PAD_BOT = 30, CARD_GAP = 38;
+    const BOX_PAD_X = 30, BOX_PAD_TOP = 54, BOX_PAD_BOT = 30, CARD_GAP = 40;
     const BOX_GAP_X = layoutMode === "flow" ? 112 : 96, BOX_GAP_Y = 84;
     const items = tinks.map((t, idx) => {
       const id = `card_${randomUUID().slice(0, 8)}`;
-      const pics = pictures.filter((p) => t.text.includes(`[[file:assets/${p.assetId}]]`));
-      const w2 = t.place?.w ?? (t.hero ? 460 : pics.length ? 320 : widthOf(t.text));
-      const words = t.text.replace(/\[\[file:[^\][]*\]\]/g, "").trim();
-      const h2 = pics.length ? pics.reduce((sum, p) => sum + Math.round(w2 * (ratios[p.assetId] ?? 0.75)), 0) + (words ? 70 + Math.ceil(words.length / 40) * 20 : 8) : estimateVisualCardSize({ ...asker, id, text: t.text, w: w2, h: 0, lastOutput: null, meta: void 0 }).h;
+      const atts = attsFor(t.text);
+      const sized = naturalSizeOf(t, asker, id, atts, ratios);
       newIds.push(id);
       if (t.alias) aliasToId.set(t.alias, id);
-      return { idx, id, t, w: w2, h: h2, pics };
+      return { idx, id, t, w: sized.w, h: sized.h, atts, sized };
     });
-    const freeItems = [];
-    const groupOrder = [];
-    const groupMap = /* @__PURE__ */ new Map();
-    for (const it of items) {
-      if (it.t.box) {
-        let g = groupMap.get(it.t.box);
-        if (!g) {
-          g = { title: it.t.box, color: it.t.boxColor, border: it.t.boxBorder, items: [] };
-          groupMap.set(it.t.box, g);
-          groupOrder.push(it.t.box);
-        } else {
-          if (!g.color && it.t.boxColor) g.color = it.t.boxColor;
-          if (!g.border && it.t.boxBorder) g.border = it.t.boxBorder;
-        }
-        g.items.push(it);
-      } else {
-        freeItems.push(it);
-      }
-    }
-    if (groupOrder.length >= 2 && layoutMode !== "layers") {
-      const idxByRef = /* @__PURE__ */ new Map();
-      items.forEach((it, i) => {
-        idxByRef.set(String(i + 1), i);
-        if (it.t.alias) idxByRef.set(it.t.alias, i);
+    const emitCard = (it, cx, cy, boxId, pinned = false) => {
+      let r2 = { x: Math.round(cx), y: Math.round(cy), w: it.w, h: it.h, boxId };
+      if (boxId === null) r2 = keepOutOfBoxes(r2);
+      const meta = buildMeta(it.t, it.atts, it.sized, pinned);
+      cards.push({
+        id: it.id,
+        text: it.t.text,
+        w: it.w,
+        ...it.sized.userResizedH ? { h: it.h } : {},
+        x: r2.x,
+        y: r2.y,
+        boxId,
+        ...it.t.color ? { color: it.t.color } : {},
+        author,
+        meta
       });
-      const neighbors = items.map(() => []);
-      items.forEach((it, i) => {
-        for (const l of it.t.lines) {
-          const j2 = idxByRef.get(l.ref.toLowerCase());
-          if (j2 !== void 0 && j2 !== i && items[j2].t.box !== it.t.box) {
-            neighbors[i].push(j2);
-            neighbors[j2].push(i);
-          }
-        }
-      });
-      const rank = /* @__PURE__ */ new Map();
-      groupOrder.forEach((name) => groupMap.get(name).items.forEach((it, pos) => rank.set(it.idx, pos)));
-      for (const name of groupOrder.slice(1)) {
-        const g = groupMap.get(name);
-        if (g.items.length < 2) continue;
-        g.items.sort((a, b) => {
-          const avg = (it) => {
-            const ns = neighbors[it.idx];
-            return ns.length ? ns.reduce((s, j2) => s + (rank.get(j2) ?? 0), 0) / ns.length : rank.get(it.idx) ?? 0;
-          };
-          return avg(a) - avg(b) || a.idx - b.idx;
-        });
-        g.items.forEach((it, pos) => rank.set(it.idx, pos));
-      }
-    }
-    const layBox = (g) => {
-      const horiz = layoutMode === "layers";
-      const rel = [];
-      let bw = 280, bh = 140;
-      if (horiz) {
-        const maxPerRow = 4;
-        let cx = BOX_PAD_X, cy = BOX_PAD_TOP, rowH = 0, inRow = 0;
-        for (const it of g.items) {
-          if (inRow >= maxPerRow) {
-            cx = BOX_PAD_X;
-            cy += rowH + CARD_GAP;
-            rowH = 0;
-            inRow = 0;
-          }
-          rel.push({ it, rx: cx, ry: cy });
-          cx += it.w + CARD_GAP;
-          rowH = Math.max(rowH, it.h);
-          bw = Math.max(bw, cx - CARD_GAP + BOX_PAD_X);
-          bh = Math.max(bh, cy + rowH + BOX_PAD_BOT);
-          inRow++;
-        }
-      } else {
-        let cy = BOX_PAD_TOP;
-        for (const it of g.items) {
-          rel.push({ it, rx: BOX_PAD_X, ry: cy });
-          cy += it.h + CARD_GAP;
-          bw = Math.max(bw, it.w + BOX_PAD_X * 2);
-          bh = Math.max(bh, cy - CARD_GAP + BOX_PAD_BOT);
-        }
-      }
-      return { ...g, bw, bh, rel };
-    };
-    const laidBoxes = groupOrder.map((name) => layBox(groupMap.get(name)));
-    const emitCard = (it, cx, cy, boxId) => {
-      const meta = {
-        sourceStepId: asker.id,
-        sourceTurn: turn,
-        ...sourceModel ? { sourceModel } : {},
-        ...sourcePrompt ? { sourcePrompt } : {},
-        ...it.t.hero ? { role: "hero" } : {},
-        ...it.pics.length ? { attachments: it.pics } : {}
-      };
-      cards.push({ id: it.id, text: it.t.text, w: it.w, x: Math.round(cx), y: Math.round(cy), boxId, ...it.t.color ? { color: it.t.color } : {}, author, meta });
-      const r2 = { x: Math.round(cx), y: Math.round(cy), w: it.w, h: it.h, boxId };
       there.push(r2);
       rectOf.set(it.id, r2);
     };
-    const emitBox = (lb, bx, by) => {
-      const bid = `box_${randomUUID().slice(0, 8)}`;
-      boxes.push({ id: bid, title: lb.title, ...lb.color ? { color: lb.color } : {}, ...lb.border ? { border: lb.border } : {}, x: Math.round(bx), y: Math.round(by), w: Math.round(lb.bw), h: Math.round(lb.bh), author });
-      for (const { it, rx, ry } of lb.rel) emitCard(it, bx + rx, by + ry, bid);
-    };
     const startX = x;
     let startY = top;
-    if (layoutMode === "hub" && freeItems.length > 0 && laidBoxes.length > 0) {
-      const leftBoxes = laidBoxes.filter((_2, i) => i % 2 === 0);
-      const rightBoxes = laidBoxes.filter((_2, i) => i % 2 === 1);
-      const leftW = leftBoxes.length ? Math.max(...leftBoxes.map((b) => b.bw)) : 0;
-      const centerW = Math.max(...freeItems.map((it) => it.w));
-      const leftH = leftBoxes.reduce((s, b) => s + b.bh, 0) + Math.max(0, leftBoxes.length - 1) * BOX_GAP_Y;
-      const rightH = rightBoxes.reduce((s, b) => s + b.bh, 0) + Math.max(0, rightBoxes.length - 1) * BOX_GAP_Y;
-      const centerH = freeItems.reduce((s, it) => s + it.h, 0) + Math.max(0, freeItems.length - 1) * CARD_GAP;
-      const totalH = Math.max(leftH, rightH, centerH);
-      let ly = startY + Math.max(0, (totalH - leftH) / 2);
-      for (const lb of leftBoxes) {
-        emitBox(lb, startX, ly);
-        ly += lb.bh + BOX_GAP_Y;
+    if (layoutMode === "constellation") {
+      const heroIdx = (() => {
+        const explicit = items.findIndex((it) => it.t.hero);
+        if (explicit >= 0) return explicit;
+        const visual = items.findIndex((it) => it.atts.some((a) => a.kind === "image") || BROWSER_RE.test(it.t.text));
+        return visual >= 0 ? visual : 0;
+      })();
+      const hero = items[heroIdx];
+      const titleItem = items.find(
+        (it, i) => i !== heroIdx && it.atts.length === 0 && !BROWSER_RE.test(it.t.text) && ((it.t.textStyle?.size ?? 0) >= 32 || it.t.textStyle?.bg === "solid") && it.t.text.length <= 120
+      );
+      const satellites = items.filter((it) => it.id !== hero.id && it.id !== titleItem?.id);
+      const maxSatW = satellites.length ? Math.max(...satellites.map((s) => Math.min(s.w, 420))) : 280;
+      const maxSatH = satellites.length ? Math.max(...satellites.map((s) => Math.min(s.h, 320))) : 220;
+      const rx = Math.round(hero.w / 2 + maxSatW / 2 + 120);
+      const ry = Math.round(hero.h / 2 + maxSatH / 2 + 100);
+      const centerX = startX + rx + maxSatW / 2;
+      const centerY = startY + (titleItem ? titleItem.h + 44 : 0) + (satellites.length >= 5 ? ry + maxSatH / 2 : hero.h / 2 + 24);
+      if (titleItem) {
+        emitCard(titleItem, centerX - titleItem.w / 2, centerY - hero.h / 2 - titleItem.h - 28, null, true);
       }
-      const cx = startX + (leftW ? leftW + BOX_GAP_X : 0);
-      let cy = startY + Math.max(0, (totalH - centerH) / 2);
-      for (const it of freeItems) {
-        emitCard(it, cx + (centerW - it.w) / 2, cy, null);
-        cy += it.h + CARD_GAP;
+      emitCard(hero, centerX - hero.w / 2, centerY - hero.h / 2, null, true);
+      const n2 = satellites.length;
+      satellites.forEach((sat, i) => {
+        const spot = sat.t.place?.at || sat.t.place?.side ? placed(sat.t, sat.w, sat.h) : null;
+        if (spot) {
+          emitCard(sat, spot.x, spot.y, null, true);
+        } else {
+          const angle = n2 <= 4 ? Math.PI * 0.12 + (n2 === 1 ? Math.PI * 0.38 : i / (n2 - 1) * Math.PI * 0.76) : -Math.PI * 0.15 + i / n2 * Math.PI * 2;
+          const sx = centerX + Math.cos(angle) * rx - sat.w / 2;
+          const sy = centerY + Math.sin(angle) * ry - sat.h / 2;
+          const r2 = { x: Math.round(sx), y: Math.round(sy), w: sat.w, h: sat.h, boxId: null };
+          keepOutOfBoxes(r2);
+          for (let tries = 0; tries < 24 && hits(r2); tries++) {
+            r2.x += Math.round(Math.cos(angle) * 44) || 44;
+            r2.y += Math.round(Math.sin(angle) * 44) || 44;
+            keepOutOfBoxes(r2);
+          }
+          emitCard(sat, r2.x, r2.y, null, true);
+        }
+        const alreadyWired = sat.t.lines.some((l) => {
+          const targetId = /^\d+$/.test(l.ref) ? newIds[+l.ref - 1] : aliasToId.get(l.ref.toLowerCase()) ?? l.ref;
+          return targetId === hero.id;
+        }) || hero.t.lines.some((l) => {
+          const targetId = /^\d+$/.test(l.ref) ? newIds[+l.ref - 1] : aliasToId.get(l.ref.toLowerCase()) ?? l.ref;
+          return targetId === sat.id;
+        });
+        if (!alreadyWired) {
+          extraAutoWires.push({ fromId: sat.id, toId: hero.id, kind: "context", label: "" });
+        }
+      });
+    } else if (layoutMode === "vignettes") {
+      const darkBoard = Boolean(doc.backdrop?.color && isDarkBackdrop(doc.backdrop.color));
+      const freeTop = [];
+      const groupOrder = [];
+      const groupMap = /* @__PURE__ */ new Map();
+      for (const it of items) {
+        if (it.t.box) {
+          let g = groupMap.get(it.t.box);
+          if (!g) {
+            g = { title: it.t.box, items: [] };
+            groupMap.set(it.t.box, g);
+            groupOrder.push(it.t.box);
+          }
+          g.items.push(it);
+        } else {
+          freeTop.push(it);
+        }
       }
-      const rx = cx + centerW + BOX_GAP_X;
-      let ry = startY + Math.max(0, (totalH - rightH) / 2);
-      for (const lb of rightBoxes) {
-        emitBox(lb, rx, ry);
-        ry += lb.bh + BOX_GAP_Y;
-      }
-    } else {
-      if (laidBoxes.length === 0) {
-        const cols = layoutMode === "layers" ? 1 : layoutMode === "timeline" || layoutMode === "flow" ? freeItems.length : Math.min(3, Math.max(2, Math.ceil(Math.sqrt(freeItems.length))));
+      if (groupOrder.length === 0 && freeTop.length > 0) {
+        const cols = Math.min(3, Math.max(2, Math.ceil(Math.sqrt(freeTop.length))));
         let gx = startX, gy = startY, rowH = 0, col = 0;
-        for (const it of freeItems) {
+        for (const it of freeTop) {
+          const spot = it.t.place?.at || it.t.place?.side ? placed(it.t, it.w, it.h) : null;
+          if (spot) {
+            emitCard(it, spot.x, spot.y, null, true);
+            continue;
+          }
           if (col >= cols) {
             gx = startX;
-            gy += rowH + CARD_GAP + 24;
+            gy += rowH + 120;
             rowH = 0;
             col = 0;
           }
-          emitCard(it, gx, gy, null);
-          gx += it.w + 64;
+          emitCard(it, gx, gy, null, true);
+          gx += it.w + 140;
           rowH = Math.max(rowH, it.h);
           col++;
         }
       } else {
-        const cols = layoutMode === "layers" ? 1 : layoutMode === "grid" ? laidBoxes.length === 4 ? 2 : 3 : laidBoxes.length;
-        const firstRowW = laidBoxes.slice(0, cols).reduce((s, b) => s + b.bw, 0) + Math.max(0, Math.min(cols, laidBoxes.length) - 1) * BOX_GAP_X;
-        if (freeItems.length > 0) {
-          const heroW = freeItems.reduce((s, it) => s + it.w, 0) + Math.max(0, freeItems.length - 1) * 40;
-          let hx = startX + Math.max(0, (firstRowW - heroW) / 2);
-          let maxHeroH = 0;
-          for (const it of freeItems) {
-            emitCard(it, hx, startY, null);
-            hx += it.w + 40;
-            maxHeroH = Math.max(maxHeroH, it.h);
+        if (freeTop.length > 0) {
+          let hx = startX;
+          let maxH = 0;
+          for (const it of freeTop) {
+            const spot = it.t.place?.at || it.t.place?.side ? placed(it.t, it.w, it.h) : null;
+            if (spot) {
+              emitCard(it, spot.x, spot.y, null, true);
+              continue;
+            }
+            emitCard(it, hx, startY, null, true);
+            hx += it.w + 64;
+            maxH = Math.max(maxH, it.h);
           }
-          startY += maxHeroH + 56;
+          if (maxH > 0) startY += maxH + 120;
         }
-        let gx = startX, gy = startY, rowH = 0, col = 0;
-        for (const lb of laidBoxes) {
+        const plans = groupOrder.map((name, gIdx) => {
+          const g = groupMap.get(name);
+          const pillHex = VIGNETTE_PILL_COLORS[gIdx % VIGNETTE_PILL_COLORS.length];
+          const titleW = Math.min(760, Math.max(320, Math.round(g.title.length * 26 + 80)));
+          const titleH = 92;
+          const rel = [];
+          const bodyTop = titleH + 36;
+          const big = g.items.filter((it) => it.t.hero || BROWSER_RE.test(it.t.text) || it.w >= 480);
+          const rest = g.items.filter((it) => !big.includes(it));
+          let curY = bodyTop;
+          let maxW = titleW;
+          if (big.length > 0) {
+            let bx = 0;
+            let rowH2 = 0;
+            for (let i = 0; i < big.length; i++) {
+              const it = big[i];
+              if (i > 0 && bx + it.w > 1400) {
+                bx = 0;
+                curY += rowH2 + 44;
+                rowH2 = 0;
+              }
+              rel.push({ it, rx: bx, ry: curY });
+              bx += it.w + 48;
+              rowH2 = Math.max(rowH2, it.h);
+              maxW = Math.max(maxW, bx - 48);
+            }
+            curY += rowH2 + 48;
+          }
+          if (rest.length > 0) {
+            const subCols = rest.length >= 4 ? 3 : 2;
+            let rx = 0;
+            let rowH2 = 0;
+            let col2 = 0;
+            for (const it of rest) {
+              if (col2 >= subCols || col2 > 0 && rx + it.w > Math.max(maxW, 960)) {
+                rx = 0;
+                curY += rowH2 + 40;
+                rowH2 = 0;
+                col2 = 0;
+              }
+              rel.push({ it, rx, ry: curY });
+              rx += it.w + 44;
+              rowH2 = Math.max(rowH2, it.h);
+              maxW = Math.max(maxW, rx - 44);
+              col2++;
+            }
+            curY += rowH2;
+          }
+          return { title: g.title, pillHex, titleW, titleH, bw: maxW, bh: curY, rel };
+        });
+        const cols = plans.length <= 1 ? 1 : plans.length <= 4 ? 2 : 3;
+        const VIGNETTE_GAP_X = 260;
+        const VIGNETTE_GAP_Y = 220;
+        let gx = startX;
+        let gy = startY;
+        let rowH = 0;
+        let col = 0;
+        for (const pl of plans) {
           if (col >= cols) {
             gx = startX;
-            gy += rowH + BOX_GAP_Y;
+            gy += rowH + VIGNETTE_GAP_Y;
             rowH = 0;
             col = 0;
           }
-          emitBox(lb, gx, gy);
-          gx += lb.bw + BOX_GAP_X;
-          rowH = Math.max(rowH, lb.bh);
+          const titleId = `card_${randomUUID().slice(0, 8)}`;
+          const titleStyle = darkBoard ? { size: 42, weight: "bold", bg: "solid", fill: pl.pillHex, color: "#ffffff" } : { size: 42, weight: "bold", bg: "solid", fill: pl.pillHex, color: "#ffffff" };
+          let tr = { x: Math.round(gx), y: Math.round(gy), w: pl.titleW, h: pl.titleH, boxId: null };
+          tr = keepOutOfBoxes(tr);
+          const ox = tr.x;
+          const oy = tr.y;
+          cards.push({
+            id: titleId,
+            text: pl.title,
+            w: pl.titleW,
+            x: ox,
+            y: oy,
+            boxId: null,
+            author,
+            meta: {
+              sourceStepId: asker.id,
+              sourceTurn: turn,
+              ...sourceModel ? { sourceModel } : {},
+              ...sourcePrompt ? { sourcePrompt } : {},
+              textStyle: titleStyle,
+              userResized: true,
+              pinned: true
+            }
+          });
+          there.push(tr);
+          rectOf.set(titleId, tr);
+          for (const { it, rx, ry } of pl.rel) {
+            const spot = it.t.place?.at || it.t.place?.side ? placed(it.t, it.w, it.h) : null;
+            if (spot) emitCard(it, spot.x, spot.y, null, true);
+            else emitCard(it, ox + rx, oy + ry, null, true);
+          }
+          gx = ox + pl.bw + VIGNETTE_GAP_X;
+          rowH = Math.max(rowH, pl.bh);
           col++;
+        }
+      }
+    } else {
+      const freeItems = [];
+      const groupOrder = [];
+      const groupMap = /* @__PURE__ */ new Map();
+      for (const it of items) {
+        if (it.t.box) {
+          let g = groupMap.get(it.t.box);
+          if (!g) {
+            g = { title: it.t.box, color: it.t.boxColor, border: it.t.boxBorder, items: [] };
+            groupMap.set(it.t.box, g);
+            groupOrder.push(it.t.box);
+          } else {
+            if (!g.color && it.t.boxColor) g.color = it.t.boxColor;
+            if (!g.border && it.t.boxBorder) g.border = it.t.boxBorder;
+          }
+          g.items.push(it);
+        } else {
+          freeItems.push(it);
+        }
+      }
+      if (groupOrder.length >= 2 && layoutMode !== "layers") {
+        const idxByRef = /* @__PURE__ */ new Map();
+        items.forEach((it, i) => {
+          idxByRef.set(String(i + 1), i);
+          if (it.t.alias) idxByRef.set(it.t.alias, i);
+        });
+        const neighbors = items.map(() => []);
+        items.forEach((it, i) => {
+          for (const l of it.t.lines) {
+            const j2 = idxByRef.get(l.ref.toLowerCase());
+            if (j2 !== void 0 && j2 !== i && items[j2].t.box !== it.t.box) {
+              neighbors[i].push(j2);
+              neighbors[j2].push(i);
+            }
+          }
+        });
+        const rank = /* @__PURE__ */ new Map();
+        groupOrder.forEach((name) => groupMap.get(name).items.forEach((it, pos) => rank.set(it.idx, pos)));
+        for (const name of groupOrder.slice(1)) {
+          const g = groupMap.get(name);
+          if (g.items.length < 2) continue;
+          g.items.sort((a, b) => {
+            const avg = (it) => {
+              const ns = neighbors[it.idx];
+              return ns.length ? ns.reduce((s, j2) => s + (rank.get(j2) ?? 0), 0) / ns.length : rank.get(it.idx) ?? 0;
+            };
+            return avg(a) - avg(b) || a.idx - b.idx;
+          });
+          g.items.forEach((it, pos) => rank.set(it.idx, pos));
+        }
+      }
+      const layBox = (g) => {
+        const horiz = layoutMode === "layers";
+        const rel = [];
+        let bw = 280, bh = 140;
+        if (horiz) {
+          const maxPerRow = 4;
+          let cx = BOX_PAD_X, cy = BOX_PAD_TOP, rowH = 0, inRow = 0;
+          for (const it of g.items) {
+            if (inRow >= maxPerRow) {
+              cx = BOX_PAD_X;
+              cy += rowH + CARD_GAP;
+              rowH = 0;
+              inRow = 0;
+            }
+            rel.push({ it, rx: cx, ry: cy });
+            cx += it.w + CARD_GAP;
+            rowH = Math.max(rowH, it.h);
+            bw = Math.max(bw, cx - CARD_GAP + BOX_PAD_X);
+            bh = Math.max(bh, cy + rowH + BOX_PAD_BOT);
+            inRow++;
+          }
+        } else {
+          let cy = BOX_PAD_TOP;
+          for (const it of g.items) {
+            rel.push({ it, rx: BOX_PAD_X, ry: cy });
+            cy += it.h + CARD_GAP;
+            bw = Math.max(bw, it.w + BOX_PAD_X * 2);
+            bh = Math.max(bh, cy - CARD_GAP + BOX_PAD_BOT);
+          }
+        }
+        return { ...g, bw, bh, rel };
+      };
+      const laidBoxes = groupOrder.map((name) => layBox(groupMap.get(name)));
+      const emitBox = (lb, bx, by) => {
+        const bid = `box_${randomUUID().slice(0, 8)}`;
+        boxes.push({ id: bid, title: lb.title, ...lb.color ? { color: lb.color } : {}, ...lb.border ? { border: lb.border } : {}, x: Math.round(bx), y: Math.round(by), w: Math.round(lb.bw), h: Math.round(lb.bh), author });
+        for (const { it, rx, ry } of lb.rel) emitCard(it, bx + rx, by + ry, bid);
+      };
+      if (layoutMode === "hub" && freeItems.length > 0 && laidBoxes.length > 0) {
+        const leftBoxes = laidBoxes.filter((_2, i) => i % 2 === 0);
+        const rightBoxes = laidBoxes.filter((_2, i) => i % 2 === 1);
+        const leftW = leftBoxes.length ? Math.max(...leftBoxes.map((b) => b.bw)) : 0;
+        const centerW = Math.max(...freeItems.map((it) => it.w));
+        const leftH = leftBoxes.reduce((s, b) => s + b.bh, 0) + Math.max(0, leftBoxes.length - 1) * BOX_GAP_Y;
+        const rightH = rightBoxes.reduce((s, b) => s + b.bh, 0) + Math.max(0, rightBoxes.length - 1) * BOX_GAP_Y;
+        const centerH = freeItems.reduce((s, it) => s + it.h, 0) + Math.max(0, freeItems.length - 1) * CARD_GAP;
+        const totalH = Math.max(leftH, rightH, centerH);
+        let ly = startY + Math.max(0, (totalH - leftH) / 2);
+        for (const lb of leftBoxes) {
+          emitBox(lb, startX, ly);
+          ly += lb.bh + BOX_GAP_Y;
+        }
+        const cx = startX + (leftW ? leftW + BOX_GAP_X : 0);
+        let cy = startY + Math.max(0, (totalH - centerH) / 2);
+        for (const it of freeItems) {
+          const spot = it.t.place?.at || it.t.place?.side ? placed(it.t, it.w, it.h) : null;
+          if (spot) emitCard(it, spot.x, spot.y, null, true);
+          else {
+            emitCard(it, cx + (centerW - it.w) / 2, cy, null);
+            cy += it.h + CARD_GAP;
+          }
+        }
+        const rx = cx + centerW + BOX_GAP_X;
+        let ry = startY + Math.max(0, (totalH - rightH) / 2);
+        for (const lb of rightBoxes) {
+          emitBox(lb, rx, ry);
+          ry += lb.bh + BOX_GAP_Y;
+        }
+      } else {
+        if (laidBoxes.length === 0) {
+          const cols = layoutMode === "layers" ? 1 : layoutMode === "timeline" || layoutMode === "flow" ? freeItems.length : Math.min(3, Math.max(2, Math.ceil(Math.sqrt(freeItems.length))));
+          let gx = startX, gy = startY, rowH = 0, col = 0;
+          for (const it of freeItems) {
+            const spot = it.t.place?.at || it.t.place?.side ? placed(it.t, it.w, it.h) : null;
+            if (spot) {
+              emitCard(it, spot.x, spot.y, null, true);
+              continue;
+            }
+            if (col >= cols) {
+              gx = startX;
+              gy += rowH + CARD_GAP + 24;
+              rowH = 0;
+              col = 0;
+            }
+            emitCard(it, gx, gy, null);
+            gx += it.w + 64;
+            rowH = Math.max(rowH, it.h);
+            col++;
+          }
+        } else {
+          const cols = layoutMode === "layers" ? 1 : layoutMode === "grid" ? laidBoxes.length === 4 ? 2 : 3 : laidBoxes.length;
+          const firstRowW = laidBoxes.slice(0, cols).reduce((s, b) => s + b.bw, 0) + Math.max(0, Math.min(cols, laidBoxes.length) - 1) * BOX_GAP_X;
+          if (freeItems.length > 0) {
+            const unplacedFree = freeItems.filter((it) => !it.t.place?.at && !it.t.place?.side);
+            const heroW = unplacedFree.reduce((s, it) => s + it.w, 0) + Math.max(0, unplacedFree.length - 1) * 40;
+            let hx = startX + Math.max(0, (firstRowW - heroW) / 2);
+            let maxHeroH = 0;
+            for (const it of freeItems) {
+              const spot = it.t.place?.at || it.t.place?.side ? placed(it.t, it.w, it.h) : null;
+              if (spot) {
+                emitCard(it, spot.x, spot.y, null, true);
+                continue;
+              }
+              emitCard(it, hx, startY, null);
+              hx += it.w + 40;
+              maxHeroH = Math.max(maxHeroH, it.h);
+            }
+            if (maxHeroH > 0) startY += maxHeroH + 56;
+          }
+          let gx = startX, gy = startY, rowH = 0, col = 0;
+          for (const lb of laidBoxes) {
+            if (col >= cols) {
+              gx = startX;
+              gy += rowH + BOX_GAP_Y;
+              rowH = 0;
+              col = 0;
+            }
+            emitBox(lb, gx, gy);
+            gx += lb.bw + BOX_GAP_X;
+            rowH = Math.max(rowH, lb.bh);
+            col++;
+          }
         }
       }
     }
   } else {
     tinks.forEach((t, k2) => {
       const id = `card_${randomUUID().slice(0, 8)}`, was = sameShape && !t.place ? gone[k2] : void 0;
-      const pics = pictures.filter((p) => t.text.includes(`[[file:assets/${p.assetId}]]`));
-      const w2 = t.place?.w ?? (t.hero ? 460 : pics.length ? 320 : widthOf(t.text));
+      const atts = attsFor(t.text);
+      const sized = naturalSizeOf(t, asker, id, atts, ratios);
+      const w2 = sized.w;
+      const h2 = sized.h;
       newIds.push(id);
       if (t.alias) aliasToId.set(t.alias, id);
-      const meta = { sourceStepId: asker.id, sourceTurn: turn, ...sourceModel ? { sourceModel } : {}, ...sourcePrompt ? { sourcePrompt } : {}, ...t.hero ? { role: "hero" } : {}, ...pics.length ? { attachments: pics } : {} };
-      const base = { id, text: t.text, w: w2, ...t.color ? { color: t.color } : {}, author, meta };
+      const meta = buildMeta(t, atts, sized, Boolean(t.place?.at || t.place?.side));
+      const base = {
+        id,
+        text: t.text,
+        w: w2,
+        ...sized.userResizedH ? { h: h2 } : {},
+        ...t.color ? { color: t.color } : {},
+        author,
+        meta
+      };
       const wantBox = inBox || tinks.length < 2 ? null : t.box;
       if (was && !wantBox && (was.boxId ?? null) === inBox) {
         cards.push({ ...base, x: was.x, y: was.y, boxId: inBox });
@@ -27518,8 +28032,6 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {},
           y = top + 50;
         }
       }
-      const words = t.text.replace(/\[\[file:[^\][]*\]\]/g, "").trim();
-      const h2 = pics.length ? pics.reduce((sum, p) => sum + Math.round(w2 * (ratios[p.assetId] ?? 0.75)), 0) + (words ? 70 + Math.ceil(words.length / 40) * 20 : 8) : estimateVisualCardSize({ ...asker, id, text: t.text, w: w2, h: 0, lastOutput: null, meta: void 0 }).h;
       const spot = wantBox ? null : placed(t, w2, h2);
       if (spot) {
         cards.push({ ...base, x: spot.x, y: spot.y, boxId: spot.boxId });
@@ -27532,13 +28044,11 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {},
         column();
         if (bx) y = top + 50;
       }
-      cards.push({ ...base, x, y, boxId: openBoxId ?? inBox });
-      {
-        const r2 = { x, y, w: w2, h: h2, boxId: openBoxId ?? inBox };
-        there.push(r2);
-        rectOf.set(id, r2);
-      }
-      y += h2 + 30;
+      const r2 = keepOutOfBoxes({ x, y, w: w2, h: h2, boxId: openBoxId ?? inBox });
+      cards.push({ ...base, x: r2.x, y: r2.y, boxId: r2.boxId });
+      there.push(r2);
+      rectOf.set(id, r2);
+      y = r2.y + h2 + 30;
       colW = Math.max(colW, w2);
     });
     for (const b of boxes) {
@@ -27577,7 +28087,222 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {},
       wires.push({ fromId, toId, ...kindOf(l.label), author });
     }
   });
+  for (const aw of extraAutoWires) {
+    const key = `${aw.fromId}>${aw.toId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    wires.push({ ...aw, author });
+  }
   return { deleteCardIds: [...goneIds], deleteBoxIds: emptied.map((b) => b.id), boxes, cards, wires, autoLayout: false, author };
+}
+
+// src/engine/board-dna.ts
+var BROWSER_LINE_RE = /^\s*\/(?:browser|web)\s+(https?:\/\/\S+)/i;
+var MODEL_EXT_RE = /\.(?:stl|glb|gltf|obj|3mf)$/i;
+var DOC_EXT_RE = /\.(?:pdf|docx)$/i;
+var IMG_EXT_RE = /\.(?:png|jpe?g|webp|gif|avif)$/i;
+function median(nums) {
+  if (nums.length === 0) return 0;
+  const s = [...nums].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
+}
+function r10(n2) {
+  return Math.round(n2 / 10) * 10;
+}
+function shortLabel(c) {
+  const first = c.text.replace(/\[\[file:[^\]]+\]\]/g, "").split(/\r?\n/).map((l) => l.trim()).find(Boolean);
+  if (!first) {
+    const att = c.meta?.attachments?.[0];
+    return att ? att.originalName || att.name : c.id;
+  }
+  return first.replace(/^#+\s*/, "").slice(0, 48);
+}
+function styleSummary(ts) {
+  const parts = [];
+  if (ts.size) parts.push(`size=${ts.size}`);
+  if (ts.bg) parts.push(`bg=${ts.bg}`);
+  if (ts.fill) parts.push(`fill=${ts.fill}`);
+  if (ts.color) parts.push(`ink=${ts.color}`);
+  if (ts.weight === "bold") parts.push("bold");
+  if (ts.preset) parts.push(`preset=${ts.preset}`);
+  return parts.join(" ");
+}
+function overlaps(a, b, pad) {
+  return a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
+}
+function analyzeBoardDna(doc, askerId) {
+  if (false) return "";
+  const asker = askerId ? doc.cards.find((c) => c.id === askerId) : void 0;
+  const ownAnswer = (c) => Boolean(askerId && c.meta?.sourceStepId === askerId && c.author !== "user");
+  const visibleCards = doc.cards.filter((c) => c.id !== askerId && !ownAnswer(c));
+  if (visibleCards.length === 0 && doc.boxes.length === 0) return "";
+  const humanCards = visibleCards.filter((c) => c.author === "user" && !c.meta?.textOrigin);
+  const sample = humanCards.length > 0 ? humanCards : visibleCards;
+  const unboxedCount = sample.filter((c) => !c.boxId).length;
+  const unboxedPct = sample.length > 0 ? Math.round(unboxedCount / sample.length * 100) : 0;
+  const layoutPersonality = unboxedPct >= 70 ? `freeform open-canvas (${unboxedPct}% unboxed \u2014 prefer open-air vignettes/constellations over giant wrapper boxes)` : unboxedPct >= 35 ? `mixed freeform + boxes (${unboxedPct}% unboxed)` : `box-structured (${100 - unboxedPct}% boxed)`;
+  const backdropColor = doc.backdrop?.color ?? "default";
+  const backdropTone = backdropColor.startsWith("#") && backdropColor.length === 7 ? `${backdropColor} (${isDarkBackdrop(backdropColor) ? "dark" : "light"})` : backdropColor;
+  const browserW = [];
+  const browserH = [];
+  const imageW = [];
+  const imageH = [];
+  let framelessImages = 0;
+  let model3dCount = 0;
+  const docW = [];
+  const docH = [];
+  const displayStyles = [];
+  for (const c of sample) {
+    const sz = estimateVisualCardSize(c);
+    if (BROWSER_LINE_RE.test(c.text)) {
+      browserW.push(sz.w);
+      browserH.push(sz.h);
+    }
+    const atts = c.meta?.attachments ?? [];
+    for (const att of atts) {
+      if (att.kind === "model3d" || MODEL_EXT_RE.test(att.name)) {
+        model3dCount++;
+      } else if (att.kind === "image" || IMG_EXT_RE.test(att.name)) {
+        imageW.push(sz.w);
+        imageH.push(sz.h);
+        if (c.meta?.imageCardMode !== "card") framelessImages++;
+      } else if (att.kind === "document" || DOC_EXT_RE.test(att.name)) {
+        docW.push(sz.w);
+        docH.push(sz.h);
+      }
+    }
+    const ts = c.meta?.textStyle;
+    if (ts && (ts.size && ts.size >= 28 || Boolean(ts.bg))) {
+      const desc = styleSummary(ts);
+      if (desc && displayStyles.length < 6) {
+        displayStyles.push(`"${shortLabel(c)}" [${desc}]`);
+      }
+    }
+  }
+  const mediaBits = [];
+  if (browserW.length > 0) {
+    mediaBits.push(`${browserW.length} /browser windows (median ${r10(median(browserW))}x${r10(median(browserH))})`);
+  }
+  if (imageW.length > 0) {
+    mediaBits.push(
+      `${imageW.length} photos/images (median ${r10(median(imageW))}x${r10(median(imageH))}${framelessImages > 0 ? ", frameless" : ""})`
+    );
+  }
+  if (model3dCount > 0) {
+    mediaBits.push(`${model3dCount} 3D models (.stl/.glb)`);
+  }
+  if (docW.length > 0) {
+    mediaBits.push(`${docW.length} inline PDF/DOCX docs (median ${r10(median(docW))}x${r10(median(docH))})`);
+  }
+  const degree = /* @__PURE__ */ new Map();
+  const cardById = new Map(visibleCards.map((c) => [c.id, c]));
+  for (const w2 of doc.wires) {
+    if (w2.fromId === askerId || w2.toId === askerId) continue;
+    if (cardById.has(w2.toId)) {
+      const d2 = degree.get(w2.toId) ?? { inIds: [], outIds: [] };
+      d2.inIds.push(w2.fromId);
+      degree.set(w2.toId, d2);
+    }
+    if (cardById.has(w2.fromId)) {
+      const d2 = degree.get(w2.fromId) ?? { inIds: [], outIds: [] };
+      d2.outIds.push(w2.toId);
+      degree.set(w2.fromId, d2);
+    }
+  }
+  const hubs = [];
+  for (const [cid, deg] of degree) {
+    const total = deg.inIds.length + deg.outIds.length;
+    if (total < 3) continue;
+    const c = cardById.get(cid);
+    if (!c) continue;
+    const p = parseCard(c.text);
+    if (p.kind === "agent" || p.kind === "chat") continue;
+    hubs.push(`${cid} ("${shortLabel(c)}", ${total} wires)`);
+    if (hubs.length >= 4) break;
+  }
+  const occupied = [];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const track = (r2) => {
+    occupied.push(r2);
+    if (r2.x < minX) minX = r2.x;
+    if (r2.y < minY) minY = r2.y;
+    if (r2.x + r2.w > maxX) maxX = r2.x + r2.w;
+    if (r2.y + r2.h > maxY) maxY = r2.y + r2.h;
+  };
+  for (const b of doc.boxes) {
+    track({ x: b.x, y: b.y, w: b.w, h: b.h });
+  }
+  for (const c of visibleCards) {
+    const sz = estimateVisualCardSize(c);
+    track({ x: c.x, y: c.y, w: sz.w, h: sz.h });
+  }
+  const fmtPos = (x, y) => asker ? `abs (${r10(x)}, ${r10(y)}) / rel @ ${r10(x - asker.x)},${r10(y - asker.y)}` : `(${r10(x)}, ${r10(y)})`;
+  const boxSummaries = doc.boxes.slice(0, 12).map((b) => {
+    const count = visibleCards.filter((c) => c.boxId === b.id).length;
+    const rel = asker ? `, rel ${r10(b.x - asker.x)},${r10(b.y - asker.y)}` : "";
+    return `${b.id} "${(b.title || "Untitled").slice(0, 40)}" (${count} cards, abs ${r10(b.x)},${r10(b.y)} ${r10(b.w)}x${r10(b.h)}${rel})`;
+  });
+  const CLEAR_PAD = 280;
+  const PROBE_W = 900;
+  const PROBE_H = 600;
+  const findClear = (startX, startY, stepX, stepY) => {
+    let cx = r10(startX);
+    let cy = r10(startY);
+    for (let i = 0; i < 40; i++) {
+      const probe = { x: cx, y: cy, w: PROBE_W, h: PROBE_H };
+      if (!occupied.some((o) => overlaps(probe, o, CLEAR_PAD))) break;
+      cx += stepX;
+      cy += stepY;
+    }
+    return [cx, cy];
+  };
+  const baseY = asker ? asker.y : Number.isFinite(minY) ? minY : 0;
+  const baseX = asker ? asker.x : Number.isFinite(minX) ? minX : 0;
+  const rightEdge = Number.isFinite(maxX) ? maxX + CLEAR_PAD + 40 : baseX + 560;
+  const bottomEdge = Number.isFinite(maxY) ? maxY + CLEAR_PAD + 60 : baseY + 600;
+  const leftEdge = Number.isFinite(minX) ? minX - PROBE_W - CLEAR_PAD - 40 : baseX - 1200;
+  const anchorRight = findClear(rightEdge, baseY, 320, 0);
+  const anchorBelow = findClear(baseX, bottomEdge, 0, 320);
+  const anchorLeft = findClear(leftEdge, baseY, -320, 0);
+  const lines = [
+    `## Board DNA (Match this Field's human visual style)`,
+    `- Backdrop: ${backdropTone} \xB7 Layout personality: ${layoutPersonality}`
+  ];
+  if (humanCards.length > 0) {
+    let hMinY = Infinity;
+    let hMaxY = -Infinity;
+    for (const c of humanCards) {
+      const sz = estimateVisualCardSize(c);
+      if (c.y < hMinY) hMinY = c.y;
+      if (c.y + sz.h > hMaxY) hMaxY = c.y + sz.h;
+    }
+    lines.push(
+      `- Human-authored zone: ${humanCards.length} cards spanning y=${r10(hMinY)}..${r10(hMaxY)} (NEVER overwrite, move, or clutter the person's untouched cards unless explicitly asked).`
+    );
+  }
+  if (mediaBits.length > 0) {
+    lines.push(`- Human media vernacular: ${mediaBits.join(" \xB7 ")}`);
+  }
+  if (displayStyles.length > 0) {
+    lines.push(`- Display typography & pills used here: ${displayStyles.join("; ")}`);
+  }
+  if (hubs.length > 0) {
+    lines.push(`- Radial hub constellations on this board: ${hubs.join("; ")}`);
+  }
+  if (boxSummaries.length > 0) {
+    lines.push(`- Existing boxes (never drop unboxed cards inside these rects): ${boxSummaries.join(" | ")}`);
+  }
+  lines.push(
+    `- Open canvas anchors (clear of existing boxes/cards by >=280px):`,
+    `  1. Right gallery: ${fmtPos(anchorRight[0], anchorRight[1])}`,
+    `  2. Below board: ${fmtPos(anchorBelow[0], anchorBelow[1])}`,
+    `  3. Left gallery: ${fmtPos(anchorLeft[0], anchorLeft[1])}`
+  );
+  return lines.join("\n");
 }
 
 // src/engine/published.ts
@@ -30040,7 +30765,7 @@ function extractChatArtifact(raw, split = false) {
   }
   return [clean];
 }
-var ANSWER_IN_TINKS = false ? "" : "Your reply is not shown as text. It is laid on the Field as cards beside the question, so write it as cards:\n- Match the scale of what was asked. A greeting, short reply, direct answer, or single piece of writing is ONE plain card with no === box and no <svg> drawing.\n- One idea per card, in this Field's own voice and length. Put a line of --- between cards only when you have distinct ideas to separate.\n- Show what is better seen than read. When an idea is genuinely visual (a diagram, chart, scene, or before-and-after, never filler for a greeting or plain reply), a card can be more than words:\n  a drawing you make yourself: write the card as one <svg viewBox=...>...</svg> and it becomes a picture (plain shapes and a few words, no links, scripts or outside files; a caption may follow it);\n  a checklist (- [ ] lines), an equation (/math), code (/code lang), a place (/map lat, lon (Label));\n  a picture, video, page, post, song or paper from the web: its address alone on a line. Only an address shown to you here or one you found by searching in this run, never one from memory.\n  Where this Field speaks in pictures, answer in pictures. Words stay for what words say best.\n- Answer in the forms this Field already uses. A card that does something (/data, /compute, ?, /ask, /every, /ai) belongs only where the Field has them or the person asks; otherwise write notes.\n- Write only what the Field does not already say. Where a card shown here already says it, point to that card with a wire instead of saying it again.\n- To join a card to another, put a line under it: `<- id: why` draws a wire from that card into yours, `-> id: why` from yours to it. id is the id of a card shown here, or a number for the nth card of your reply.\n- `=== title` starts a box for the cards that follow.\n- Where a card stands says something, and so does its size. Left alone, your cards stand in a column to the right of the question. To place one, put a line under it: `@ right of id`, `@ below id`, `@ left of id` or `@ above id` (id as for wires, or `question` for the card that asked), or `@ x,y` for a spot in the numbers of the Layout below. Add `w 480` on the same line to set its width (`@ below id, w 480`; 160 to 900; a card is 248 wide unless you say). Cards in a row share one y, and leave 40 between cards. Use it the way a person arranging a board would: steps in a row left to right, a remark beside the card it is about, what belongs together close together, the main thing wider, a comparison side by side. Read the Layout first: follow the arrangement that is there, use the empty space, and never put a card on top of another.\nSay nothing about tools, folders, this format, or what you are about to do.";
+var ANSWER_IN_TINKS = false ? "" : 'Your reply is not shown as text. It is laid on the Field as cards, so design it the way a creative human lays out a visual board:\n- Match the scale of what was asked. A greeting, short reply, direct answer, or single piece of writing is ONE plain card with no === box and no <svg> drawing.\n- MATCH THE BOARD DNA: Read `## Board DNA` below first. If the person works freeform on an open canvas with large display titles, `/browser` windows, frameless photos, 3D `.stl` models, and radial constellations, build in that SAME visual language \u2014 NEVER dump 10+ identical 300px text blurbs into one tall coffin Box.\n- One visual idea per card, separated by `---`. Never emit a leading meta-narration or apology sticky note ("I reorganized the board below..." / "Here are the cards...") \u2014 put the actual content directly on the canvas.\n- Use Tinking\'s full visual palette:\n  \u2022 Display Headlines & Accent Pills: put `[size=52 bg=solid fill=#2563eb ink=#ffffff]` or `[size=64 weight=bold]` on line 1 for crisp section headers and link pills (hex `#rrggbb` colors, `bg=solid|soft|outline`, `align=center`, `preset=classic|typewriter|strong|serif|neon|marker`).\n  \u2022 Live Web Windows: `/browser https://...` with `[w=920 h=600]` renders an interactive webpage with a live screenshot preview \u2014 vastly better than bare URL text for repos, docs, and project homepages. Only use URLs shown here or verified in this run, never invent URLs from memory.\n  \u2022 Real Files, Photos, PDFs & 3D Models (when you have shell/web tools in `[mode=auto]`): download REAL `.jpg`/`.png`/`.webp` photos, `.pdf` papers/manuals, or `.stl`/`.glb` 3D print files into `./downloads/` (verify each file is genuine binary data, never an HTML 404 page) and embed them with `[[attach:downloads/filename.ext]]` (use `[frame=off w=520]` for frameless hero photos, `[frame=off w=300]` for 3D `.stl` models, `[w=660 h=760]` for inline PDFs).\n  \u2022 Custom `<svg>` Diagrams: ONLY for genuine original schematics, architectures, or charts (plain shapes + crisp labels, no scripts/links). NEVER draw generic pastel 3-box `<svg>` placeholders when real `/browser` windows, real photos/STLs, or native Tinks say it better.\n  \u2022 Structured primitives: checklists (`- [ ]`), equations (`/math`), code (`/code lang`), places (`/map lat, lon (Label)`). Only add runnable cards (`/data`, `/compute`, `?`, `/ask`, `/every`, `/ai`) when the Field uses them or the person asks.\n- Spatial Layouts (optional first line before cards):\n  \u2022 `[layout=vignettes]` \u2014 open-air unboxed editorial gallery: each `=== Theme` becomes a bold floating display headline above its visual cards/media/browser windows with generous breathing room (NO giant wrapper box).\n  \u2022 `[layout=constellation]` \u2014 radial exploded-view anatomy: central `[role=hero]` visual/photo with a title pill above and satellite cards (`.stl`s, specs, `/browser`, docs) arrayed radially around it with wires (`<-` / `->`).\n  \u2022 `[layout=hub]` (hero + flanking Boxes), `[layout=grid]`, `[layout=flow]`, `[layout=layers]`, `[layout=timeline]`.\n- Wiring & Placement:\n  \u2022 `<- id: why` draws a wire from that card into yours; `-> id: why` from yours to it (`id` is an existing card id, a `[id=alias]` on one of your cards, or `1..N`). Point to existing cards instead of repeating them.\n  \u2022 `@ right of id`, `@ below id`, `@ left of id`, `@ above id`, or `@ x,y` (in Layout pixels from your card) plus `w 520` (160\u20131400) or `[w=920 h=600]`. Read `## Board DNA` open anchors and NEVER place unboxed cards inside existing Box rects or over the person\'s untouched cards.\nSay nothing about tools, folders, this format, or what you are about to do.';
 var LOCAL_ANSWER_IN_TINKS = false ? "" : 'Your reply is placed on the board as cards right beside the question:\n- Write the card text directly and naturally. A greeting, short reply, or direct answer is ONE plain card with no === box and no <svg> drawing.\n- When breaking down multiple distinct ideas, put a line of --- between cards (optionally headed by === Group Title when grouping 2 or more cards).\n- When asked to draw or diagram something visual, write a card as one clean <svg viewBox="0 0 320 200">...</svg> using simple shapes and short labels (no scripts, links, or external files).\n- When asked to make a live counter or query over the Field (e.g. count images, videos, links, todos, notes, boxes, or tinks), write a /compute card starting with "field images" (or tinks, videos, audio, files, links, todos, ai, notes, boxes) followed by steps like "count", "filter ...", or "group ...".\n- To connect your card to an existing card on the board by a wire, put "-> card_id" or "<- card_id" (or "-> card_id: label") on its own line inside your card, using the exact card_id shown in context.\n- Do not output @ coordinates, tool names, or commentary about formatting.';
 function orientationParagraph(doc, scope, sawCount, boxTitle2, inChat = false, localPrompt = false) {
   if (false) return "";
@@ -30293,7 +31018,52 @@ ${chatOutput}` : source.text;
     }
     collectMedia(source, trusted, false, p.title);
   };
-  const scopeMode = resolveScopeMode(card, parsed, contextWires.length > 0);
+  let scopeMode = resolveScopeMode(card, parsed, contextWires.length > 0);
+  const extraDirectFromIds = [];
+  const extraPointingEdges = [];
+  const hasExplicitSees = Boolean(parsed.agentSpec?.rawAttrs?.sees);
+  if (!hasExplicitSees && scopeMode === "none") {
+    const boxIdSet = new Set(doc.boxes.map((b) => b.id));
+    const cardById = new Map(doc.cards.map((c) => [c.id, c]));
+    const isPassiveTarget = (c) => {
+      if (ownAnswer(c)) return false;
+      const k2 = parseCard(c.text).kind;
+      return k2 === "idea" || k2 === "data" || k2 === "result";
+    };
+    for (const w2 of doc.wires) {
+      if (w2.fromId === cardId && w2.toId !== cardId) {
+        if (boxIdSet.has(w2.toId)) {
+          extraDirectFromIds.push(w2.toId);
+          extraPointingEdges.push({ fromId: w2.fromId, toId: w2.toId, kind: w2.kind });
+        } else {
+          const target = cardById.get(w2.toId);
+          if (target && isPassiveTarget(target)) {
+            extraDirectFromIds.push(target.id);
+            if (target.boxId && boxIdSet.has(target.boxId)) extraDirectFromIds.push(target.boxId);
+            extraPointingEdges.push({ fromId: w2.fromId, toId: w2.toId, kind: w2.kind });
+          }
+        }
+      } else if (w2.toId === cardId && (w2.kind === "flow" || w2.kind === "watch") && w2.fromId !== cardId) {
+        if (boxIdSet.has(w2.fromId)) {
+          extraDirectFromIds.push(w2.fromId);
+          extraPointingEdges.push({ fromId: w2.fromId, toId: w2.toId, kind: w2.kind });
+        } else {
+          const src = cardById.get(w2.fromId);
+          if (src && !ownAnswer(src) && parseCard(src.text).kind === "idea") {
+            extraDirectFromIds.push(src.id);
+            extraPointingEdges.push({ fromId: w2.fromId, toId: w2.toId, kind: w2.kind });
+          }
+        }
+      }
+    }
+    if (extraDirectFromIds.length > 0) {
+      scopeMode = "wired";
+    } else if (doc.cards.length > 1 && /\b(?:lay\s+(?:these|them|this|it|all|everything)\s+out|re-?layout|re-?organize|organize\s+(?:these|them|this|the\s+(?:board|field|thought)|everything)|clean\s+up|tidy\s+(?:up|this|the)|arrange\s+(?:these|them|this)|group\s+(?:these|them)|sort\s+(?:these|them))\b/i.test(
+      activeTurn
+    )) {
+      scopeMode = "field";
+    }
+  }
   const scopeEntries = () => {
     let n2 = 0;
     for (const e of trustedContext) if (!e.fromScope && !e.outputOnly) n2++;
@@ -30305,9 +31075,10 @@ ${chatOutput}` : source.text;
     const boxMap = new Map(doc.boxes.map((b) => [b.id, b]));
     const { hits, edges } = collectWiredSubgraph(doc, cardId, {
       kindOf: (c) => parseCard(c.text).kind,
-      transitive: scopeMode === "wired"
+      transitive: scopeMode === "wired",
+      ...extraDirectFromIds.length > 0 ? { extraDirectFromIds } : {}
     });
-    wiredEdges = edges;
+    wiredEdges = extraPointingEdges.length > 0 ? [...extraPointingEdges, ...edges] : edges;
     for (const h2 of hits) {
       const b = h2.viaBoxId ? boxMap.get(h2.viaBoxId) : h2.hop > 1 && h2.card.boxId ? boxMap.get(h2.card.boxId) : void 0;
       pushEntry(h2.card, b ? boxName(b) : void 0, h2.hop > 1);
@@ -30566,6 +31337,8 @@ ${edgeLines.join("\n")}`);
   if (!opts.localPrompt) {
     const layout = layoutSection(doc, card, [...trustedContext, ...untrustedNotes].filter((e) => !e.outputOnly).map((e) => e.sourceId));
     if (layout) sections.push(layout);
+    const dna = analyzeBoardDna(doc, card.id);
+    if (dna) sections.push(dna);
   }
   const promptEnvelope = sections.join("\n\n");
   const untrustedReasons = [];
@@ -32134,7 +32907,7 @@ var FieldStore = class {
    * An AI Tink's reply goes on the Field as Tinks (answer.ts); the Tink itself keeps only the question.
    * The Field is already loaded and locked; the caller saves.
    */
-  layAnswer(doc, asker, by, overrideOutput) {
+  layAnswer(doc, asker, by, overrideOutput, extra) {
     const rawOut = overrideOutput !== void 0 ? overrideOutput : asker.lastOutput;
     if (typeof rawOut !== "string") return;
     const author = /^agent:[\w.-]+$/.test(by) ? by : "agent:ai";
@@ -32145,7 +32918,7 @@ var FieldStore = class {
     } catch {
     }
     const pictures = [];
-    const ratios = {};
+    const ratios = { ...extra?.ratios ?? {} };
     const reply = takeDrawings(rawOut, (svg) => {
       try {
         const pic = storeAssetBuffer(this.dataDir, "drawing.svg", "image/svg+xml", new TextEncoder().encode(svg));
@@ -32157,7 +32930,10 @@ var FieldStore = class {
       }
     });
     const dissolve = overrideOutput === void 0 && shouldDissolveAi(doc, asker);
-    const ops = answerOps(doc, asker, reply, author, shown, pictures, ratios, { dissolve });
+    const ops = answerOps(doc, asker, reply, author, shown, pictures, ratios, {
+      dissolve,
+      ...extra?.attachments ? { extraAttachments: extra.attachments } : {}
+    });
     if (!ops) return;
     const hadWire = new Set(doc.wires.map((w2) => w2.id));
     this.applyBatch(doc, ops);
@@ -35278,6 +36054,160 @@ function buildVoicePrompt(language) {
 }
 
 // src/engine/supervisor.ts
+var MAX_INGEST_FILES = 16;
+var MAX_INGEST_BYTES = 15 * 1024 * 1024;
+var ALLOWED_INGEST_EXTS = /* @__PURE__ */ new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".pdf", ".docx", ".stl", ".glb", ".gltf", ".obj", ".3mf"]);
+function looksLikeHtmlOrError(buf) {
+  const head = buf.subarray(0, Math.min(256, buf.byteLength)).toString("utf8").trimStart().toLowerCase();
+  return head.startsWith("<!doctype html") || head.startsWith("<html") || head.startsWith("<head") || head.startsWith("<?xml");
+}
+function pngRatio(buf) {
+  if (buf.byteLength < 24) return void 0;
+  const w2 = buf.readUInt32BE(16);
+  const h2 = buf.readUInt32BE(20);
+  return w2 > 0 && h2 > 0 ? Math.min(3, Math.max(0.2, h2 / w2)) : void 0;
+}
+function jpegRatio(buf) {
+  let i = 2;
+  while (i + 8 < buf.byteLength) {
+    if (buf[i] !== 255) break;
+    const marker = buf[i + 1];
+    if (marker === 216 || marker === 217) {
+      i += 2;
+      continue;
+    }
+    const len = buf.readUInt16BE(i + 2);
+    if (len < 2 || i + 2 + len > buf.byteLength) break;
+    if (marker >= 192 && marker <= 195 || marker >= 197 && marker <= 199 || marker >= 201 && marker <= 203) {
+      const h2 = buf.readUInt16BE(i + 5);
+      const w2 = buf.readUInt16BE(i + 7);
+      return w2 > 0 && h2 > 0 ? Math.min(3, Math.max(0.2, h2 / w2)) : void 0;
+    }
+    i += 2 + len;
+  }
+  return void 0;
+}
+function validateIngestBytes(ext, buf) {
+  if (buf.byteLength === 0 || buf.byteLength > MAX_INGEST_BYTES) return { ok: false };
+  if (ext === ".png") {
+    const ok = buf.byteLength >= 24 && buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71 && buf[4] === 13 && buf[5] === 10 && buf[6] === 26 && buf[7] === 10;
+    return ok ? { ok: true, buf, ratio: pngRatio(buf) } : { ok: false };
+  }
+  if (ext === ".jpg" || ext === ".jpeg") {
+    const ok = buf.byteLength >= 16 && buf[0] === 255 && buf[1] === 216 && buf[2] === 255;
+    return ok ? { ok: true, buf, ratio: jpegRatio(buf) } : { ok: false };
+  }
+  if (ext === ".webp") {
+    const ok = buf.byteLength >= 16 && buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP";
+    return ok ? { ok: true, buf } : { ok: false };
+  }
+  if (ext === ".gif") {
+    const sig = buf.subarray(0, 6).toString("ascii");
+    return sig === "GIF87a" || sig === "GIF89a" ? { ok: true, buf } : { ok: false };
+  }
+  if (ext === ".svg") {
+    const clean = safeDrawing(buf.toString("utf8"));
+    return clean ? { ok: true, buf: Buffer.from(clean, "utf8") } : { ok: false };
+  }
+  if (ext === ".pdf") {
+    return buf.byteLength >= 16 && buf.subarray(0, 5).toString("ascii") === "%PDF-" ? { ok: true, buf } : { ok: false };
+  }
+  if (ext === ".docx" || ext === ".3mf") {
+    return buf.byteLength >= 32 && buf[0] === 80 && buf[1] === 75 && buf[2] === 3 && buf[3] === 4 ? { ok: true, buf } : { ok: false };
+  }
+  if (ext === ".glb") {
+    return buf.byteLength >= 12 && buf.subarray(0, 4).toString("ascii") === "glTF" ? { ok: true, buf } : { ok: false };
+  }
+  if (ext === ".gltf") {
+    if (looksLikeHtmlOrError(buf)) return { ok: false };
+    try {
+      const parsed = JSON.parse(buf.toString("utf8"));
+      return parsed && typeof parsed === "object" && "asset" in parsed ? { ok: true, buf } : { ok: false };
+    } catch {
+      return { ok: false };
+    }
+  }
+  if (ext === ".stl") {
+    if (looksLikeHtmlOrError(buf)) return { ok: false };
+    if (buf.byteLength >= 84) {
+      const triCount = buf.readUInt32LE(80);
+      if (triCount > 0 && 84 + triCount * 50 === buf.byteLength) return { ok: true, buf };
+    }
+    const sample = buf.subarray(0, Math.min(4096, buf.byteLength)).toString("utf8");
+    if (/^\s*solid\b/i.test(sample) && /\bfacet\s+normal\b/i.test(sample) && /\bvertex\b/i.test(sample)) {
+      return { ok: true, buf };
+    }
+    return { ok: false };
+  }
+  if (ext === ".obj") {
+    if (looksLikeHtmlOrError(buf)) return { ok: false };
+    const sample = buf.subarray(0, Math.min(4096, buf.byteLength)).toString("utf8");
+    return /^v\s+-?\d/m.test(sample) ? { ok: true, buf } : { ok: false };
+  }
+  return { ok: false };
+}
+function ingestLocalAgentFiles(text, jobCwd, dataDir, allowLocal) {
+  const attachments = /* @__PURE__ */ new Map();
+  const ratios = {};
+  if (!allowLocal || !text.includes("[[attach:")) {
+    return { text, attachments, ratios };
+  }
+  let realCwd;
+  try {
+    realCwd = fs.realpathSync(jobCwd);
+  } catch {
+    return { text, attachments, ratios };
+  }
+  const cache = /* @__PURE__ */ new Map();
+  const out = text.replace(/\[\[attach:([^\]]{1,260})\]\]/g, (_full, rawRel) => {
+    const rel = rawRel.trim().replace(/^\.\//, "");
+    if (!rel || rel.startsWith("/") || rel.startsWith("~") || rel.includes("\0") || rel.split(/[\\/]/).includes("..")) {
+      return "";
+    }
+    if (cache.has(rel)) {
+      const hit = cache.get(rel);
+      return hit ? `[[file:assets/${hit.assetId}]]` : "";
+    }
+    if (attachments.size >= MAX_INGEST_FILES) {
+      cache.set(rel, null);
+      return "";
+    }
+    const ext = path.extname(rel).toLowerCase();
+    if (!ALLOWED_INGEST_EXTS.has(ext)) {
+      cache.set(rel, null);
+      return "";
+    }
+    try {
+      const candidate = path.resolve(realCwd, rel);
+      const resolved = fs.realpathSync(candidate);
+      if (resolved !== realCwd && !resolved.startsWith(realCwd + path.sep)) {
+        cache.set(rel, null);
+        return "";
+      }
+      const st = fs.statSync(resolved);
+      if (!st.isFile() || st.size <= 0 || st.size > MAX_INGEST_BYTES) {
+        cache.set(rel, null);
+        return "";
+      }
+      const rawBuf = fs.readFileSync(resolved);
+      const checked = validateIngestBytes(ext, rawBuf);
+      if (!checked.ok) {
+        cache.set(rel, null);
+        return "";
+      }
+      const baseName = path.basename(resolved);
+      const att = storeAssetBuffer(dataDir, baseName, inferMimeType(baseName), checked.buf);
+      attachments.set(att.assetId, att);
+      if (checked.ratio !== void 0) ratios[att.assetId] = checked.ratio;
+      cache.set(rel, { assetId: att.assetId, ratio: checked.ratio });
+      return `[[file:assets/${att.assetId}]]`;
+    } catch {
+      cache.set(rel, null);
+      return "";
+    }
+  });
+  return { text: out, attachments, ratios };
+}
 function lastUserMessage(msgs) {
   for (let i = msgs.length - 1; i >= 0; i--) {
     const m2 = msgs[i];
@@ -35690,7 +36620,9 @@ ${JSON.stringify(mediaKey(wiredMedia))}` : wiredOnlyText) : sha256(
         let mediaForTurn = [];
         let promptText;
         const fieldToolsNote = isLocalModel ? "" : `[Field Interaction Tools]
-You have live access to this Tinking Field (field: "${job.fieldName}") via the tinking MCP tools (\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`). Whenever the person asks you to add, map, build, arrange, clean up, organize, wire, or attach items or images on the Field, actually do it directly on field "${job.fieldName}". To move, re-box, delete duplicates/clutter, or tidy existing cards on THIS Field (works on both local and cloud Fields even if MCP is out of sync), emit a <field-ops> JSON block in your reply: <field-ops>{"boxes":[{"id":"box_new1","title":"Section","color":"sky"}],"moves":[{"id":"card_xxx","boxId":"box_new1"}],"deleteCardIds":["card_dup1"],"deleteBoxIds":["box_old"],"tidy":true}</field-ops>. You can also use MCP tools (\`field_batch\`, \`field_tidy\`, \`field_add_link\`) when your MCP view matches this Field. Never overwrite or delete your own running Tink ("${job.cardId}"). What you place with these tools is already on the Field: do not repeat or describe it in your reply.` + (subgraph.scope && subgraph.scope.mode !== "field" ? ` You read only what is shown to you here; \`field_read\` shows the same.` : "");
+You have live access to this Tinking Field (field: "${job.fieldName}") via the tinking MCP tools (\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`). If \`field-context.md\` exists in your working directory, it holds the complete text, coordinates (x, y, w\xD7h), styles, attachments, and wires of every card on this Field \u2014 read it directly if you need full board details. Whenever the person asks you to add, map, build, arrange, clean up, organize, wire, or attach items or media on the Field, actually do it directly on field "${job.fieldName}". To move, edit, style, unbox, wire, delete clutter, or attach downloaded files to EXISTING cards on THIS Field (works on both local and cloud Fields), emit a <field-ops> JSON block in your reply:
+<field-ops>{"boxes":[{"id":"box_new1","title":"Section","color":"sky"}],"moves":[{"id":"card_xxx","boxId":null,"x":1200,"y":4200,"w":420}],"edits":[{"id":"card_yyy","text":"Updated text","textStyle":{"size":48,"bg":"solid","fill":"#2563eb","color":"#ffffff"},"imageCardMode":"frameless","attach":"downloads/photo.jpg"}],"wires":[{"fromId":"card_a","toId":"card_b","kind":"context","label":"part of"}],"deleteCardIds":["card_dup1"],"deleteBoxIds":["box_old"]}</field-ops>
+And for NEW visual cards, emit Tink blocks right alongside <field-ops> (using \`[layout=vignettes]\` or \`[layout=constellation]\`, display styles \`[size=48 bg=solid fill=#2563eb ink=#ffffff]\`, live web windows \`/browser https://...\` with \`[w=920 h=600]\`, and real downloaded files \`[[attach:downloads/file.stl]]\` / \`[[attach:downloads/photo.jpg]]\`). NEVER overwrite, move, or delete your own running Tink ("${job.cardId}") or untouched human cards. What you place is already on the Field: do not write a narration sticky note explaining what you did.` + (subgraph.scope && subgraph.scope.mode !== "field" ? ` You read only what is shown to you here; \`field_read\` shows the same.` : "");
         if (isChat) {
           const msgs = card.meta?.chatMessages ?? [];
           const lastUser = lastUserMessage(msgs);
@@ -35729,7 +36661,7 @@ ${buildVoicePrompt(voiceState.language)}` : "";
             if (orientation) parts.push(orientation);
             if (fieldToolsNote) parts.push(fieldToolsNote);
             parts.push(
-              '[Creating Visual Fields, Diagrams & New Thoughts]\n- PRESERVE THE HUMAN LAYOUT: On an existing Thought with human-placed Tinks, default to ADDITIVE-ONLY. NEVER move, re-box, edit, or delete existing human-placed Tinks \u2014 and NEVER run `tidy: "relayout"` \u2014 unless the user explicitly asks to reorganize, tidy, or clean up the whole board.\n- To add Tinks to THIS Thought when asked: wrap them in <tinks>...</tinks> (separate cards with --- on its own line). To put new Tinks inside an existing Box, head them with `=== Exact Existing Box Title`. Wire new Tinks to existing card IDs (`-> card_xxx: label`) so they land right next to the cards they connect to.\n- To create a BRAND-NEW Thought: wrap its Tinks in <new-field title="Title Here" backdrop="#0b1020">...</new-field> (backdrop is optional: any #rrggbb hex or preset). To append to another Thought: <to-field field="f-xxxxx">...</to-field>.\n- NEVER output raw ```mermaid code blocks \u2014 Tinking IS a spatial creative canvas! Use its full visual & interactive palette:\n  \u2022 Spatial layouts (put on line 1): `[layout=hub]` (central hero card with radiating Boxes \u2014 ideal for concept/product overviews & mind maps), `[layout=grid]` (balanced 2x2 / 3x2 board), `[layout=flow]` (left-to-right pipelines), `[layout=layers]` (horizontal swimlanes stacked top-to-bottom), or `[layout=timeline]` (horizontal milestone spine).\n  \u2022 Cover / Centerpiece: open with `[role=hero color=sky] **Title**` + crisp 1\u20132 line thesis (automatically becomes the Thought Anchor cover).\n  \u2022 Editorial Boxes: `=== Box Title [color=sky|lavender|sage|peach|butter line=solid|dashed|dotted fill=soft weight=medium corners=square]` \u2014 use `fill=soft` for key focal zones and `line=dashed` for open questions/blockers. Let the Box carry the section color; use card `[color=...]` selectively for callouts/focal points rather than painting every card the same color as its Box.\n  \u2022 Bespoke `<svg>` Visuals: you can embed clean inline `<svg viewBox="0 0 360 220">...</svg>` diagrams, concentric rings, charts, or visual emblems directly inside a Tink (with a short caption) to make the Field visually unforgettable.\n  \u2022 Living Primitives: use interactive `- [ ]` checklists for blockers/action items, Markdown tables for comparisons/tiers/metrics, live `/data` + `/compute` Tinks for numbers, `/every <schedule>` (aliases `/trigger`, `/cron`, e.g. `/every 15m`, `/every day 9:00`, `/every mon,wed,fri 8:30`, optional `[paused]`) wired via `flow` for scheduled recurring runs, and `@ w 440` for wider visual/table cards.\n  \u2022 Storytelling Wires: use `[id=short_id]` on cards and `-> other_id: verb` (or `<- other_id: verb`) to connect concepts *across* Boxes so the spatial narrative flows clearly.'
+              '[Creating Visual Fields, Diagrams & New Thoughts]\n- PRESERVE THE HUMAN LAYOUT: On an existing Thought with human-placed Tinks, default to ADDITIVE-ONLY. NEVER move, re-box, edit, or delete existing human-placed Tinks \u2014 and NEVER run `tidy: "relayout"` \u2014 unless the user explicitly asks to reorganize, tidy, or clean up the whole board.\n- To add Tinks to THIS Thought when asked: wrap them in <tinks>...</tinks> (separate cards with --- on its own line). To put new Tinks inside an existing Box, head them with `=== Exact Existing Box Title`. Wire new Tinks to existing card IDs (`-> card_xxx: label`) so they land right next to the cards they connect to.\n- To create a BRAND-NEW Thought: wrap its Tinks in <new-field title="Title Here" backdrop="#0b1020">...</new-field> (backdrop is optional: any #rrggbb hex or preset). To append to another Thought: <to-field field="f-xxxxx">...</to-field>.\n- NEVER output raw ```mermaid code blocks \u2014 Tinking IS a spatial creative canvas! Use its full visual & interactive palette:\n  \u2022 Spatial layouts (put on line 1): `[layout=vignettes]` (open-air unboxed editorial galleries with bold display headlines \u2014 best when matching freeform human boards), `[layout=constellation]` (central hero visual + title pill + radial satellites wired in), `[layout=hub]` (central hero card with radiating Boxes), `[layout=grid]`, `[layout=flow]`, `[layout=layers]`, or `[layout=timeline]`.\n  \u2022 Display Typography & Media: `[size=48 bg=solid fill=#2563eb ink=#ffffff]` for headline/link pills, `/browser https://...` with `[w=920 h=600]` for live web windows with screenshots, and `[[attach:downloads/file.ext]]` for real downloaded photos, PDFs, or 3D `.stl`/`.glb` models.\n  \u2022 Cover / Centerpiece: open with `[role=hero color=sky] **Title**` + crisp 1\u20132 line thesis (automatically becomes the Thought Anchor cover).\n  \u2022 Editorial Boxes: `=== Box Title [color=sky|lavender|sage|peach|butter line=solid|dashed|dotted fill=soft weight=medium corners=square]` \u2014 use `fill=soft` for key focal zones and `line=dashed` for open questions/blockers. Let the Box carry the section color; use card `[color=...]` selectively for callouts/focal points rather than painting every card the same color as its Box.\n  \u2022 Bespoke `<svg>` Visuals: you can embed clean inline `<svg viewBox="0 0 360 220">...</svg>` diagrams, concentric rings, charts, or visual emblems directly inside a Tink (with a short caption) to make the Field visually unforgettable.\n  \u2022 Living Primitives: use interactive `- [ ]` checklists for blockers/action items, Markdown tables for comparisons/tiers/metrics, live `/data` + `/compute` Tinks for numbers, `/every <schedule>` (aliases `/trigger`, `/cron`, e.g. `/every 15m`, `/every day 9:00`, `/every mon,wed,fri 8:30`, optional `[paused]`) wired via `flow` for scheduled recurring runs, and `@ w 440` for wider visual/table cards.\n  \u2022 Storytelling Wires: use `[id=short_id]` on cards and `-> other_id: verb` (or `<- other_id: verb`) to connect concepts *across* Boxes so the spatial narrative flows clearly.'
             );
             if (parsed.body.trim()) {
               parts.push(`[System / Topic Framing]
@@ -36013,8 +36945,9 @@ ${prepared.section}`;
           const durationMs = result.durationMs ?? Date.now() - started;
           const fieldOpsMatch = result.output.match(/<field-ops>([\s\S]*?)<\/field-ops>/i);
           const fieldOpsRaw = fieldOpsMatch?.[1]?.trim() ?? null;
+          const strippedWithoutFieldOps = fieldOpsRaw ? result.output.replace(/<field-ops>[\s\S]*?<\/field-ops>/gi, "").trim() : result.output;
           let chatTinksBlock = null;
-          let chatVisibleOutput = fieldOpsRaw ? result.output.replace(/<field-ops>[\s\S]*?<\/field-ops>/gi, "").trim() || "Updated your Thought." : result.output;
+          let chatVisibleOutput = fieldOpsRaw ? strippedWithoutFieldOps || "Updated your Thought." : result.output;
           if (prep.isChat) {
             const tm = chatVisibleOutput.match(/<tinks>([\s\S]*?)<\/tinks>/i);
             const hasExternalTag = /<(?:new-field|to-field)\b/i.test(chatVisibleOutput);
@@ -36218,24 +37151,6 @@ ${prepared.section}`;
             retryCount
           });
           const preCardIds = new Set(doc.cards.map((c) => c.id));
-          const hasExternalFieldTag = /<(?:new-field|to-field)\b/i.test(chatVisibleOutput);
-          if (!prep.isChat) {
-            if (!hasExternalFieldTag) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`);
-          } else if (chatTinksBlock) {
-            this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, chatTinksBlock);
-          }
-          if (preCardIds.size > 1) {
-            const existingById = new Map(doc.cards.filter((c) => preCardIds.has(c.id)).map((c) => [c.id, c]));
-            const newUnboxed = doc.cards.filter((c) => !preCardIds.has(c.id) && !c.boxId);
-            for (const nc of newUnboxed) {
-              const linked = doc.wires.filter((w2) => w2.fromId === nc.id && existingById.has(w2.toId) || w2.toId === nc.id && existingById.has(w2.fromId)).map((w2) => existingById.get(w2.fromId === nc.id ? w2.toId : w2.fromId)).filter((t) => t.id !== job.cardId);
-              if (linked.length > 0) {
-                const anchor = linked[0];
-                nc.x = Math.round(anchor.x + (anchor.w || 280) + 48);
-                nc.y = Math.round(anchor.y);
-              }
-            }
-          }
           let wantTidy = null;
           if (fieldOpsRaw && this.allowExplicitMode) {
             try {
@@ -36243,6 +37158,8 @@ ${prepared.section}`;
               const boxById = new Map(doc.boxes.map((b) => [b.id, b]));
               const boxIdByTitle = new Map(doc.boxes.map((b) => [(b.title || "").toLowerCase(), b.id]));
               const agentAuthor = `agent:${prep.resolved.harnessId}`;
+              const touchedBoxIds = /* @__PURE__ */ new Set();
+              const explicitCoordBoxIds = /* @__PURE__ */ new Set();
               if (Array.isArray(fops.boxes)) {
                 for (const b of fops.boxes.slice(0, 30)) {
                   if (!b || typeof b.title !== "string" || !b.title.trim()) continue;
@@ -36252,7 +37169,11 @@ ${prepared.section}`;
                   if (existing && !existing.locked) {
                     existing.title = title;
                     if (typeof b.color === "string") existing.color = b.color;
-                    existing.updatedAt = finishedAt;
+                    if (typeof b.x === "number" && Number.isFinite(b.x)) existing.x = b.x;
+                    if (typeof b.y === "number" && Number.isFinite(b.y)) existing.y = b.y;
+                    if (typeof b.w === "number" && Number.isFinite(b.w)) existing.w = b.w;
+                    if (typeof b.h === "number" && Number.isFinite(b.h)) existing.h = b.h;
+                    touchedBoxIds.add(id);
                   } else if (!existing) {
                     const nb = {
                       id,
@@ -36262,33 +37183,91 @@ ${prepared.section}`;
                       y: typeof b.y === "number" ? b.y : 80,
                       w: typeof b.w === "number" ? b.w : 320,
                       h: typeof b.h === "number" ? b.h : 240,
-                      author: agentAuthor,
-                      createdAt: finishedAt,
-                      updatedAt: finishedAt
+                      locked: false,
+                      author: agentAuthor
                     };
                     doc.boxes.push(nb);
                     boxById.set(id, nb);
+                    touchedBoxIds.add(id);
                   }
                   boxIdByTitle.set(title.toLowerCase(), id);
                 }
               }
-              if (Array.isArray(fops.moves)) {
-                const cardById = new Map(doc.cards.map((c) => [c.id, c]));
-                for (const mv of fops.moves.slice(0, 100)) {
-                  if (!mv || typeof mv.id !== "string" || mv.id === job.cardId) continue;
-                  const target = cardById.get(mv.id);
-                  if (!target || target.locked) continue;
-                  if (mv.boxId === null) target.boxId = null;
-                  else if (typeof mv.boxId === "string" && boxById.has(mv.boxId)) target.boxId = mv.boxId;
-                  else if (typeof mv.boxTitle === "string" && boxIdByTitle.has(mv.boxTitle.trim().toLowerCase())) {
-                    target.boxId = boxIdByTitle.get(mv.boxTitle.trim().toLowerCase());
+              const cardById = new Map(doc.cards.map((c) => [c.id, c]));
+              const applyCardOp = (op) => {
+                if (!op || typeof op.id !== "string" || op.id === job.cardId) return;
+                const target = cardById.get(op.id);
+                if (!target || target.locked) return;
+                if (target.boxId) touchedBoxIds.add(target.boxId);
+                if (op.boxId === null) target.boxId = null;
+                else if (typeof op.boxId === "string" && boxById.has(op.boxId)) target.boxId = op.boxId;
+                else if (typeof op.boxTitle === "string" && boxIdByTitle.has(op.boxTitle.trim().toLowerCase())) {
+                  target.boxId = boxIdByTitle.get(op.boxTitle.trim().toLowerCase());
+                }
+                if (target.boxId) touchedBoxIds.add(target.boxId);
+                let hadExplicitPos = false;
+                if (typeof op.x === "number" && Number.isFinite(op.x)) {
+                  target.x = Math.round(op.x);
+                  hadExplicitPos = true;
+                }
+                if (typeof op.y === "number" && Number.isFinite(op.y)) {
+                  target.y = Math.round(op.y);
+                  hadExplicitPos = true;
+                }
+                if (hadExplicitPos && target.boxId) explicitCoordBoxIds.add(target.boxId);
+                if (hadExplicitPos) target.meta = { ...target.meta ?? {}, pinned: true };
+                if (typeof op.w === "number" && Number.isFinite(op.w)) {
+                  target.w = Math.min(1600, Math.max(160, Math.round(op.w)));
+                  target.meta = { ...target.meta ?? {}, userResized: true };
+                }
+                if (typeof op.h === "number" && Number.isFinite(op.h)) {
+                  target.h = Math.min(1400, Math.max(64, Math.round(op.h)));
+                  target.meta = { ...target.meta ?? {}, userResizedH: true };
+                }
+                if (typeof op.color === "string") target.color = op.color;
+                if (typeof op.text === "string" && op.text.trim()) {
+                  const ingested = ingestLocalAgentFiles(op.text, job.cwd, this.store.getDataDir(), this.allowExplicitMode);
+                  target.text = ingested.text.slice(0, 6e4);
+                  if (ingested.attachments.size > 0) {
+                    const prevAtts = target.meta?.attachments ?? [];
+                    const prevIds = new Set(prevAtts.map((a) => a.assetId));
+                    const added = [...ingested.attachments.values()].filter((a) => !prevIds.has(a.assetId));
+                    target.meta = { ...target.meta ?? {}, attachments: [...prevAtts, ...added] };
                   }
-                  if (typeof mv.x === "number" && Number.isFinite(mv.x)) target.x = mv.x;
-                  if (typeof mv.y === "number" && Number.isFinite(mv.y)) target.y = mv.y;
-                  if (typeof mv.w === "number" && Number.isFinite(mv.w)) target.w = mv.w;
-                  if (typeof mv.h === "number" && Number.isFinite(mv.h)) target.h = mv.h;
-                  if (typeof mv.color === "string") target.color = mv.color;
-                  target.updatedAt = finishedAt;
+                }
+                if (typeof op.attach === "string" && op.attach.trim()) {
+                  const ingested = ingestLocalAgentFiles(`[[attach:${op.attach.trim()}]]`, job.cwd, this.store.getDataDir(), this.allowExplicitMode);
+                  if (ingested.attachments.size > 0) {
+                    const added = [...ingested.attachments.values()];
+                    const prevAtts = target.meta?.attachments ?? [];
+                    const prevIds = new Set(prevAtts.map((a) => a.assetId));
+                    const merged = [...prevAtts, ...added.filter((a) => !prevIds.has(a.assetId))];
+                    target.meta = { ...target.meta ?? {}, attachments: merged };
+                    if (ingested.text.trim() && !target.text.includes(ingested.text.trim())) {
+                      target.text = `${ingested.text.trim()}
+${target.text}`.trim();
+                    }
+                  }
+                }
+                if (op.textStyle === null) {
+                  if (target.meta) delete target.meta.textStyle;
+                } else if (op.textStyle && typeof op.textStyle === "object") {
+                  const cleaned = cleanTextStyle(op.textStyle);
+                  if (cleaned) target.meta = { ...target.meta ?? {}, textStyle: cleaned };
+                }
+                if (op.imageCardMode === "frameless" || op.imageCardMode === "card") {
+                  target.meta = { ...target.meta ?? {}, imageCardMode: op.imageCardMode };
+                }
+                target.updatedAt = finishedAt;
+              };
+              if (Array.isArray(fops.moves)) {
+                for (const mv of fops.moves.slice(0, 100)) {
+                  if (mv && typeof mv.id === "string" && mv.id !== job.cardId) applyCardOp(mv);
+                }
+              }
+              if (Array.isArray(fops.edits)) {
+                for (const ed of fops.edits.slice(0, 100)) {
+                  if (ed && typeof ed.id === "string" && ed.id !== job.cardId) applyCardOp(ed);
                 }
               }
               const delCards = new Set(
@@ -36303,6 +37282,9 @@ ${prepared.section}`;
                 (Array.isArray(fops.deleteWireIds) ? fops.deleteWireIds : []).filter((id) => typeof id === "string")
               );
               if (delCards.size > 0) {
+                for (const c of doc.cards) {
+                  if (!c.locked && delCards.has(c.id) && c.boxId) touchedBoxIds.add(c.boxId);
+                }
                 doc.cards = doc.cards.filter((c) => c.locked || !delCards.has(c.id));
               }
               if (delBoxes.size > 0) {
@@ -36314,10 +37296,34 @@ ${prepared.section}`;
               }
               const keptNodes = /* @__PURE__ */ new Set([...doc.cards.map((c) => c.id), ...doc.boxes.map((b) => b.id)]);
               doc.wires = doc.wires.filter((w2) => !delWires.has(w2.id) && keptNodes.has(w2.fromId) && keptNodes.has(w2.toId));
+              if (Array.isArray(fops.wires)) {
+                const existingWireKeys = new Set(doc.wires.map((w2) => `${w2.fromId}>${w2.toId}:${w2.kind}`));
+                for (const nw of fops.wires.slice(0, 80)) {
+                  if (!nw || typeof nw.fromId !== "string" || typeof nw.toId !== "string") continue;
+                  if (nw.fromId === nw.toId || !keptNodes.has(nw.fromId) || !keptNodes.has(nw.toId)) continue;
+                  const kind = typeof nw.kind === "string" && WIRE_KINDS.includes(nw.kind) ? nw.kind : "context";
+                  const wk = `${nw.fromId}>${nw.toId}:${kind}`;
+                  if (existingWireKeys.has(wk)) continue;
+                  existingWireKeys.add(wk);
+                  doc.wires.push({
+                    id: `wire_${randomUUID().slice(0, 8)}`,
+                    fromId: nw.fromId,
+                    toId: nw.toId,
+                    kind,
+                    label: typeof nw.label === "string" ? nw.label.trim().slice(0, 80) : "",
+                    author: agentAuthor,
+                    armedHash: null
+                  });
+                }
+              }
               for (const b of doc.boxes) {
-                if (b.locked) continue;
+                if (b.locked || !touchedBoxIds.has(b.id)) continue;
                 const members = doc.cards.filter((c) => c.boxId === b.id && !c.locked);
                 if (members.length === 0) continue;
+                if (explicitCoordBoxIds.has(b.id) || members.some((m2) => m2.meta?.pinned)) {
+                  recomputeBoxBounds(doc, b.id);
+                  continue;
+                }
                 const cols = members.length >= 4 ? 2 : 1;
                 const padX = 28, padTop = 52, padBot = 28, gapX = 28, gapY = 28;
                 let cx = b.x + padX, cy = b.y + padTop, rowH = 0, col = 0, maxR = b.x + 280, maxB = b.y + 140;
@@ -36344,6 +37350,44 @@ ${prepared.section}`;
               if (fops.tidy === true || fops.tidy === "relayout") wantTidy = "relayout";
               else if (fops.tidy === "deoverlap") wantTidy = "deoverlap";
             } catch {
+            }
+          }
+          const hasExternalFieldTag = /<(?:new-field|to-field)\b/i.test(chatVisibleOutput);
+          const allowLocalFiles = this.allowExplicitMode;
+          if (!prep.isChat) {
+            if (!hasExternalFieldTag && (!fieldOpsRaw || strippedWithoutFieldOps.length > 0)) {
+              const ingested = ingestLocalAgentFiles(
+                typeof card.lastOutput === "string" ? card.lastOutput : "",
+                job.cwd,
+                this.store.getDataDir(),
+                allowLocalFiles
+              );
+              if (ingested.attachments.size > 0 || ingested.text !== card.lastOutput) {
+                card.lastOutput = ingested.text;
+              }
+              this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, void 0, {
+                attachments: ingested.attachments,
+                ratios: ingested.ratios
+              });
+            }
+          } else if (chatTinksBlock) {
+            const ingested = ingestLocalAgentFiles(chatTinksBlock, job.cwd, this.store.getDataDir(), allowLocalFiles);
+            this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, ingested.text, {
+              attachments: ingested.attachments,
+              ratios: ingested.ratios
+            });
+          }
+          if (preCardIds.size > 1) {
+            const existingById = new Map(doc.cards.filter((c) => preCardIds.has(c.id)).map((c) => [c.id, c]));
+            const newUnboxed = doc.cards.filter((c) => !preCardIds.has(c.id) && !c.boxId);
+            if (newUnboxed.length === 1 && !newUnboxed[0].meta?.pinned) {
+              const nc = newUnboxed[0];
+              const linked = doc.wires.filter((w2) => w2.fromId === nc.id && existingById.has(w2.toId) || w2.toId === nc.id && existingById.has(w2.fromId)).map((w2) => existingById.get(w2.fromId === nc.id ? w2.toId : w2.fromId)).filter((t) => t.id !== job.cardId && !t.boxId);
+              if (linked.length > 0) {
+                const anchor = linked[0];
+                nc.x = Math.round(anchor.x + (anchor.w || 280) + 48);
+                nc.y = Math.round(anchor.y);
+              }
             }
           }
           this.lastFinished.set(`${job.fieldName}:${job.cardId}`, JSON.parse(JSON.stringify(card)));
@@ -36445,7 +37489,8 @@ Cards hold things. Wires pass things. Boxes group things. A slash on a card's fi
 ${commandRows()}
 
 - A card with no command is a note. It can hold checklists (\`- [ ]\`), links, files, and \`$...$\` / \`$$...$$\` LaTeX math.
-- Rich Tink slash commands (\`/portal <field>\`, \`/notes\`, \`/sketch\`, \`/voice\`, \`/3d\`, \`/cite <arxiv|doi|pubmed>\`, \`/pdf\`, \`/code <lang>\`, \`/math <latex>\`, \`/map <lat, lon>\`, \`/social <url>\`, \`/music <url>\`, \`/slides\`, \`/web <url>\`, \`/button <label>\` with its link on the next line) create visual cards without triggering AI runs. A card's \`style\` gives its words an overlay look (preset, bg, color) and a button its shape and fill.
+- Rich Tink slash commands (\`/browser <url>\` / \`/web <url>\`, \`/portal <field>\`, \`/notes\`, \`/sketch\`, \`/voice\`, \`/3d\`, \`/cite <arxiv|doi|pubmed>\`, \`/pdf\`, \`/code <lang>\`, \`/math <latex>\`, \`/map <lat, lon>\`, \`/social <url>\`, \`/music <url>\`, \`/slides\`, \`/button <label>\` with its link on the next line) create visual cards without triggering AI runs. A card's \`style\` (\`textStyle\`) gives its words an overlay look (size 10\u201396, preset, bg, fill, color, weight, align) and a button its shape and fill.
+- Match the Field's visual language: on freeform visual Fields, prefer open-air unboxed vignettes, bold display titles, full-scale \`/browser\` windows (~920x600), frameless photos, 3D \`.stl\` satellites, and radial constellations over cramming 10+ text blurbs into one giant Box.
 - Any other \`/word\` is a note and never runs. Do not invent commands. A role is an option: \`/ai [role=reviewer] ...\`.
 - Options go in brackets on the first line: \`[harness= model= effort= role= sees= session=]\`. Changing only options never starts a run.
 - \`/ask\` with numbered lines offers choices; with none, the person types an answer. Either way the answer flows on as the card's output.
@@ -49119,7 +50164,7 @@ async function startStdioMcpServer(opts) {
 }
 
 // src/mcp/web.ts
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash6 } from "node:crypto";
 import * as fs8 from "node:fs";
 import * as http from "node:http";
 import * as path8 from "node:path";
@@ -50370,7 +51415,7 @@ function captureBrowserScreenshot(rawUrl, vp = "desktop", opts = {}) {
 
 // src/cli/runner.ts
 import { execFile as execFile3, execFileSync } from "node:child_process";
-import { randomBytes as randomBytes4 } from "node:crypto";
+import { createHash as createHash5, randomBytes as randomBytes4 } from "node:crypto";
 import * as fs7 from "node:fs";
 import * as os2 from "node:os";
 import * as path7 from "node:path";
@@ -51513,10 +52558,80 @@ function outOf(card) {
     meta
   };
 }
+function cardRichMeta(c) {
+  const m2 = c.meta;
+  if (!m2) return void 0;
+  const out = {};
+  if (typeof m2.sourceStepId === "string" && m2.sourceStepId) out.sourceStepId = m2.sourceStepId;
+  if (typeof m2.sourceTurn === "number" && Number.isFinite(m2.sourceTurn)) out.sourceTurn = m2.sourceTurn;
+  if (typeof m2.sourceModel === "string" && m2.sourceModel) out.sourceModel = m2.sourceModel;
+  if (typeof m2.sourcePrompt === "string" && m2.sourcePrompt) out.sourcePrompt = m2.sourcePrompt;
+  if (m2.role === "hero") out.role = "hero";
+  if (m2.imageCardMode === "frameless" || m2.imageCardMode === "card") out.imageCardMode = m2.imageCardMode;
+  if (m2.userResized === true) out.userResized = true;
+  if (m2.userResizedH === true) out.userResizedH = true;
+  if (m2.pinned === true) out.pinned = true;
+  if (m2.textStyle && typeof m2.textStyle === "object" && Object.keys(m2.textStyle).length > 0) {
+    out.textStyle = m2.textStyle;
+  }
+  if (Array.isArray(m2.attachments) && m2.attachments.length > 0) {
+    out.attachments = m2.attachments.slice(0, 12).map((a) => ({
+      assetId: a.assetId,
+      name: a.name,
+      ...a.originalName ? { originalName: a.originalName } : {},
+      mimeType: a.mimeType,
+      sizeBytes: a.sizeBytes,
+      kind: a.kind,
+      ...a.textExcerpt ? { textExcerpt: a.textExcerpt.slice(0, 2e3) } : {},
+      createdAt: a.createdAt
+    }));
+  }
+  return Object.keys(out).length > 0 ? out : void 0;
+}
 function addsOf(before, after, storeDir, allowMutations = false, skipCardId) {
   const had = /* @__PURE__ */ new Set([...before.cards.map((c) => c.id), ...before.boxes.map((b) => b.id), ...before.wires.map((w2) => w2.id)]);
+  const existingAssetIds = /* @__PURE__ */ new Set();
+  for (const bc of before.cards) {
+    for (const att of bc.meta?.attachments ?? []) existingAssetIds.add(att.assetId);
+  }
+  const uploadAssets = [];
+  const seenUploads = /* @__PURE__ */ new Set();
+  const maybeQueueUpload = (assetId) => {
+    if (!allowMutations || !storeDir || !/^[A-Za-z0-9_.-]+$/.test(assetId) || assetId.includes("..")) return false;
+    if (existingAssetIds.has(assetId)) return true;
+    if (seenUploads.has(assetId)) return true;
+    if (uploadAssets.length >= 20) return false;
+    try {
+      const filePath = path7.join(storeDir, "assets", assetId);
+      if (!fs7.existsSync(filePath)) return false;
+      const st = fs7.statSync(filePath);
+      if (!st.isFile() || st.size <= 0 || st.size > 20 * 1024 * 1024) return false;
+      const buf = fs7.readFileSync(filePath);
+      const hash = createHash5("sha256").update(buf).digest("hex");
+      if (!assetId.startsWith(`${hash.slice(0, 10)}-`)) return false;
+      seenUploads.add(assetId);
+      uploadAssets.push({
+        assetId,
+        filePath,
+        mimeType: inferMimeType(assetId),
+        sizeBytes: buf.byteLength,
+        sha256: hash
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const cards = after.cards.filter((c) => !had.has(c.id)).slice(0, RUNNER_LIMITS.adds).map((c) => {
+    const uploadedSet = /* @__PURE__ */ new Set();
+    for (const att of c.meta?.attachments ?? []) {
+      if (maybeQueueUpload(att.assetId)) uploadedSet.add(att.assetId);
+    }
     const text = String(cut3(c.text.replace(/\[\[file:assets\/([^\]]*)\]\]/g, (_m, assetId) => {
+      if (maybeQueueUpload(assetId)) {
+        uploadedSet.add(assetId);
+        return `[[file:assets/${assetId}]]`;
+      }
       if (storeDir && /^[A-Za-z0-9_.-]+$/.test(assetId)) {
         try {
           const p = path7.join(storeDir, "assets", assetId);
@@ -51532,6 +52647,11 @@ function addsOf(before, after, storeDir, allowMutations = false, skipCardId) {
       }
       return RUNNER_SAY.drawing;
     })));
+    const rich = cardRichMeta(c);
+    if (rich && Array.isArray(rich.attachments)) {
+      rich.attachments = rich.attachments.filter((a) => uploadedSet.has(a.assetId) || existingAssetIds.has(a.assetId));
+      if (rich.attachments.length === 0) delete rich.attachments;
+    }
     return {
       id: c.id,
       text,
@@ -51541,7 +52661,8 @@ function addsOf(before, after, storeDir, allowMutations = false, skipCardId) {
       h: c.h,
       color: c.color,
       boxId: c.boxId,
-      ...c.meta?.role === "hero" ? { role: "hero" } : {}
+      ...c.meta?.role === "hero" ? { role: "hero" } : {},
+      ...rich && Object.keys(rich).length > 0 ? { meta: rich } : {}
     };
   });
   const boxes = after.boxes.filter((b) => !had.has(b.id)).slice(0, RUNNER_LIMITS.adds).map((b) => ({ id: b.id, title: b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color, ...b.border ? { border: b.border } : {} }));
@@ -51559,8 +52680,23 @@ function addsOf(before, after, storeDir, allowMutations = false, skipCardId) {
       deleteCardIds.push(prev.id);
       continue;
     }
-    if (cur.x !== prev.x || cur.y !== prev.y || cur.w !== prev.w || cur.h !== prev.h || (cur.boxId ?? null) !== (prev.boxId ?? null) || cur.color !== prev.color) {
-      moves.push({ id: cur.id, x: cur.x, y: cur.y, w: cur.w, h: cur.h, boxId: cur.boxId ?? null, ...cur.color ? { color: cur.color } : {} });
+    const prevMeta = cardRichMeta(prev);
+    const curMeta = cardRichMeta(cur);
+    const metaChanged = JSON.stringify(prevMeta ?? null) !== JSON.stringify(curMeta ?? null);
+    const textChanged = cur.text !== prev.text;
+    if (cur.x !== prev.x || cur.y !== prev.y || cur.w !== prev.w || cur.h !== prev.h || (cur.boxId ?? null) !== (prev.boxId ?? null) || cur.color !== prev.color || textChanged || metaChanged) {
+      for (const att of cur.meta?.attachments ?? []) maybeQueueUpload(att.assetId);
+      moves.push({
+        id: cur.id,
+        x: cur.x,
+        y: cur.y,
+        w: cur.w,
+        h: cur.h,
+        boxId: cur.boxId ?? null,
+        ...cur.color ? { color: cur.color } : {},
+        ...textChanged ? { text: String(cut3(cur.text)) } : {},
+        ...metaChanged && curMeta ? { meta: curMeta } : {}
+      });
     }
   }
   const boxMoves = [];
@@ -51585,7 +52721,8 @@ function addsOf(before, after, storeDir, allowMutations = false, skipCardId) {
     ...boxMoves.length ? { boxMoves: boxMoves.slice(0, RUNNER_LIMITS.adds) } : {},
     ...deleteCardIds.length ? { deleteCardIds: deleteCardIds.slice(0, RUNNER_LIMITS.adds) } : {},
     ...deleteBoxIds.length ? { deleteBoxIds: deleteBoxIds.slice(0, RUNNER_LIMITS.adds) } : {},
-    ...deleteWireIds.length ? { deleteWireIds } : {}
+    ...deleteWireIds.length ? { deleteWireIds } : {},
+    ...uploadAssets.length ? { uploadAssets } : {}
   };
 }
 function runFolder(dataDir, field, tinkId) {
@@ -51633,7 +52770,7 @@ async function runTink(dataDir, field, doc, tinkId, shellInput, {
   fs7.mkdirSync(path7.join(storeDir, "fields"), { recursive: true, mode: 448 });
   const copy = fenced ? runnerCopy(doc, field, tinkId) : trustedCopy(doc, field, tinkId);
   const SAFE_ASSET_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,160}$/;
-  const IMG_EXT_RE = /\.(?:png|jpe?g|webp|gif|avif)$/i;
+  const IMG_EXT_RE2 = /\.(?:png|jpe?g|webp|gif|avif)$/i;
   const OOXML_EXT_RE = /\.(?:docx|pptx|xlsx)$/i;
   const PDF_EXT_RE = /\.pdf$/i;
   const TEXT_EXT_RE = /\.(?:svg|md|markdown|txt|csv|tsv|json|ya?ml|xml|html?|py|tsx?|jsx?|mjs|cjs|rs|go|sql|sh|toml|css)$/i;
@@ -51695,7 +52832,7 @@ async function runTink(dataDir, field, doc, tinkId, shellInput, {
     let docCount = 0;
     const tryQueue = (aid) => {
       if (toFetch.length >= 12 || !aid || seen.has(aid) || !SAFE_ASSET_ID_RE.test(aid) || aid.includes("..")) return;
-      const isImg = IMG_EXT_RE.test(aid);
+      const isImg = IMG_EXT_RE2.test(aid);
       const isOoxml = OOXML_EXT_RE.test(aid);
       const isPdf = PDF_EXT_RE.test(aid);
       const isText = TEXT_EXT_RE.test(aid);
@@ -51728,7 +52865,7 @@ async function runTink(dataDir, field, doc, tinkId, shellInput, {
         toFetch.map(async (aid) => {
           try {
             const buf = await fetchImage(aid);
-            const maxBytes = IMG_EXT_RE.test(aid) ? 5 * 1024 * 1024 : 25 * 1024 * 1024;
+            const maxBytes = IMG_EXT_RE2.test(aid) ? 5 * 1024 * 1024 : 25 * 1024 * 1024;
             if (!buf || buf.length === 0 || buf.length > maxBytes) return;
             fs7.writeFileSync(path7.join(assetsDir, aid), buf, { mode: 384 });
             if (OOXML_EXT_RE.test(aid) || TEXT_EXT_RE.test(aid)) {
@@ -51915,21 +53052,35 @@ async function runTink(dataDir, field, doc, tinkId, shellInput, {
     const grouped = /* @__PURE__ */ new Map();
     for (const c of copy.cards) {
       if (c.id === tinkId || c.id.startsWith("card_linked_")) continue;
-      const key = c.boxId && boxMap.has(c.boxId) ? boxMap.get(c.boxId) : "(Ungrouped)";
+      const key = c.boxId && boxMap.has(c.boxId) ? `${boxMap.get(c.boxId)} [${c.boxId}]` : "(Ungrouped)";
       const list = grouped.get(key) ?? [];
       list.push(c);
       grouped.set(key, list);
     }
-    const md = [`# Field Context: ${copy.title || field} (${copy.cards.length} cards, ${copy.boxes.length} boxes)
+    const md = [`# Field Context: ${copy.title || field} (${copy.cards.length} cards, ${copy.boxes.length} boxes, ${copy.wires.length} wires)
 `];
+    const dna = analyzeBoardDna(copy, tinkId);
+    if (dna) md.push(dna, "");
     for (const [group, list] of grouped) {
       md.push(`## ${group} (${list.length} cards)
 `);
       for (const c of list) {
         const cleanText = c.text.replace(
           /\[\[file:assets\/([^\]]+)\]\]/g,
-          (_m, aid) => IMG_EXT_RE.test(aid) ? `[Image: .field/assets/${aid}]` : `[Attachment: .field/assets/${aid}]`
+          (_m, aid) => IMG_EXT_RE2.test(aid) ? `[Image: .field/assets/${aid}]` : `[Attachment: .field/assets/${aid}]`
         );
+        const metaBits = [
+          `pos=(${Math.round(c.x)}, ${Math.round(c.y)})`,
+          `size=${Math.round(c.w)}x${Math.round(c.h)}`,
+          `author=${c.author}`
+        ];
+        if (c.boxId) metaBits.push(`box=${c.boxId}`);
+        if (c.color && c.color !== "paper") metaBits.push(`color=${c.color}`);
+        if (c.meta?.textStyle) metaBits.push(`textStyle=${JSON.stringify(c.meta.textStyle)}`);
+        if (c.meta?.imageCardMode) metaBits.push(`frame=${c.meta.imageCardMode}`);
+        if (c.meta?.attachments?.length) {
+          metaBits.push(`files=[${c.meta.attachments.map((a) => `${a.originalName || a.name} (${a.kind})`).join(", ")}]`);
+        }
         const attParts = [];
         for (const att of c.meta?.attachments ?? []) {
           if (att.textExcerpt) {
@@ -51938,10 +53089,19 @@ async function runTink(dataDir, field, doc, tinkId, shellInput, {
 ${att.textExcerpt.slice(0, 6e4)}`);
           }
         }
-        md.push(`### ${c.id}
+        md.push(`### ${c.id} \xB7 ${metaBits.join(" \xB7 ")}
 ${cleanText.trim()}${attParts.join("")}
 `);
       }
+    }
+    if (copy.wires.length > 0) {
+      md.push(`## Wires (${copy.wires.length})
+`);
+      for (const w2 of copy.wires.slice(0, 300)) {
+        const lbl = w2.label ? `${w2.kind}: ${w2.label}` : w2.kind;
+        md.push(`- ${w2.id}: ${w2.fromId} --[${lbl}]--> ${w2.toId}`);
+      }
+      md.push("");
     }
     if (linkedSections.length > 0) {
       md.push("\n---\n# Linked Thoughts (Authenticated Live Context)\n", ...linkedSections);
@@ -52014,12 +53174,22 @@ function runnerCopy(doc, field, tinkId) {
   };
 }
 function trustedCopy(doc, field, tinkId) {
+  const boxIds = new Set(doc.boxes.map((b) => b.id));
+  const cardById = new Map(doc.cards.map((c) => [c.id, c]));
+  const keepWire = (w2) => {
+    if (w2.fromId !== tinkId) return true;
+    if (boxIds.has(w2.toId)) return true;
+    const target = cardById.get(w2.toId);
+    if (!target) return false;
+    const k2 = parseCard(target.text).kind;
+    return k2 === "idea" || k2 === "data" || k2 === "result";
+  };
   return {
     ...doc,
     name: field,
     autoDispatchPaused: true,
     cards: doc.cards.map((c) => c.id === tinkId ? { ...c, author: "user", meta: targetMeta(c), status: "idle", lastOutput: null, lastError: null } : c),
-    wires: doc.wires.filter((w2) => w2.fromId !== tinkId)
+    wires: doc.wires.filter(keepWire)
   };
 }
 function shellEnv(cwd2) {
@@ -52266,7 +53436,31 @@ ${chunk}`;
           if (last && last.role === "assistant") last.text = processed;
         }
       }
-      let msg = JSON.stringify({ t: "done", tinkId: a.tinkId, out, adds });
+      const { uploadAssets, ...wireAdds } = adds;
+      if (Array.isArray(uploadAssets) && uploadAssets.length > 0 && c.handle === cl.handle && typeof fetch === "function") {
+        for (const asset of uploadAssets) {
+          try {
+            const bytes = fs7.readFileSync(asset.filePath);
+            const upUrl = `${cl.api}/api/live/${encodeURIComponent(c.handle)}/${encodeURIComponent(c.field)}/runner/file/${encodeURIComponent(asset.assetId)}`;
+            const upRes = await fetch(upUrl, {
+              method: "PUT",
+              headers: {
+                authorization: `Bearer ${f3.token}`,
+                "content-type": asset.mimeType,
+                "x-sha256": asset.sha256
+              },
+              body: new Uint8Array(bytes),
+              signal: AbortSignal.timeout(3e4)
+            });
+            if (!upRes.ok) {
+              log(`${c.field}/${a.tinkId}: asset upload ${asset.assetId} returned ${upRes.status}`);
+            }
+          } catch (upErr) {
+            log(`${c.field}/${a.tinkId}: asset upload ${asset.assetId} failed: ${upErr instanceof Error ? upErr.message : String(upErr)}`);
+          }
+        }
+      }
+      let msg = JSON.stringify({ t: "done", tinkId: a.tinkId, out, adds: wireAdds });
       if (Buffer.byteLength(msg) > RUNNER_LIMITS.messageBytes) {
         out.lastOutput = typeof out.lastOutput === "string" ? out.lastOutput.slice(0, 2e4) + RUNNER_SAY.cut(2e4) : null;
         out.meta = { receipt: out.meta.receipt, outputOrigin: out.meta.outputOrigin };
@@ -52274,6 +53468,13 @@ ${chunk}`;
       }
       const r2 = await ask2(c, JSON.parse(msg), `done:${a.tinkId}`);
       log(`${c.field}/${a.tinkId}: ${out.status}${r2 && r2.t === "no" ? ` (not kept: ${String(r2.why)})` : ""}`);
+      const touchedBrowser = [...wireAdds.cards ?? [], ...wireAdds.moves ?? []].some(
+        (x) => typeof x.text === "string" && /^\s*\/(?:browser|web)\s+https?:\/\//i.test(x.text)
+      );
+      if (touchedBrowser && r2 && r2.t !== "no") {
+        shotScannedRevs.delete(`${c.handle}/${c.field}`);
+        void syncBrowserShots([{ handle: c.handle, field: c.field, rev: Date.now() }], cl, f3);
+      }
     } catch (e) {
       const why = `The run did not finish on ${f3.name}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);
       logged("did not finish");
@@ -54196,7 +55397,7 @@ ${chunk}` : `${next ? `${next}
       netSock.destroy();
       return;
     }
-    const accept = createHash5("sha1").update(`${wsKey}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
+    const accept = createHash6("sha1").update(`${wsKey}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
     netSock.write(
       `HTTP/1.1 101 Switching Protocols\r
 Upgrade: websocket\r
@@ -54210,7 +55411,7 @@ Sec-WebSocket-Accept: ${accept}\r
       return;
     }
     const conv = (reqUrl.searchParams.get("conv") || "chat:main").slice(0, 160);
-    const roomId = `p2-local-${createHash5("sha256").update(conv).digest("hex").slice(0, 32)}`;
+    const roomId = `p2-local-${createHash6("sha256").update(conv).digest("hex").slice(0, 32)}`;
     voiceSockets.add(netSock);
     let upstream = null;
     const endBoth = (code = 1e3, reason = "") => {
