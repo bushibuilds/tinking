@@ -97,6 +97,13 @@ export {
 } from "./runtime.js";
 export { analyzeBoardDna } from "./board-dna.js";
 export {
+  applyArchipelagoLayout,
+  rebalanceVerticalStripTo2D,
+  type ArchipelagoSpec,
+  type ArchipelagoZoneSpec,
+  type CompassSlot,
+} from "./archipelago.js";
+export {
   COMMANDS,
   closestCommand,
   filterCommands,

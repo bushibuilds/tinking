@@ -215,7 +215,46 @@ export function parseAnswer(reply: string, known: (id: string) => boolean = () =
         if (meta.frameless !== undefined) frameless = meta.frameless;
         if (meta.w !== undefined) place = { ...(place ?? {}), w: meta.w };
         if (meta.h !== undefined) explicitH = meta.h;
-        body = (nl === -1 ? meta.rest : `${meta.rest}\n${body.slice(nl + 1)}`).trim();
+        let firstRest = meta.rest;
+        // Support `[size=56 ...] @ 128,-5831` or `[id=x] <- card_y: why` on the same first line.
+        const trailingPlace = PLACE.exec(firstRest);
+        if (trailingPlace && (trailingPlace[1] || trailingPlace[3] || trailingPlace[5] || trailingPlace[6])) {
+          const wVal = trailingPlace[5] ? Math.min(900, Math.max(160, +trailingPlace[5])) : undefined;
+          const hVal = trailingPlace[6] ? Math.min(1400, Math.max(64, +trailingPlace[6])) : undefined;
+          if (!trailingPlace[1] || /^\d+$/.test(trailingPlace[2]!) || trailingPlace[2]!.toLowerCase() === QUESTION || known(trailingPlace[2]!)) {
+            place = {
+              ...(place ?? {}),
+              ...(trailingPlace[1] ? { side: SIDES[trailingPlace[1].toLowerCase()], ref: trailingPlace[2]!.toLowerCase() === QUESTION ? QUESTION : trailingPlace[2] } : {}),
+              ...(trailingPlace[3] ? { at: [+trailingPlace[3], +trailingPlace[4]!] as [number, number] } : {}),
+              ...(wVal !== undefined ? { w: wVal } : {}),
+              ...(hVal !== undefined ? { h: hVal } : {}),
+            };
+            if (hVal !== undefined && explicitH === undefined) explicitH = hVal;
+          } else {
+            deferredPlaces.push({
+              tinkIdx: tinks.length,
+              side: SIDES[trailingPlace[1].toLowerCase()]!,
+              ref: trailingPlace[2]!.toLowerCase(),
+              ...(wVal !== undefined ? { w: wVal } : {}),
+              ...(hVal !== undefined ? { h: hVal } : {}),
+              raw: firstRest,
+            });
+          }
+          firstRest = "";
+        } else {
+          const trailingLine = LINE.exec(firstRest);
+          if (trailingLine) {
+            const ref = trailingLine[2]!;
+            const label = (trailingLine[3] ?? trailingLine[4] ?? "").trim();
+            if (/^\d+$/.test(ref) || known(ref)) {
+              lines.push({ into: trailingLine[1] === "<-", ref, label });
+            } else {
+              rawLines.push({ tinkIdx: tinks.length, line: { into: trailingLine[1] === "<-", ref: ref.toLowerCase(), label }, raw: firstRest });
+            }
+            firstRest = "";
+          }
+        }
+        body = (nl === -1 ? firstRest : firstRest ? `${firstRest}\n${body.slice(nl + 1)}` : body.slice(nl + 1)).trim();
       }
       if (body) {
         tinks.push({
@@ -724,11 +763,16 @@ export function answerOps(
       let r: Rect = { x: Math.round(cx), y: Math.round(cy), w: it.w, h: it.h, boxId };
       if (boxId === null) r = keepOutOfBoxes(r);
       const meta = buildMeta(it.t, it.atts, it.sized, pinned);
+      const keepExplicitH =
+        it.sized.userResizedH ||
+        it.atts.length > 0 ||
+        BROWSER_RE.test(it.t.text) ||
+        (it.t.textStyle?.size ?? 0) >= 36;
       cards.push({
         id: it.id,
         text: it.t.text,
         w: it.w,
-        ...(it.sized.userResizedH ? { h: it.h } : {}),
+        ...(keepExplicitH ? { h: it.h } : {}),
         x: r.x,
         y: r.y,
         boxId,
@@ -913,9 +957,9 @@ export function answerOps(
           return { title: g.title, pillHex, titleW, titleH, bw: maxW, bh: curY, rel };
         });
 
-        const cols = plans.length <= 1 ? 1 : plans.length <= 4 ? 2 : 3;
-        const VIGNETTE_GAP_X = 260;
-        const VIGNETTE_GAP_Y = 220;
+        const cols = plans.length <= 1 ? 1 : plans.length <= 2 ? 2 : plans.length <= 6 ? 3 : 4;
+        const VIGNETTE_GAP_X = 320;
+        const VIGNETTE_GAP_Y = 260;
         let gx = startX;
         let gy = startY;
         let rowH = 0;
@@ -1116,11 +1160,16 @@ export function answerOps(
       newIds.push(id);
       if (t.alias) aliasToId.set(t.alias, id);
       const meta = buildMeta(t, atts, sized, Boolean(t.place?.at || t.place?.side));
+      const keepExplicitH =
+        sized.userResizedH ||
+        atts.length > 0 ||
+        BROWSER_RE.test(t.text) ||
+        (t.textStyle?.size ?? 0) >= 36;
       const base = {
         id,
         text: t.text,
         w,
-        ...(sized.userResizedH ? { h } : {}),
+        ...(keepExplicitH ? { h } : {}),
         ...(t.color ? { color: t.color } : {}),
         author,
         meta,

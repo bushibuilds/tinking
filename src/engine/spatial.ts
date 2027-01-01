@@ -140,11 +140,17 @@ export function estimateVisualCardSize(
     // Attachments
     const attachments = card.meta?.attachments ?? [];
     for (const att of attachments) {
-      if (att.mimeType === "application/pdf" || /\.pdf$/i.test(att.name)) h += 470;
-      else if (att.kind === "image") h += 185;
+      if (att.mimeType === "application/pdf" || /\.(?:pdf|docx)$/i.test(att.name) || att.kind === "document") h += 560;
+      else if (att.kind === "model3d" || /\.(?:stl|glb|gltf|obj|3mf)$/i.test(att.name)) h += 230;
+      else if (att.kind === "image") h += attachments.length === 1 && wrappedLines <= 2 ? Math.max(185, Math.round(Math.min(w, 960) * 0.66)) : 185;
       else if (att.kind === "video") h += 215;
       else if (att.textExcerpt) h += 235;
       else h += 125;
+    }
+
+    // Embedded /browser windows render tall interactive previews even when userResizedH is unset
+    if (/^\s*\/(?:browser|web)\s+https?:\/\//i.test(card.text)) {
+      h = Math.max(h, 560);
     }
 
     // Live output preview

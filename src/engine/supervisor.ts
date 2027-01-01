@@ -42,6 +42,7 @@ import {
   withFieldLockAsync,
 } from "./runtime.js";
 import { recomputeBoxBounds, resolveFieldOverlaps } from "./spatial.js";
+import { applyArchipelagoLayout, rebalanceVerticalStripTo2D, type ArchipelagoZoneSpec } from "./archipelago.js";
 import { newRunId, runEnds, runSaw, runStarts, sessionSaw, sessionSawCommand, sharedHarnessOf, sweepOldRuns } from "./run-sight.js";
 import { mediaLeftOutNotice, prepareAiMedia, sweepAiFiles, TOOLS_WITHHELD_NOTICE, type PreparedMedia } from "./ai-media.js";
 import { buildVoicePrompt } from "./voice-prompt.js";
@@ -777,10 +778,15 @@ export class DispatchSupervisor {
             `(\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`). ` +
             `If \`field-context.md\` exists in your working directory, it holds the complete text, coordinates (x, y, w×h), styles, attachments, and wires of every card on this Field — read it directly if you need full board details. ` +
             `Whenever the person asks you to add, map, build, arrange, clean up, organize, wire, or attach items or media on the Field, ` +
-            `actually do it directly on field "${job.fieldName}". To move, edit, style, unbox, wire, delete clutter, or attach downloaded files to EXISTING cards on THIS Field (works on both local and cloud Fields), emit a <field-ops> JSON block in your reply:\n` +
-            `<field-ops>{"boxes":[{"id":"box_new1","title":"Section","color":"sky"}],"moves":[{"id":"card_xxx","boxId":null,"x":1200,"y":4200,"w":420}],"edits":[{"id":"card_yyy","text":"Updated text","textStyle":{"size":48,"bg":"solid","fill":"#2563eb","color":"#ffffff"},"imageCardMode":"frameless","attach":"downloads/photo.jpg"}],"wires":[{"fromId":"card_a","toId":"card_b","kind":"context","label":"part of"}],"deleteCardIds":["card_dup1"],"deleteBoxIds":["box_old"]}</field-ops>\n` +
+            `actually do it directly on field "${job.fieldName}".\n` +
+            `INFINITE 2D CANVAS RULE (CRITICAL when organizing/cleaning up a Field): NEVER stack 4–8 sections linearly top-to-bottom like a vertical Word document! Use BOTH X and Y (` + "`-X`, `+X`, `-Y`, `+Y`" + `) to build a balanced widescreen (~1.6:1) 2D Spatial Archipelago around a Central Thesis Plaza. For whole-Field organization, emit an archipelago <field-ops> block:\n` +
+            `<field-ops>{"layout":"archipelago","center":["card_thesis1","card_thesis2"],"zones":[{"title":"SECTION A","color":"#1d4ed8","slot":"northwest","topology":"pods","headerCardId":"existing_banner_id","cardIds":["card_1","card_2"]},{"title":"PROJECT HERO","color":"#0284c7","slot":"north","topology":"preserve","cardIds":["card_hero","card_stl1"],"boxIds":["box_plan"]}],"deleteCardIds":["card_dup1"],"deleteBoxIds":["box_old"]}</field-ops>\n` +
+            `- Valid compass slots: "northwest", "north", "northeast", "west", "east", "southwest", "south", "southeast". Each island gets wide negative-space boulevards automatically and compact 2x2 device pods.\n` +
+            `- Valid topologies: "preserve" (keeps human-arranged radial .STL/photo constellations intact — ALWAYS use this for human exploded-view hubs!), "constellation" (radial exploded-view arc around heroCardId), "pods" (auto-groups wired blurb+photo+STL+/browser/PDF device pods into a compact 2x2 quad).\n` +
+            `- Reuse existing section banner cards via "headerCardId" (do NOT duplicate banners). Include every card ID on the Field in either "center", a zone's "cardIds"/"headerCardId", or "deleteCardIds".\n` +
+            `- You can also use moves/edits/wires in <field-ops>: {"boxes":[...],"moves":[{"id":"card_xxx","boxId":null,"x":1200,"y":400}],"edits":[{"id":"card_yyy","text":"...","textStyle":{"size":48,"bg":"solid","fill":"#2563eb","color":"#ffffff"},"attach":"downloads/photo.jpg"}],"wires":[{"fromId":"card_a","toId":"card_b","kind":"context","label":"part of"}]}.\n` +
             `And for NEW visual cards, emit Tink blocks right alongside <field-ops> (using \`[layout=vignettes]\` or \`[layout=constellation]\`, display styles \`[size=48 bg=solid fill=#2563eb ink=#ffffff]\`, live web windows \`/browser https://...\` with \`[w=920 h=600]\`, and real downloaded files \`[[attach:downloads/file.stl]]\` / \`[[attach:downloads/photo.jpg]]\`). ` +
-            `NEVER overwrite, move, or delete your own running Tink ("${job.cardId}") or untouched human cards. What you place is already on the Field: do not write a narration sticky note explaining what you did.` +
+            `NEVER overwrite or delete your own running Tink ("${job.cardId}"). What you place is already on the Field: do not write a narration sticky note explaining what you did.` +
             (subgraph.scope && subgraph.scope.mode !== "field" ? ` You read only what is shown to you here; \`field_read\` shows the same.` : "");
 
         if (isChat) {
@@ -1397,10 +1403,14 @@ export class DispatchSupervisor {
             for (const e of preSaw.untrustedNotes) preShownIds.add(e.sourceId);
           } catch {}
           let wantTidy: "relayout" | "deoverlap" | null = null;
+          let didFullReorg = false;
           // Apply <field-ops> BEFORE layAnswer so deleted boxes / moved cards clear the canvas cleanly for new Tinks.
           if (fieldOpsRaw && this.allowExplicitMode) {
             try {
               const fops = JSON.parse(fieldOpsRaw) as {
+                layout?: "archipelago";
+                center?: string[];
+                zones?: ArchipelagoZoneSpec[];
                 boxes?: Array<{ id?: string; title?: string; color?: string; x?: number; y?: number; w?: number; h?: number }>;
                 moves?: Array<{
                   id?: string;
@@ -1537,6 +1547,7 @@ export class DispatchSupervisor {
                 target.updatedAt = finishedAt;
               };
               if (Array.isArray(fops.moves)) {
+                if (fops.moves.length >= 10) didFullReorg = true;
                 for (const mv of fops.moves.slice(0, 100)) {
                   if (mv && typeof mv.id === "string" && mv.id !== job.cardId) applyCardOp(mv);
                 }
@@ -1621,6 +1632,19 @@ export class DispatchSupervisor {
                 b.w = Math.round(maxR - b.x);
                 b.h = Math.round(maxB - b.y);
               }
+              if (Array.isArray(fops.zones) && fops.zones.length > 0) {
+                didFullReorg = true;
+                const archRes = applyArchipelagoLayout(
+                  doc,
+                  { center: Array.isArray(fops.center) ? fops.center : undefined, zones: fops.zones },
+                  job.cardId,
+                  agentAuthor,
+                );
+                for (const kid of archRes.keptCardIds) {
+                  keepCardIds.add(kid);
+                  preShownIds.add(kid);
+                }
+              }
               if (fops.tidy === true || fops.tidy === "relayout") wantTidy = "relayout";
               else if (fops.tidy === "deoverlap") wantTidy = "deoverlap";
             } catch {
@@ -1675,6 +1699,9 @@ export class DispatchSupervisor {
             }
           }
           this.lastFinished.set(`${job.fieldName}:${job.cardId}`, JSON.parse(JSON.stringify(card)) as Card);
+          if (didFullReorg) {
+            rebalanceVerticalStripTo2D(doc, job.cardId);
+          }
           resolveFieldOverlaps(doc);
           this.store.save(doc, false);
           if (wantTidy) {

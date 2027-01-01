@@ -225,13 +225,22 @@ export function analyzeBoardDna(doc: FieldDocument, askerId?: string): string {
   const bottomEdge = Number.isFinite(maxY) ? maxY + CLEAR_PAD + 60 : baseY + 600;
   const leftEdge = Number.isFinite(minX) ? minX - PROBE_W - CLEAR_PAD - 40 : baseX - 1200;
 
-  const anchorRight = findClear(rightEdge, baseY, 320, 0);
-  const anchorBelow = findClear(baseX, bottomEdge, 0, 320);
-  const anchorLeft = findClear(leftEdge, baseY, -320, 0);
+  const anchorEast = findClear(rightEdge, baseY, 320, 0);
+  const anchorWest = findClear(leftEdge, baseY, -320, 0);
+  const anchorNorthEast = findClear(rightEdge, Number.isFinite(minY) ? minY : baseY - 600, 320, 0);
+
+  const spanW = Number.isFinite(maxX) && Number.isFinite(minX) ? Math.max(1, r10(maxX - minX)) : 0;
+  const spanH = Number.isFinite(maxY) && Number.isFinite(minY) ? Math.max(1, r10(maxY - minY)) : 0;
+  const aspectRatio = spanH > 0 ? Math.round((spanW / spanH) * 100) / 100 : 1.6;
+  const aspectNote =
+    spanH > 3500 && aspectRatio < 0.9
+      ? ` — WARNING: currently a tall 1D vertical strip (${aspectRatio}:1)! Spread sections across West / Center / East 2D islands to restore a balanced widescreen (~1.6:1) infinite canvas!`
+      : ` (${aspectRatio}:1)`;
 
   const lines: string[] = [
     `## Board DNA (Match this Field's human visual style)`,
     `- Backdrop: ${backdropTone} · Layout personality: ${layoutPersonality}`,
+    `- Current canvas footprint: ${spanW}w x ${spanH}h${aspectNote}`,
   ];
   if (humanCards.length > 0) {
     let hMinY = Infinity;
@@ -242,7 +251,7 @@ export function analyzeBoardDna(doc: FieldDocument, askerId?: string): string {
       if (c.y + sz.h > hMaxY) hMaxY = c.y + sz.h;
     }
     lines.push(
-      `- Human-authored zone: ${humanCards.length} cards spanning y=${r10(hMinY)}..${r10(hMaxY)} (NEVER overwrite, move, or clutter the person's untouched cards unless explicitly asked).`,
+      `- Human-authored zone: ${humanCards.length} cards spanning y=${r10(hMinY)}..${r10(hMaxY)} (preserve human radial .STL constellations & pill-over-photo pairings as cohesive units; use "topology":"preserve" when moving them in an archipelago).`,
     );
   }
   if (mediaBits.length > 0) {
@@ -252,16 +261,16 @@ export function analyzeBoardDna(doc: FieldDocument, askerId?: string): string {
     lines.push(`- Display typography & pills used here: ${displayStyles.join("; ")}`);
   }
   if (hubs.length > 0) {
-    lines.push(`- Radial hub constellations on this board: ${hubs.join("; ")}`);
+    lines.push(`- Radial hub constellations to preserve radially (NEVER flatten into a 2x3 grid): ${hubs.join("; ")}`);
   }
   if (boxSummaries.length > 0) {
     lines.push(`- Existing boxes (never drop unboxed cards inside these rects): ${boxSummaries.join(" | ")}`);
   }
   lines.push(
-    `- Open canvas anchors (clear of existing boxes/cards by >=280px):`,
-    `  1. Right gallery: ${fmtPos(anchorRight[0], anchorRight[1])}`,
-    `  2. Below board: ${fmtPos(anchorBelow[0], anchorBelow[1])}`,
-    `  3. Left gallery: ${fmtPos(anchorLeft[0], anchorLeft[1])}`,
+    `- Open 2D canvas anchors (clear of existing boxes/cards by >=280px — expand horizontally into 2D wings, NOT a vertical scroll):`,
+    `  1. East Wing: ${fmtPos(anchorEast[0], anchorEast[1])}`,
+    `  2. West Wing: ${fmtPos(anchorWest[0], anchorWest[1])}`,
+    `  3. North-East Gallery: ${fmtPos(anchorNorthEast[0], anchorNorthEast[1])}`,
   );
   return lines.join("\n");
 }

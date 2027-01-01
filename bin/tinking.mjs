@@ -25851,11 +25851,15 @@ function estimateVisualCardSize(card, parsed) {
     }
     const attachments = card.meta?.attachments ?? [];
     for (const att of attachments) {
-      if (att.mimeType === "application/pdf" || /\.pdf$/i.test(att.name)) h2 += 470;
-      else if (att.kind === "image") h2 += 185;
+      if (att.mimeType === "application/pdf" || /\.(?:pdf|docx)$/i.test(att.name) || att.kind === "document") h2 += 560;
+      else if (att.kind === "model3d" || /\.(?:stl|glb|gltf|obj|3mf)$/i.test(att.name)) h2 += 230;
+      else if (att.kind === "image") h2 += attachments.length === 1 && wrappedLines <= 2 ? Math.max(185, Math.round(Math.min(w2, 960) * 0.66)) : 185;
       else if (att.kind === "video") h2 += 215;
       else if (att.textExcerpt) h2 += 235;
       else h2 += 125;
+    }
+    if (/^\s*\/(?:browser|web)\s+https?:\/\//i.test(card.text)) {
+      h2 = Math.max(h2, 560);
     }
     if (hasOutput2) {
       if ((p.kind === "data" || p.kind === "compute" || p.kind === "result") && Array.isArray(card.lastOutput)) {
@@ -27181,8 +27185,46 @@ function parseAnswer(reply, known = () => false) {
         if (meta.frameless !== void 0) frameless = meta.frameless;
         if (meta.w !== void 0) place = { ...place ?? {}, w: meta.w };
         if (meta.h !== void 0) explicitH = meta.h;
-        body = (nl === -1 ? meta.rest : `${meta.rest}
-${body.slice(nl + 1)}`).trim();
+        let firstRest = meta.rest;
+        const trailingPlace = PLACE.exec(firstRest);
+        if (trailingPlace && (trailingPlace[1] || trailingPlace[3] || trailingPlace[5] || trailingPlace[6])) {
+          const wVal = trailingPlace[5] ? Math.min(900, Math.max(160, +trailingPlace[5])) : void 0;
+          const hVal = trailingPlace[6] ? Math.min(1400, Math.max(64, +trailingPlace[6])) : void 0;
+          if (!trailingPlace[1] || /^\d+$/.test(trailingPlace[2]) || trailingPlace[2].toLowerCase() === QUESTION || known(trailingPlace[2])) {
+            place = {
+              ...place ?? {},
+              ...trailingPlace[1] ? { side: SIDES[trailingPlace[1].toLowerCase()], ref: trailingPlace[2].toLowerCase() === QUESTION ? QUESTION : trailingPlace[2] } : {},
+              ...trailingPlace[3] ? { at: [+trailingPlace[3], +trailingPlace[4]] } : {},
+              ...wVal !== void 0 ? { w: wVal } : {},
+              ...hVal !== void 0 ? { h: hVal } : {}
+            };
+            if (hVal !== void 0 && explicitH === void 0) explicitH = hVal;
+          } else {
+            deferredPlaces.push({
+              tinkIdx: tinks.length,
+              side: SIDES[trailingPlace[1].toLowerCase()],
+              ref: trailingPlace[2].toLowerCase(),
+              ...wVal !== void 0 ? { w: wVal } : {},
+              ...hVal !== void 0 ? { h: hVal } : {},
+              raw: firstRest
+            });
+          }
+          firstRest = "";
+        } else {
+          const trailingLine = LINE.exec(firstRest);
+          if (trailingLine) {
+            const ref = trailingLine[2];
+            const label = (trailingLine[3] ?? trailingLine[4] ?? "").trim();
+            if (/^\d+$/.test(ref) || known(ref)) {
+              lines.push({ into: trailingLine[1] === "<-", ref, label });
+            } else {
+              rawLines.push({ tinkIdx: tinks.length, line: { into: trailingLine[1] === "<-", ref: ref.toLowerCase(), label }, raw: firstRest });
+            }
+            firstRest = "";
+          }
+        }
+        body = (nl === -1 ? firstRest : firstRest ? `${firstRest}
+${body.slice(nl + 1)}` : body.slice(nl + 1)).trim();
       }
       if (body) {
         tinks.push({
@@ -27607,11 +27649,12 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {},
       let r2 = { x: Math.round(cx), y: Math.round(cy), w: it.w, h: it.h, boxId };
       if (boxId === null) r2 = keepOutOfBoxes(r2);
       const meta = buildMeta(it.t, it.atts, it.sized, pinned);
+      const keepExplicitH = it.sized.userResizedH || it.atts.length > 0 || BROWSER_RE.test(it.t.text) || (it.t.textStyle?.size ?? 0) >= 36;
       cards.push({
         id: it.id,
         text: it.t.text,
         w: it.w,
-        ...it.sized.userResizedH ? { h: it.h } : {},
+        ...keepExplicitH ? { h: it.h } : {},
         x: r2.x,
         y: r2.y,
         boxId,
@@ -27779,9 +27822,9 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {},
           }
           return { title: g.title, pillHex, titleW, titleH, bw: maxW, bh: curY, rel };
         });
-        const cols = plans.length <= 1 ? 1 : plans.length <= 4 ? 2 : 3;
-        const VIGNETTE_GAP_X = 260;
-        const VIGNETTE_GAP_Y = 220;
+        const cols = plans.length <= 1 ? 1 : plans.length <= 2 ? 2 : plans.length <= 6 ? 3 : 4;
+        const VIGNETTE_GAP_X = 320;
+        const VIGNETTE_GAP_Y = 260;
         let gx = startX;
         let gy = startY;
         let rowH = 0;
@@ -28015,11 +28058,12 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {},
       newIds.push(id);
       if (t.alias) aliasToId.set(t.alias, id);
       const meta = buildMeta(t, atts, sized, Boolean(t.place?.at || t.place?.side));
+      const keepExplicitH = sized.userResizedH || atts.length > 0 || BROWSER_RE.test(t.text) || (t.textStyle?.size ?? 0) >= 36;
       const base = {
         id,
         text: t.text,
         w: w2,
-        ...sized.userResizedH ? { h: h2 } : {},
+        ...keepExplicitH ? { h: h2 } : {},
         ...t.color ? { color: t.color } : {},
         author,
         meta
@@ -28273,12 +28317,17 @@ function analyzeBoardDna(doc, askerId) {
   const rightEdge = Number.isFinite(maxX) ? maxX + CLEAR_PAD + 40 : baseX + 560;
   const bottomEdge = Number.isFinite(maxY) ? maxY + CLEAR_PAD + 60 : baseY + 600;
   const leftEdge = Number.isFinite(minX) ? minX - PROBE_W - CLEAR_PAD - 40 : baseX - 1200;
-  const anchorRight = findClear(rightEdge, baseY, 320, 0);
-  const anchorBelow = findClear(baseX, bottomEdge, 0, 320);
-  const anchorLeft = findClear(leftEdge, baseY, -320, 0);
+  const anchorEast = findClear(rightEdge, baseY, 320, 0);
+  const anchorWest = findClear(leftEdge, baseY, -320, 0);
+  const anchorNorthEast = findClear(rightEdge, Number.isFinite(minY) ? minY : baseY - 600, 320, 0);
+  const spanW = Number.isFinite(maxX) && Number.isFinite(minX) ? Math.max(1, r10(maxX - minX)) : 0;
+  const spanH = Number.isFinite(maxY) && Number.isFinite(minY) ? Math.max(1, r10(maxY - minY)) : 0;
+  const aspectRatio = spanH > 0 ? Math.round(spanW / spanH * 100) / 100 : 1.6;
+  const aspectNote = spanH > 3500 && aspectRatio < 0.9 ? ` \u2014 WARNING: currently a tall 1D vertical strip (${aspectRatio}:1)! Spread sections across West / Center / East 2D islands to restore a balanced widescreen (~1.6:1) infinite canvas!` : ` (${aspectRatio}:1)`;
   const lines = [
     `## Board DNA (Match this Field's human visual style)`,
-    `- Backdrop: ${backdropTone} \xB7 Layout personality: ${layoutPersonality}`
+    `- Backdrop: ${backdropTone} \xB7 Layout personality: ${layoutPersonality}`,
+    `- Current canvas footprint: ${spanW}w x ${spanH}h${aspectNote}`
   ];
   if (humanCards.length > 0) {
     let hMinY = Infinity;
@@ -28289,7 +28338,7 @@ function analyzeBoardDna(doc, askerId) {
       if (c.y + sz.h > hMaxY) hMaxY = c.y + sz.h;
     }
     lines.push(
-      `- Human-authored zone: ${humanCards.length} cards spanning y=${r10(hMinY)}..${r10(hMaxY)} (NEVER overwrite, move, or clutter the person's untouched cards unless explicitly asked).`
+      `- Human-authored zone: ${humanCards.length} cards spanning y=${r10(hMinY)}..${r10(hMaxY)} (preserve human radial .STL constellations & pill-over-photo pairings as cohesive units; use "topology":"preserve" when moving them in an archipelago).`
     );
   }
   if (mediaBits.length > 0) {
@@ -28299,16 +28348,16 @@ function analyzeBoardDna(doc, askerId) {
     lines.push(`- Display typography & pills used here: ${displayStyles.join("; ")}`);
   }
   if (hubs.length > 0) {
-    lines.push(`- Radial hub constellations on this board: ${hubs.join("; ")}`);
+    lines.push(`- Radial hub constellations to preserve radially (NEVER flatten into a 2x3 grid): ${hubs.join("; ")}`);
   }
   if (boxSummaries.length > 0) {
     lines.push(`- Existing boxes (never drop unboxed cards inside these rects): ${boxSummaries.join(" | ")}`);
   }
   lines.push(
-    `- Open canvas anchors (clear of existing boxes/cards by >=280px):`,
-    `  1. Right gallery: ${fmtPos(anchorRight[0], anchorRight[1])}`,
-    `  2. Below board: ${fmtPos(anchorBelow[0], anchorBelow[1])}`,
-    `  3. Left gallery: ${fmtPos(anchorLeft[0], anchorLeft[1])}`
+    `- Open 2D canvas anchors (clear of existing boxes/cards by >=280px \u2014 expand horizontally into 2D wings, NOT a vertical scroll):`,
+    `  1. East Wing: ${fmtPos(anchorEast[0], anchorEast[1])}`,
+    `  2. West Wing: ${fmtPos(anchorWest[0], anchorWest[1])}`,
+    `  3. North-East Gallery: ${fmtPos(anchorNorthEast[0], anchorNorthEast[1])}`
   );
   return lines.join("\n");
 }
@@ -30773,7 +30822,7 @@ function extractChatArtifact(raw, split = false) {
   }
   return [clean];
 }
-var ANSWER_IN_TINKS = false ? "" : 'Your reply is not shown as text. It is laid on the Field as cards, so design it the way a creative human lays out a visual board:\n- Match the scale of what was asked. A greeting, short reply, direct answer, or single piece of writing is ONE plain card with no === box and no <svg> drawing.\n- MATCH THE BOARD DNA: Read `## Board DNA` below first. If the person works freeform on an open canvas with large display titles, `/browser` windows, frameless photos, 3D `.stl` models, and radial constellations, build in that SAME visual language \u2014 NEVER dump 10+ identical 300px text blurbs into one tall coffin Box.\n- One visual idea per card, separated by `---`. Never emit a leading meta-narration or apology sticky note ("I reorganized the board below..." / "Here are the cards...") \u2014 put the actual content directly on the canvas.\n- Use Tinking\'s full visual palette:\n  \u2022 Display Headlines & Accent Pills: put `[size=52 bg=solid fill=#2563eb ink=#ffffff]` or `[size=64 weight=bold]` on line 1 for crisp section headers and link pills (hex `#rrggbb` colors, `bg=solid|soft|outline`, `align=center`, `preset=classic|typewriter|strong|serif|neon|marker`).\n  \u2022 Live Web Windows: `/browser https://...` with `[w=920 h=600]` renders an interactive webpage with a live screenshot preview \u2014 vastly better than bare URL text for repos, docs, and project homepages. Only use URLs shown here or verified in this run, never invent URLs from memory.\n  \u2022 Real Files, Photos, PDFs & 3D Models (when you have shell/web tools in `[mode=auto]`): download REAL `.jpg`/`.png`/`.webp` photos, `.pdf` papers/manuals, or `.stl`/`.glb` 3D print files into `./downloads/` (verify each file is genuine binary data, never an HTML 404 page) and embed them with `[[attach:downloads/filename.ext]]` (use `[frame=off w=520]` for frameless hero photos, `[frame=off w=300]` for 3D `.stl` models, `[w=660 h=760]` for inline PDFs).\n  \u2022 Custom `<svg>` Diagrams: ONLY for genuine original schematics, architectures, or charts (plain shapes + crisp labels, no scripts/links). NEVER draw generic pastel 3-box `<svg>` placeholders when real `/browser` windows, real photos/STLs, or native Tinks say it better.\n  \u2022 Structured primitives: checklists (`- [ ]`), equations (`/math`), code (`/code lang`), places (`/map lat, lon (Label)`). Only add runnable cards (`/data`, `/compute`, `?`, `/ask`, `/every`, `/ai`) when the Field uses them or the person asks.\n- Spatial Layouts (optional first line before cards):\n  \u2022 `[layout=vignettes]` \u2014 open-air unboxed editorial gallery: each `=== Theme` becomes a bold floating display headline above its visual cards/media/browser windows with generous breathing room (NO giant wrapper box).\n  \u2022 `[layout=constellation]` \u2014 radial exploded-view anatomy: central `[role=hero]` visual/photo with a title pill above and satellite cards (`.stl`s, specs, `/browser`, docs) arrayed radially around it with wires (`<-` / `->`).\n  \u2022 `[layout=hub]` (hero + flanking Boxes), `[layout=grid]`, `[layout=flow]`, `[layout=layers]`, `[layout=timeline]`.\n- Wiring & Placement:\n  \u2022 `<- id: why` draws a wire from that card into yours; `-> id: why` from yours to it (`id` is an existing card id, a `[id=alias]` on one of your cards, or `1..N`). Point to existing cards instead of repeating them.\n  \u2022 `@ right of id`, `@ below id`, `@ left of id`, `@ above id`, or `@ x,y` (in Layout pixels from your card) plus `w 520` (160\u2013900) or `[w=920 h=600]`. Leave >=160px below display banners (`size>=44`) before placing cards under them, and >=260px below `/browser` (580px tall) or `.pdf` (680px tall) cards before starting the next row. Read `## Board DNA` open anchors and NEVER place unboxed cards inside existing Box rects or over the person\'s untouched cards.\nSay nothing about tools, folders, this format, or what you are about to do.';
+var ANSWER_IN_TINKS = false ? "" : 'Your reply is not shown as text. It is laid on the Field as cards, so design it the way a creative human lays out a visual board:\n- Match the scale of what was asked. A greeting, short reply, direct answer, or single piece of writing is ONE plain card with no === box and no <svg> drawing.\n- THINK IN 2D INFINITE CANVAS, NEVER 1D VERTICAL SCROLL: NEVER stack 4\u20138 sections linearly top-to-bottom like a Word doc! Arrange thematic islands across BOTH X and Y (West, Center, East & North, Middle, South \u2014 target widescreen ~1.6:1 aspect ratio) with wide open negative-space boulevards between islands. When reorganizing/cleaning up a whole Field, use `<field-ops>{"layout":"archipelago","center":[...],"zones":[...]}</field-ops>`.\n- MATCH THE BOARD DNA: Read `## Board DNA` below first. If the person works freeform on an open canvas with large display titles, `/browser` windows, frameless photos, 3D `.stl` models, and radial constellations, build in that SAME visual language \u2014 NEVER dump 10+ identical 300px text blurbs into one tall coffin Box, and NEVER flatten human radial `.stl` constellations into a 2x3 grid.\n- One visual idea per card, separated by `---`. Never emit a leading meta-narration or apology sticky note ("I reorganized the board below..." / "Here are the cards...") \u2014 put the actual content directly on the canvas.\n- Use Tinking\'s full visual palette:\n  \u2022 Display Headlines & Accent Pills: put `[size=52 bg=solid fill=#2563eb ink=#ffffff]` or `[size=64 weight=bold]` on line 1 for crisp section headers and link pills (hex `#rrggbb` colors, `bg=solid|soft|outline`, `align=center`, `preset=classic|typewriter|strong|serif|neon|marker`).\n  \u2022 Live Web Windows: `/browser https://...` with `[w=920 h=600]` renders an interactive webpage with a live screenshot preview \u2014 vastly better than bare URL text for repos, docs, and project homepages. Only use URLs shown here or verified in this run, never invent URLs from memory.\n  \u2022 Real Files, Photos, PDFs & 3D Models (when you have shell/web tools in `[mode=auto]`): download REAL `.jpg`/`.png`/`.webp` photos, `.pdf` papers/manuals, or `.stl`/`.glb` 3D print files into `./downloads/` (verify each file is genuine binary data, never an HTML 404 page) and embed them with `[[attach:downloads/filename.ext]]` (use `[frame=off w=520]` for frameless hero photos, `[frame=off w=300]` for 3D `.stl` models, `[w=660 h=760]` for inline PDFs).\n  \u2022 Custom `<svg>` Diagrams: ONLY for genuine original schematics, architectures, or charts (plain shapes + crisp labels, no scripts/links). NEVER draw generic pastel 3-box `<svg>` placeholders when real `/browser` windows, real photos/STLs, or native Tinks say it better.\n  \u2022 Structured primitives: checklists (`- [ ]`), equations (`/math`), code (`/code lang`), places (`/map lat, lon (Label)`). Only add runnable cards (`/data`, `/compute`, `?`, `/ask`, `/every`, `/ai`) when the Field uses them or the person asks.\n- Spatial Layouts (optional first line before cards):\n  \u2022 `[layout=vignettes]` \u2014 open-air unboxed editorial gallery: each `=== Theme` becomes a bold floating display headline above its visual cards/media/browser windows with generous breathing room (NO giant wrapper box).\n  \u2022 `[layout=constellation]` \u2014 radial exploded-view anatomy: central `[role=hero]` visual/photo with a title pill above and satellite cards (`.stl`s, specs, `/browser`, docs) arrayed radially around it with wires (`<-` / `->`).\n  \u2022 `[layout=hub]` (hero + flanking Boxes), `[layout=grid]`, `[layout=flow]`, `[layout=layers]`, `[layout=timeline]`.\n- Wiring & Placement:\n  \u2022 `<- id: why` draws a wire from that card into yours; `-> id: why` from yours to it (`id` is an existing card id, a `[id=alias]` on one of your cards, or `1..N`). Point to existing cards instead of repeating them.\n  \u2022 `@ right of id`, `@ below id`, `@ left of id`, `@ above id`, or `@ x,y` (in Layout pixels from your card) plus `w 520` (160\u2013900) or `[w=920 h=600]`. Leave >=160px below display banners (`size>=44`) before placing cards under them, and >=260px below `/browser` (580px tall) or `.pdf` (680px tall) cards before starting the next row. Read `## Board DNA` open anchors and NEVER place unboxed cards inside existing Box rects or over the person\'s untouched cards.\nSay nothing about tools, folders, this format, or what you are about to do.';
 var LOCAL_ANSWER_IN_TINKS = false ? "" : 'Your reply is placed on the board as cards right beside the question:\n- Write the card text directly and naturally. A greeting, short reply, or direct answer is ONE plain card with no === box and no <svg> drawing.\n- When breaking down multiple distinct ideas, put a line of --- between cards (optionally headed by === Group Title when grouping 2 or more cards).\n- When asked to draw or diagram something visual, write a card as one clean <svg viewBox="0 0 320 200">...</svg> using simple shapes and short labels (no scripts, links, or external files).\n- When asked to make a live counter or query over the Field (e.g. count images, videos, links, todos, notes, boxes, or tinks), write a /compute card starting with "field images" (or tinks, videos, audio, files, links, todos, ai, notes, boxes) followed by steps like "count", "filter ...", or "group ...".\n- To connect your card to an existing card on the board by a wire, put "-> card_id" or "<- card_id" (or "-> card_id: label") on its own line inside your card, using the exact card_id shown in context.\n- Do not output @ coordinates, tool names, or commentary about formatting.';
 function orientationParagraph(doc, scope, sawCount, boxTitle2, inChat = false, localPrompt = false) {
   if (false) return "";
@@ -36047,6 +36096,722 @@ ${excerpts.join("\n\n")}` : {
   }
 };
 
+// src/engine/archipelago.ts
+var HEX6_RE2 = /^#[0-9a-f]{6}$/i;
+var BROWSER_RE2 = /^\s*\/(?:browser|web)\s+https?:\/\/\S+/i;
+var MODEL3D_RE2 = /\.(?:stl|glb|gltf|obj|3mf)$/i;
+var DOC_RE2 = /\.(?:pdf|docx)$/i;
+var PALETTE = ["#1d4ed8", "#0f766e", "#7c3aed", "#b45309", "#be123c", "#0284c7", "#4f46e5", "#15803d"];
+var SLOT_COORDS = {
+  northwest: [0, 0],
+  north: [1, 0],
+  northeast: [2, 0],
+  west: [0, 1],
+  center: [1, 1],
+  east: [2, 1],
+  southwest: [0, 2],
+  south: [1, 2],
+  southeast: [2, 2]
+};
+var FALLBACK_SLOT_ORDER = [
+  "northwest",
+  "northeast",
+  "west",
+  "east",
+  "southwest",
+  "southeast",
+  "north",
+  "south"
+];
+function isModel3dCard(c) {
+  return Boolean(c.meta?.attachments?.some((a) => a.kind === "model3d" || MODEL3D_RE2.test(a.name)));
+}
+function isDocCard(c) {
+  return Boolean(c.meta?.attachments?.some((a) => a.kind === "document" || DOC_RE2.test(a.name)));
+}
+function isWideMediaCard(c, sz) {
+  return BROWSER_RE2.test(c.text) || isDocCard(c) || sz.w >= 560 || sz.h >= 480;
+}
+function isShortPillOrLink(c, sz) {
+  if (BROWSER_RE2.test(c.text) || (c.meta?.attachments?.length ?? 0) > 0) return false;
+  if (sz.h > 180) return false;
+  const trimmed = c.text.trim();
+  return Boolean(c.meta?.textStyle?.bg) || trimmed.length <= 120 && /^https?:\/\/\S+$/i.test(trimmed);
+}
+function rectOverlaps(ax, ay, aw, ah, bx, by, bw, bh, pad = 12) {
+  return ax < bx + bw + pad && bx < ax + aw + pad && ay < by + bh + pad && by < ay + ah + pad;
+}
+function unitsAreNonOverlapping(cards, sizes2) {
+  for (let i = 0; i < cards.length; i++) {
+    const a = cards[i];
+    const sa = sizes2.get(a.id);
+    for (let j2 = i + 1; j2 < cards.length; j2++) {
+      const b = cards[j2];
+      const sb = sizes2.get(b.id);
+      if (rectOverlaps(a.x, a.y, sa.w, sa.h, b.x, b.y, sb.w, sb.h, -8)) return false;
+    }
+  }
+  return true;
+}
+function layoutConstellationPod(cards, sizes2, wires, explicitHeroId) {
+  if (cards.length === 0) return { units: [], w: 0, h: 0 };
+  if (cards.length === 1) {
+    const c = cards[0];
+    const s = sizes2.get(c.id);
+    return { units: [{ kind: "card", id: c.id, rx: 0, ry: 0, w: s.w, h: s.h }], w: s.w, h: s.h };
+  }
+  const idSet = new Set(cards.map((c) => c.id));
+  const deg = /* @__PURE__ */ new Map();
+  for (const w3 of wires) {
+    if (idSet.has(w3.fromId) && idSet.has(w3.toId)) {
+      deg.set(w3.fromId, (deg.get(w3.fromId) ?? 0) + 1);
+      deg.set(w3.toId, (deg.get(w3.toId) ?? 0) + 1);
+    }
+  }
+  const hero = (explicitHeroId ? cards.find((c) => c.id === explicitHeroId) : void 0) ?? [...cards].sort((a, b) => {
+    const da = deg.get(a.id) ?? 0;
+    const db = deg.get(b.id) ?? 0;
+    if (db !== da) return db - da;
+    const ia = a.meta?.attachments?.some((x) => x.kind === "image") ? 1 : 0;
+    const ib = b.meta?.attachments?.some((x) => x.kind === "image") ? 1 : 0;
+    return ib - ia;
+  })[0];
+  const heroSz = sizes2.get(hero.id);
+  const rest = cards.filter((c) => c.id !== hero.id);
+  const pill = rest.find((c) => isShortPillOrLink(c, sizes2.get(c.id)));
+  const wideFlank = rest.filter((c) => c.id !== pill?.id && isWideMediaCard(c, sizes2.get(c.id)) && !isModel3dCard(c));
+  const sats = rest.filter((c) => c.id !== pill?.id && !wideFlank.includes(c));
+  const raw = [];
+  const maxSatW = sats.length ? Math.max(...sats.map((c) => Math.min(sizes2.get(c.id).w, 420))) : 280;
+  const maxSatH = sats.length ? Math.max(...sats.map((c) => Math.min(sizes2.get(c.id).h, 300))) : 220;
+  const rx = Math.round(heroSz.w / 2 + maxSatW / 2 + 96);
+  const ry = Math.round(heroSz.h / 2 + maxSatH / 2 + 88);
+  const cx = 0;
+  const cy = 0;
+  raw.push({ kind: "card", id: hero.id, rx: Math.round(cx - heroSz.w / 2), ry: Math.round(cy - heroSz.h / 2), w: heroSz.w, h: heroSz.h });
+  if (pill) {
+    const ps = sizes2.get(pill.id);
+    raw.push({
+      kind: "card",
+      id: pill.id,
+      rx: Math.round(cx - ps.w / 2),
+      ry: Math.round(cy - heroSz.h / 2 - ps.h - 28),
+      w: ps.w,
+      h: ps.h
+    });
+  }
+  const n2 = sats.length;
+  sats.forEach((sat, i) => {
+    const ss = sizes2.get(sat.id);
+    const angle = n2 <= 5 ? Math.PI * 0.08 + (n2 === 1 ? Math.PI * 0.42 : i / (n2 - 1) * Math.PI * 0.84) : -Math.PI * 0.12 + i / n2 * Math.PI * 2;
+    let sx = Math.round(cx + Math.cos(angle) * rx - ss.w / 2);
+    let sy = Math.round(cy + Math.sin(angle) * ry - ss.h / 2);
+    for (let t = 0; t < 20; t++) {
+      if (!raw.some((o) => rectOverlaps(sx, sy, ss.w, ss.h, o.rx, o.ry, o.w, o.h, 28))) break;
+      sx += Math.round(Math.cos(angle) * 44) || 44;
+      sy += Math.round(Math.sin(angle) * 44) || 44;
+    }
+    raw.push({ kind: "card", id: sat.id, rx: sx, ry: sy, w: ss.w, h: ss.h });
+  });
+  if (wideFlank.length > 0) {
+    const curMinX = Math.min(...raw.map((u2) => u2.rx));
+    const curMaxY = Math.max(...raw.map((u2) => u2.ry + u2.h));
+    let fx = curMinX;
+    let fy = curMaxY + 56;
+    for (const wf of wideFlank) {
+      const ws = sizes2.get(wf.id);
+      raw.push({ kind: "card", id: wf.id, rx: Math.round(fx), ry: Math.round(fy), w: ws.w, h: ws.h });
+      fx += ws.w + 48;
+    }
+  }
+  const minX = Math.min(...raw.map((u2) => u2.rx));
+  const minY = Math.min(...raw.map((u2) => u2.ry));
+  const norm = raw.map((u2) => ({ ...u2, rx: Math.round(u2.rx - minX), ry: Math.round(u2.ry - minY) }));
+  const w2 = Math.max(...norm.map((u2) => u2.rx + u2.w));
+  const h2 = Math.max(...norm.map((u2) => u2.ry + u2.h));
+  return { units: norm, w: w2, h: h2 };
+}
+function layoutDevicePod(cards, sizes2, wires) {
+  if (cards.length === 0) return { units: [], w: 0, h: 0 };
+  if (cards.length === 1) {
+    const c = cards[0];
+    const s = sizes2.get(c.id);
+    return { units: [{ kind: "card", id: c.id, rx: 0, ry: 0, w: s.w, h: s.h }], w: s.w, h: s.h };
+  }
+  const idSet = new Set(cards.map((c) => c.id));
+  const internalWires = wires.filter((w2) => idSet.has(w2.fromId) && idSet.has(w2.toId));
+  const humanCount = cards.filter((c) => c.author === "user" && !c.meta?.textOrigin).length;
+  if (humanCount >= 4 && internalWires.length >= 3 && unitsAreNonOverlapping(cards, sizes2)) {
+    const minX = Math.min(...cards.map((c) => c.x));
+    const minY = Math.min(...cards.map((c) => c.y));
+    const units2 = cards.map((c) => {
+      const s = sizes2.get(c.id);
+      return { kind: "card", id: c.id, rx: Math.round(c.x - minX), ry: Math.round(c.y - minY), w: s.w, h: s.h };
+    });
+    return {
+      units: units2,
+      w: Math.max(...units2.map((u2) => u2.rx + u2.w)),
+      h: Math.max(...units2.map((u2) => u2.ry + u2.h))
+    };
+  }
+  const stlCount = cards.filter(isModel3dCard).length;
+  if (stlCount >= 2 && cards.length >= 3) {
+    return layoutConstellationPod(cards, sizes2, wires);
+  }
+  const pills = [];
+  const topCompact = [];
+  const wideMedia = [];
+  for (const c of cards) {
+    const s = sizes2.get(c.id);
+    if (isShortPillOrLink(c, s) && cards.length >= 2) pills.push(c);
+    else if (isWideMediaCard(c, s) && !isModel3dCard(c)) wideMedia.push(c);
+    else topCompact.push(c);
+  }
+  topCompact.sort((a, b) => {
+    const ma = (a.meta?.attachments?.length ?? 0) > 0 ? 1 : 0;
+    const mb = (b.meta?.attachments?.length ?? 0) > 0 ? 1 : 0;
+    if (ma !== mb) return ma - mb;
+    return a.y - b.y || a.x - b.x;
+  });
+  const units = [];
+  let curY = 0;
+  let maxW = 0;
+  if (pills.length > 0 && topCompact.length === 0 && wideMedia.length > 0) {
+    const firstWideW = sizes2.get(wideMedia[0].id).w;
+    let px = 0;
+    let pillH = 0;
+    for (const p of pills) {
+      const ps = sizes2.get(p.id);
+      const centeredX = pills.length === 1 ? Math.max(0, Math.round((firstWideW - ps.w) / 2)) : px;
+      units.push({ kind: "card", id: p.id, rx: centeredX, ry: curY, w: ps.w, h: ps.h });
+      px += ps.w + 32;
+      pillH = Math.max(pillH, ps.h);
+      maxW = Math.max(maxW, centeredX + ps.w);
+    }
+    curY += pillH + 24;
+  } else {
+    for (const p of pills) topCompact.push(p);
+  }
+  if (topCompact.length > 0) {
+    let tx = 0;
+    let rowH = 0;
+    for (const c of topCompact) {
+      const s = sizes2.get(c.id);
+      if (tx > 0 && tx + s.w > 1120) {
+        tx = 0;
+        curY += rowH + 36;
+        rowH = 0;
+      }
+      units.push({ kind: "card", id: c.id, rx: tx, ry: curY, w: s.w, h: s.h });
+      tx += s.w + 38;
+      rowH = Math.max(rowH, s.h);
+      maxW = Math.max(maxW, tx - 38);
+    }
+    curY += rowH + (wideMedia.length > 0 ? 44 : 0);
+  }
+  if (wideMedia.length > 0) {
+    wideMedia.sort((a, b) => (BROWSER_RE2.test(a.text) ? 0 : 1) - (BROWSER_RE2.test(b.text) ? 0 : 1));
+    let wx = 0;
+    let rowH = 0;
+    for (const c of wideMedia) {
+      const s = sizes2.get(c.id);
+      if (wx > 0 && wx + s.w > 1200) {
+        wx = 0;
+        curY += rowH + 44;
+        rowH = 0;
+      }
+      units.push({ kind: "card", id: c.id, rx: wx, ry: curY, w: s.w, h: s.h });
+      wx += s.w + 44;
+      rowH = Math.max(rowH, s.h);
+      maxW = Math.max(maxW, wx - 44);
+    }
+    curY += rowH;
+  }
+  return { units, w: Math.max(maxW, 248), h: Math.max(curY, 98) };
+}
+function layoutZoneInternal(doc, zone, zoneCards, zoneBoxes, headerCard, sizes2) {
+  const units = [];
+  let bodyTop = 0;
+  let totalW = 0;
+  if (headerCard) {
+    const hs = sizes2.get(headerCard.id);
+    units.push({ kind: "card", id: headerCard.id, rx: 0, ry: 0, w: hs.w, h: hs.h });
+    bodyTop = hs.h + 110;
+    totalW = Math.max(totalW, hs.w);
+  }
+  const bodyCards = zoneCards.filter((c) => !headerCard || c.id !== headerCard.id);
+  const topo = zone.topology ?? "auto";
+  const humanCardCount = bodyCards.filter((c) => c.author === "user" && !c.meta?.textOrigin).length;
+  const bodyIds = new Set(bodyCards.map((c) => c.id));
+  const internalWires = doc.wires.filter((w2) => bodyIds.has(w2.fromId) && bodyIds.has(w2.toId));
+  const autoPreserve = topo === "auto" && bodyCards.length >= 4 && humanCardCount >= Math.ceil(bodyCards.length * 0.7) && internalWires.length >= 3 && unitsAreNonOverlapping(bodyCards, sizes2);
+  if ((topo === "preserve" || autoPreserve) && bodyCards.length > 0 && unitsAreNonOverlapping(bodyCards, sizes2)) {
+    const minX = Math.min(...bodyCards.map((c) => c.x));
+    const minY = Math.min(...bodyCards.map((c) => c.y));
+    let maxRight2 = 0;
+    let maxBot = bodyTop;
+    for (const c of bodyCards) {
+      const s = sizes2.get(c.id);
+      const rx = Math.round(c.x - minX);
+      const ry = Math.round(bodyTop + (c.y - minY));
+      units.push({ kind: "card", id: c.id, rx, ry, w: s.w, h: s.h });
+      maxRight2 = Math.max(maxRight2, rx + s.w);
+      maxBot = Math.max(maxBot, ry + s.h);
+    }
+    let bx = maxRight2 + 110;
+    for (const b of zoneBoxes) {
+      units.push({ kind: "box", id: b.id, rx: Math.round(bx), ry: bodyTop, w: b.w, h: b.h });
+      maxRight2 = Math.max(maxRight2, bx + b.w);
+      maxBot = Math.max(maxBot, bodyTop + b.h);
+      bx += b.w + 96;
+    }
+    return { units, w: Math.max(totalW, maxRight2), h: Math.max(bodyTop, maxBot) };
+  }
+  if (topo === "constellation" && bodyCards.length > 0) {
+    const cPod = layoutConstellationPod(bodyCards, sizes2, doc.wires, zone.heroCardId);
+    let maxRight2 = cPod.w;
+    let maxBot = bodyTop + cPod.h;
+    for (const u2 of cPod.units) units.push({ ...u2, ry: bodyTop + u2.ry });
+    let bx = cPod.w + 110;
+    for (const b of zoneBoxes) {
+      units.push({ kind: "box", id: b.id, rx: Math.round(bx), ry: bodyTop, w: b.w, h: b.h });
+      maxRight2 = Math.max(maxRight2, bx + b.w);
+      maxBot = Math.max(maxBot, bodyTop + b.h);
+      bx += b.w + 96;
+    }
+    return { units, w: Math.max(totalW, maxRight2), h: Math.max(bodyTop, maxBot) };
+  }
+  const adj = /* @__PURE__ */ new Map();
+  for (const c of bodyCards) adj.set(c.id, /* @__PURE__ */ new Set());
+  for (const w2 of doc.wires) {
+    if (bodyIds.has(w2.fromId) && bodyIds.has(w2.toId)) {
+      adj.get(w2.fromId).add(w2.toId);
+      adj.get(w2.toId).add(w2.fromId);
+    }
+  }
+  for (const p of bodyCards) {
+    const ps = sizes2.get(p.id);
+    if (!isShortPillOrLink(p, ps)) continue;
+    let best = null;
+    let bestDist = 140;
+    for (const o of bodyCards) {
+      if (o.id === p.id) continue;
+      const os4 = sizes2.get(o.id);
+      if (!isWideMediaCard(o, os4) && !o.meta?.attachments?.length) continue;
+      const xOverlap = Math.min(p.x + ps.w, o.x + os4.w) - Math.max(p.x, o.x);
+      if (xOverlap < 40) continue;
+      const vGap = p.y < o.y ? o.y - (p.y + ps.h) : p.y - (o.y + os4.h);
+      if (vGap >= -20 && vGap < bestDist) {
+        bestDist = vGap;
+        best = o;
+      }
+    }
+    if (best) {
+      adj.get(p.id).add(best.id);
+      adj.get(best.id).add(p.id);
+    }
+  }
+  const visited = /* @__PURE__ */ new Set();
+  const rawPods = [];
+  const sortedBody = [...bodyCards].sort((a, b) => a.y - b.y || a.x - b.x);
+  for (const start of sortedBody) {
+    if (visited.has(start.id)) continue;
+    const comp = [];
+    const q = [start];
+    visited.add(start.id);
+    while (q.length > 0) {
+      const cur = q.shift();
+      comp.push(cur);
+      for (const nid of adj.get(cur.id) ?? []) {
+        if (visited.has(nid)) continue;
+        const nc = bodyCards.find((x) => x.id === nid);
+        if (nc) {
+          visited.add(nid);
+          q.push(nc);
+        }
+      }
+    }
+    rawPods.push(comp);
+  }
+  const blocks = rawPods.map(
+    (pod) => layoutDevicePod(pod, sizes2, doc.wires)
+  );
+  for (const b of zoneBoxes) {
+    blocks.push({ units: [{ kind: "box", id: b.id, rx: 0, ry: 0, w: b.w, h: b.h }], w: b.w, h: b.h });
+  }
+  const cols = blocks.length <= 1 ? 1 : blocks.length <= 4 ? 2 : 3;
+  const POD_GAP_X = 110;
+  const POD_GAP_Y = 100;
+  const colWidths = new Array(cols).fill(0);
+  blocks.forEach((bl, idx) => {
+    const col = idx % cols;
+    colWidths[col] = Math.max(colWidths[col], bl.w);
+  });
+  const colX = [];
+  let accX = 0;
+  for (let c = 0; c < cols; c++) {
+    colX.push(accX);
+    accX += colWidths[c] + POD_GAP_X;
+  }
+  let curY = bodyTop;
+  let maxRight = totalW;
+  for (let rowStart = 0; rowStart < blocks.length; rowStart += cols) {
+    let rowH = 0;
+    for (let c = 0; c < cols && rowStart + c < blocks.length; c++) {
+      const bl = blocks[rowStart + c];
+      const ox = colX[c];
+      for (const u2 of bl.units) {
+        units.push({ ...u2, rx: Math.round(ox + u2.rx), ry: Math.round(curY + u2.ry) });
+      }
+      maxRight = Math.max(maxRight, ox + bl.w);
+      rowH = Math.max(rowH, bl.h);
+    }
+    curY += rowH + POD_GAP_Y;
+  }
+  const finalH = blocks.length > 0 ? curY - POD_GAP_Y : bodyTop;
+  return { units, w: Math.max(totalW, maxRight), h: Math.max(bodyTop, finalH) };
+}
+function applyArchipelagoLayout(doc, spec, askerId, author) {
+  const keptCardIds = /* @__PURE__ */ new Set();
+  if (false) return { keptCardIds };
+  if (!spec || !Array.isArray(spec.zones) || spec.zones.length === 0) return { keptCardIds };
+  const cardById = new Map(doc.cards.map((c) => [c.id, c]));
+  const boxById = new Map(doc.boxes.map((b) => [b.id, b]));
+  for (const b of doc.boxes) {
+    if (!b.locked) recomputeBoxBounds(doc, b.id);
+  }
+  const sizes2 = /* @__PURE__ */ new Map();
+  for (const c of doc.cards) sizes2.set(c.id, estimateVisualCardSize(c));
+  const assignedCards = /* @__PURE__ */ new Set([askerId]);
+  const assignedBoxes = /* @__PURE__ */ new Set();
+  const centerCards = [];
+  for (const cid of spec.center ?? []) {
+    const c = cardById.get(cid);
+    if (!c || c.locked || assignedCards.has(c.id) || c.boxId) continue;
+    assignedCards.add(c.id);
+    keptCardIds.add(c.id);
+    centerCards.push(c);
+  }
+  const usedSlots = /* @__PURE__ */ new Set();
+  if (centerCards.length > 0) usedSlots.add("center");
+  const resolvedZones = [];
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  spec.zones.slice(0, 10).forEach((z, idx) => {
+    const zBoxes = [];
+    for (const bid of z.boxIds ?? []) {
+      const b = boxById.get(bid);
+      if (!b || b.locked || assignedBoxes.has(b.id)) continue;
+      assignedBoxes.add(b.id);
+      zBoxes.push(b);
+      for (const m2 of doc.cards) {
+        if (m2.boxId === b.id) {
+          assignedCards.add(m2.id);
+          keptCardIds.add(m2.id);
+        }
+      }
+    }
+    let header = null;
+    if (z.headerCardId) {
+      const hc = cardById.get(z.headerCardId);
+      if (hc && !hc.locked && !assignedCards.has(hc.id) && !hc.boxId) {
+        header = hc;
+        assignedCards.add(hc.id);
+        keptCardIds.add(hc.id);
+      }
+    }
+    const zCards = [];
+    for (const cid of z.cardIds ?? []) {
+      const c = cardById.get(cid);
+      if (!c || c.locked || assignedCards.has(c.id)) continue;
+      if (c.boxId && boxById.has(c.boxId)) {
+        if (!assignedBoxes.has(c.boxId)) {
+          const b = boxById.get(c.boxId);
+          if (!b.locked) {
+            assignedBoxes.add(b.id);
+            zBoxes.push(b);
+            for (const m2 of doc.cards) {
+              if (m2.boxId === b.id) {
+                assignedCards.add(m2.id);
+                keptCardIds.add(m2.id);
+              }
+            }
+          }
+        }
+        continue;
+      }
+      assignedCards.add(c.id);
+      keptCardIds.add(c.id);
+      zCards.push(c);
+    }
+    if (!header && z.title && z.title.trim() && (zCards.length > 0 || zBoxes.length > 0)) {
+      const cleanTitle = z.title.trim().slice(0, 120);
+      const fill = typeof z.color === "string" && HEX6_RE2.test(z.color) ? z.color.toLowerCase() : PALETTE[idx % PALETTE.length];
+      const estW = Math.min(1160, Math.max(460, Math.round(cleanTitle.length * 32 + 96)));
+      const bannerStyle = { size: 56, weight: "bold", bg: "solid", fill, color: "#ffffff" };
+      const newBanner = {
+        id: `card_${randomUUID().slice(0, 8)}`,
+        x: 0,
+        y: 0,
+        w: estW,
+        h: 112,
+        text: cleanTitle,
+        color: "paper",
+        boxId: null,
+        locked: false,
+        author,
+        adoptedHash: null,
+        status: "idle",
+        lastOutput: null,
+        lastError: null,
+        lastRunAt: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        meta: {
+          sourceStepId: askerId,
+          textStyle: bannerStyle,
+          userResized: true,
+          pinned: true
+        }
+      };
+      doc.cards.push(newBanner);
+      cardById.set(newBanner.id, newBanner);
+      sizes2.set(newBanner.id, { w: estW, h: 112 });
+      assignedCards.add(newBanner.id);
+      keptCardIds.add(newBanner.id);
+      header = newBanner;
+    }
+    if (zCards.length === 0 && zBoxes.length === 0 && !header) return;
+    let slot = z.slot && z.slot in SLOT_COORDS && !usedSlots.has(z.slot) ? z.slot : FALLBACK_SLOT_ORDER.find((s) => !usedSlots.has(s)) ?? "southeast";
+    usedSlots.add(slot);
+    resolvedZones.push({ spec: z, header, cards: zCards, boxes: zBoxes, slot });
+  });
+  const zoneByCardId = /* @__PURE__ */ new Map();
+  for (const rz of resolvedZones) {
+    for (const c of rz.cards) zoneByCardId.set(c.id, rz);
+    if (rz.header) zoneByCardId.set(rz.header.id, rz);
+  }
+  const leftoverBoxes = doc.boxes.filter((b) => !b.locked && !assignedBoxes.has(b.id));
+  for (const lb of leftoverBoxes) {
+    const target = resolvedZones[0];
+    if (target) {
+      target.boxes.push(lb);
+      assignedBoxes.add(lb.id);
+      for (const m2 of doc.cards) if (m2.boxId === lb.id) assignedCards.add(m2.id);
+    }
+  }
+  const leftoverCards = doc.cards.filter((c) => !c.locked && !assignedCards.has(c.id) && !c.boxId);
+  for (const lc of leftoverCards) {
+    let target;
+    for (const w2 of doc.wires) {
+      const otherId = w2.fromId === lc.id ? w2.toId : w2.toId === lc.id ? w2.fromId : null;
+      if (otherId && zoneByCardId.has(otherId)) {
+        target = zoneByCardId.get(otherId);
+        break;
+      }
+    }
+    if (!target && resolvedZones.length > 0) {
+      let bestDist = Infinity;
+      for (const rz of resolvedZones) {
+        if (rz.cards.length === 0) continue;
+        const cx = rz.cards.reduce((s, x) => s + x.x, 0) / rz.cards.length;
+        const cy = rz.cards.reduce((s, x) => s + x.y, 0) / rz.cards.length;
+        const d2 = Math.hypot(lc.x - cx, lc.y - cy);
+        if (d2 < bestDist) {
+          bestDist = d2;
+          target = rz;
+        }
+      }
+    }
+    if (target) {
+      target.cards.push(lc);
+      assignedCards.add(lc.id);
+      keptCardIds.add(lc.id);
+      zoneByCardId.set(lc.id, target);
+    }
+  }
+  const islands = [];
+  if (centerCards.length > 0) {
+    const units = [];
+    if (centerCards.length >= 2 && unitsAreNonOverlapping(centerCards, sizes2)) {
+      const minX = Math.min(...centerCards.map((c) => c.x));
+      const minY = Math.min(...centerCards.map((c) => c.y));
+      for (const c of centerCards) {
+        const s = sizes2.get(c.id);
+        units.push({ kind: "card", id: c.id, rx: Math.round(c.x - minX), ry: Math.round(c.y - minY), w: s.w, h: s.h });
+      }
+    } else {
+      let cx = 0;
+      for (const c of centerCards) {
+        const s = sizes2.get(c.id);
+        units.push({ kind: "card", id: c.id, rx: cx, ry: 0, w: s.w, h: s.h });
+        cx += s.w + 64;
+      }
+    }
+    const asker = cardById.get(askerId);
+    let w2 = Math.max(...units.map((u2) => u2.rx + u2.w));
+    let h2 = Math.max(...units.map((u2) => u2.ry + u2.h));
+    if (asker && !asker.locked && !asker.boxId) {
+      const as = sizes2.get(asker.id);
+      units.push({ kind: "card", id: asker.id, rx: Math.round(Math.max(0, (w2 - as.w) / 2)), ry: h2 + 80, w: as.w, h: as.h });
+      w2 = Math.max(w2, as.w);
+      h2 = h2 + 80 + as.h;
+    }
+    islands.push({ slot: "center", units, w: w2, h: h2 });
+  }
+  for (const rz of resolvedZones) {
+    const laid = layoutZoneInternal(doc, rz.spec, rz.cards, rz.boxes, rz.header, sizes2);
+    islands.push({ slot: rz.slot, units: laid.units, w: laid.w, h: laid.h });
+  }
+  const BOULEVARD_X = 560;
+  const BOULEVARD_Y = 480;
+  const colW = [0, 0, 0];
+  const rowH = [0, 0, 0];
+  const gridCells = /* @__PURE__ */ new Map();
+  for (const isl of islands) {
+    const [col, row] = SLOT_COORDS[isl.slot];
+    const key = `${col},${row}`;
+    const list = gridCells.get(key) ?? [];
+    list.push(isl);
+    gridCells.set(key, list);
+  }
+  for (const [key, list] of gridCells) {
+    const [col, row] = key.split(",").map(Number);
+    const cellW = list.reduce((m2, x) => Math.max(m2, x.w), 0);
+    const cellH = list.reduce((s, x) => s + x.h, 0) + Math.max(0, list.length - 1) * BOULEVARD_Y;
+    colW[col] = Math.max(colW[col], cellW);
+    rowH[row] = Math.max(rowH[row], cellH);
+  }
+  const colStart = [0, 0, 0];
+  const rowStart = [0, 0, 0];
+  for (let c = 1; c < 3; c++) colStart[c] = colStart[c - 1] + (colW[c - 1] > 0 ? colW[c - 1] + BOULEVARD_X : 0);
+  for (let r2 = 1; r2 < 3; r2++) rowStart[r2] = rowStart[r2 - 1] + (rowH[r2 - 1] > 0 ? rowH[r2 - 1] + BOULEVARD_Y : 0);
+  const centerOffsetX = colStart[1] + Math.round(colW[1] / 2);
+  const centerOffsetY = rowStart[1] + Math.round(rowH[1] / 2);
+  for (const [key, list] of gridCells) {
+    const [col, row] = key.split(",").map(Number);
+    let curY = rowStart[row] - centerOffsetY;
+    const totalCellH = list.reduce((s, x) => s + x.h, 0) + Math.max(0, list.length - 1) * BOULEVARD_Y;
+    if (col === 1 && row === 1 && totalCellH < rowH[row]) {
+      curY += Math.round((rowH[row] - totalCellH) / 2);
+    }
+    for (const isl of list) {
+      const cellOriginX = colStart[col] - centerOffsetX + Math.round((colW[col] - isl.w) / 2);
+      for (const u2 of isl.units) {
+        const x = Math.round(cellOriginX + u2.rx);
+        const y = Math.round(curY + u2.ry);
+        if (u2.kind === "box") {
+          moveBoxWithMembers(doc, u2.id, x, y);
+        } else {
+          const card = cardById.get(u2.id);
+          if (card && !card.locked) {
+            card.x = x;
+            card.y = y;
+            card.boxId = null;
+            card.meta = { ...card.meta ?? {}, pinned: true };
+          }
+        }
+      }
+      curY += isl.h + BOULEVARD_Y;
+    }
+  }
+  return { keptCardIds };
+}
+function rebalanceVerticalStripTo2D(doc, askerId) {
+  if (false) return false;
+  if (doc.cards.length < 16) return false;
+  const boxIds = new Set(doc.boxes.map((b) => b.id));
+  const units = [];
+  for (const b of doc.boxes) {
+    units.push({ kind: "box", id: b.id, x: b.x, y: b.y, w: b.w, h: b.h, locked: b.locked });
+  }
+  for (const c of doc.cards) {
+    if (c.id === askerId) continue;
+    if (c.boxId && boxIds.has(c.boxId)) continue;
+    const s = estimateVisualCardSize(c);
+    units.push({ kind: "card", id: c.id, x: c.x, y: c.y, w: s.w, h: s.h, locked: c.locked });
+  }
+  if (units.length < 8 || units.some((u2) => u2.locked)) return false;
+  const minX = Math.min(...units.map((u2) => u2.x));
+  const maxX = Math.max(...units.map((u2) => u2.x + u2.w));
+  const minY = Math.min(...units.map((u2) => u2.y));
+  const maxY = Math.max(...units.map((u2) => u2.y + u2.h));
+  const spanW = maxX - minX;
+  const spanH = maxY - minY;
+  if (spanH <= 5200 || spanW / Math.max(spanH, 1) >= 0.85) return false;
+  const byY = [...units].sort((a, b) => a.y - b.y || a.x - b.x);
+  const bands = [];
+  let cur = [];
+  let curBottom = -Infinity;
+  const flush = () => {
+    if (cur.length === 0) return;
+    const bMinX = Math.min(...cur.map((u2) => u2.x));
+    const bMinY = Math.min(...cur.map((u2) => u2.y));
+    const bMaxX = Math.max(...cur.map((u2) => u2.x + u2.w));
+    const bMaxY = Math.max(...cur.map((u2) => u2.y + u2.h));
+    bands.push({ units: cur, minX: bMinX, minY: bMinY, maxX: bMaxX, maxY: bMaxY, w: bMaxX - bMinX, h: bMaxY - bMinY });
+    cur = [];
+  };
+  for (const u2 of byY) {
+    if (cur.length > 0 && u2.y >= curBottom + 220) {
+      flush();
+      curBottom = -Infinity;
+    }
+    cur.push(u2);
+    curBottom = Math.max(curBottom, u2.y + u2.h);
+  }
+  flush();
+  if (bands.length < 4) return false;
+  const cardById = new Map(doc.cards.map((c) => [c.id, c]));
+  const shiftBand = (band, targetX, targetY) => {
+    const dx = Math.round(targetX - band.minX);
+    const dy = Math.round(targetY - band.minY);
+    for (const u2 of band.units) {
+      if (u2.kind === "box") {
+        moveBoxWithMembers(doc, u2.id, u2.x + dx, u2.y + dy);
+      } else {
+        const c = cardById.get(u2.id);
+        if (c) {
+          c.x += dx;
+          c.y += dy;
+          c.meta = { ...c.meta ?? {}, pinned: true };
+        }
+      }
+    }
+  };
+  const hasCrown = bands[0].units.length <= 4 && bands[0].h < 900;
+  const crown = hasCrown ? bands[0] : null;
+  const rest = hasCrown ? bands.slice(1) : bands;
+  const cols = rest.length >= 5 ? 3 : 2;
+  const BOULEVARD_X = 560;
+  const BOULEVARD_Y = 460;
+  const colW = new Array(cols).fill(0);
+  rest.forEach((b, i) => {
+    const col = i % cols;
+    colW[col] = Math.max(colW[col], b.w);
+  });
+  const totalGridW = colW.reduce((s, w2) => s + w2, 0) + (cols - 1) * BOULEVARD_X;
+  const colX = [];
+  let cx = -Math.round(totalGridW / 2);
+  for (let c = 0; c < cols; c++) {
+    colX.push(cx);
+    cx += colW[c] + BOULEVARD_X;
+  }
+  let startY = 0;
+  if (crown) {
+    shiftBand(crown, -Math.round(crown.w / 2), -crown.h - BOULEVARD_Y);
+  }
+  for (let rowStart = 0; rowStart < rest.length; rowStart += cols) {
+    let rowH = 0;
+    for (let c = 0; c < cols && rowStart + c < rest.length; c++) {
+      const b = rest[rowStart + c];
+      shiftBand(b, colX[c], startY);
+      rowH = Math.max(rowH, b.h);
+    }
+    startY += rowH + BOULEVARD_Y;
+  }
+  return true;
+}
+
 // src/engine/voice-prompt.ts
 var VOICE_PROMPT = [
   "The person is talking to you by live voice: their messages are transcribed speech (expect minor recognition typos and read them charitably), and your text replies are read aloud sentence by sentence.",
@@ -36636,9 +37401,14 @@ ${JSON.stringify(mediaKey(wiredMedia))}` : wiredOnlyText) : sha256(
         let mediaForTurn = [];
         let promptText;
         const fieldToolsNote = isLocalModel ? "" : `[Field Interaction Tools]
-You have live access to this Tinking Field (field: "${job.fieldName}") via the tinking MCP tools (\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`). If \`field-context.md\` exists in your working directory, it holds the complete text, coordinates (x, y, w\xD7h), styles, attachments, and wires of every card on this Field \u2014 read it directly if you need full board details. Whenever the person asks you to add, map, build, arrange, clean up, organize, wire, or attach items or media on the Field, actually do it directly on field "${job.fieldName}". To move, edit, style, unbox, wire, delete clutter, or attach downloaded files to EXISTING cards on THIS Field (works on both local and cloud Fields), emit a <field-ops> JSON block in your reply:
-<field-ops>{"boxes":[{"id":"box_new1","title":"Section","color":"sky"}],"moves":[{"id":"card_xxx","boxId":null,"x":1200,"y":4200,"w":420}],"edits":[{"id":"card_yyy","text":"Updated text","textStyle":{"size":48,"bg":"solid","fill":"#2563eb","color":"#ffffff"},"imageCardMode":"frameless","attach":"downloads/photo.jpg"}],"wires":[{"fromId":"card_a","toId":"card_b","kind":"context","label":"part of"}],"deleteCardIds":["card_dup1"],"deleteBoxIds":["box_old"]}</field-ops>
-And for NEW visual cards, emit Tink blocks right alongside <field-ops> (using \`[layout=vignettes]\` or \`[layout=constellation]\`, display styles \`[size=48 bg=solid fill=#2563eb ink=#ffffff]\`, live web windows \`/browser https://...\` with \`[w=920 h=600]\`, and real downloaded files \`[[attach:downloads/file.stl]]\` / \`[[attach:downloads/photo.jpg]]\`). NEVER overwrite, move, or delete your own running Tink ("${job.cardId}") or untouched human cards. What you place is already on the Field: do not write a narration sticky note explaining what you did.` + (subgraph.scope && subgraph.scope.mode !== "field" ? ` You read only what is shown to you here; \`field_read\` shows the same.` : "");
+You have live access to this Tinking Field (field: "${job.fieldName}") via the tinking MCP tools (\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`). If \`field-context.md\` exists in your working directory, it holds the complete text, coordinates (x, y, w\xD7h), styles, attachments, and wires of every card on this Field \u2014 read it directly if you need full board details. Whenever the person asks you to add, map, build, arrange, clean up, organize, wire, or attach items or media on the Field, actually do it directly on field "${job.fieldName}".
+INFINITE 2D CANVAS RULE (CRITICAL when organizing/cleaning up a Field): NEVER stack 4\u20138 sections linearly top-to-bottom like a vertical Word document! Use BOTH X and Y (\`-X\`, \`+X\`, \`-Y\`, \`+Y\`) to build a balanced widescreen (~1.6:1) 2D Spatial Archipelago around a Central Thesis Plaza. For whole-Field organization, emit an archipelago <field-ops> block:
+<field-ops>{"layout":"archipelago","center":["card_thesis1","card_thesis2"],"zones":[{"title":"SECTION A","color":"#1d4ed8","slot":"northwest","topology":"pods","headerCardId":"existing_banner_id","cardIds":["card_1","card_2"]},{"title":"PROJECT HERO","color":"#0284c7","slot":"north","topology":"preserve","cardIds":["card_hero","card_stl1"],"boxIds":["box_plan"]}],"deleteCardIds":["card_dup1"],"deleteBoxIds":["box_old"]}</field-ops>
+- Valid compass slots: "northwest", "north", "northeast", "west", "east", "southwest", "south", "southeast". Each island gets wide negative-space boulevards automatically and compact 2x2 device pods.
+- Valid topologies: "preserve" (keeps human-arranged radial .STL/photo constellations intact \u2014 ALWAYS use this for human exploded-view hubs!), "constellation" (radial exploded-view arc around heroCardId), "pods" (auto-groups wired blurb+photo+STL+/browser/PDF device pods into a compact 2x2 quad).
+- Reuse existing section banner cards via "headerCardId" (do NOT duplicate banners). Include every card ID on the Field in either "center", a zone's "cardIds"/"headerCardId", or "deleteCardIds".
+- You can also use moves/edits/wires in <field-ops>: {"boxes":[...],"moves":[{"id":"card_xxx","boxId":null,"x":1200,"y":400}],"edits":[{"id":"card_yyy","text":"...","textStyle":{"size":48,"bg":"solid","fill":"#2563eb","color":"#ffffff"},"attach":"downloads/photo.jpg"}],"wires":[{"fromId":"card_a","toId":"card_b","kind":"context","label":"part of"}]}.
+And for NEW visual cards, emit Tink blocks right alongside <field-ops> (using \`[layout=vignettes]\` or \`[layout=constellation]\`, display styles \`[size=48 bg=solid fill=#2563eb ink=#ffffff]\`, live web windows \`/browser https://...\` with \`[w=920 h=600]\`, and real downloaded files \`[[attach:downloads/file.stl]]\` / \`[[attach:downloads/photo.jpg]]\`). NEVER overwrite or delete your own running Tink ("${job.cardId}"). What you place is already on the Field: do not write a narration sticky note explaining what you did.` + (subgraph.scope && subgraph.scope.mode !== "field" ? ` You read only what is shown to you here; \`field_read\` shows the same.` : "");
         if (isChat) {
           const msgs = card.meta?.chatMessages ?? [];
           const lastUser = lastUserMessage(msgs);
@@ -37176,6 +37946,7 @@ ${prepared.section}`;
           } catch {
           }
           let wantTidy = null;
+          let didFullReorg = false;
           if (fieldOpsRaw && this.allowExplicitMode) {
             try {
               const fops = JSON.parse(fieldOpsRaw);
@@ -37287,6 +38058,7 @@ ${target.text}`.trim();
                 target.updatedAt = finishedAt;
               };
               if (Array.isArray(fops.moves)) {
+                if (fops.moves.length >= 10) didFullReorg = true;
                 for (const mv of fops.moves.slice(0, 100)) {
                   if (mv && typeof mv.id === "string" && mv.id !== job.cardId) applyCardOp(mv);
                 }
@@ -37373,6 +38145,19 @@ ${target.text}`.trim();
                 b.w = Math.round(maxR - b.x);
                 b.h = Math.round(maxB - b.y);
               }
+              if (Array.isArray(fops.zones) && fops.zones.length > 0) {
+                didFullReorg = true;
+                const archRes = applyArchipelagoLayout(
+                  doc,
+                  { center: Array.isArray(fops.center) ? fops.center : void 0, zones: fops.zones },
+                  job.cardId,
+                  agentAuthor
+                );
+                for (const kid of archRes.keptCardIds) {
+                  keepCardIds.add(kid);
+                  preShownIds.add(kid);
+                }
+              }
               if (fops.tidy === true || fops.tidy === "relayout") wantTidy = "relayout";
               else if (fops.tidy === "deoverlap") wantTidy = "deoverlap";
             } catch {
@@ -37421,6 +38206,9 @@ ${target.text}`.trim();
             }
           }
           this.lastFinished.set(`${job.fieldName}:${job.cardId}`, JSON.parse(JSON.stringify(card)));
+          if (didFullReorg) {
+            rebalanceVerticalStripTo2D(doc, job.cardId);
+          }
           resolveFieldOverlaps(doc);
           this.store.save(doc, false);
           if (wantTidy) {
@@ -53100,9 +53888,10 @@ async function runTink(dataDir, field, doc, tinkId, shellInput, {
           /\[\[file:assets\/([^\]]+)\]\]/g,
           (_m, aid) => IMG_EXT_RE2.test(aid) ? `[Image: .field/assets/${aid}]` : `[Attachment: .field/assets/${aid}]`
         );
+        const vis = estimateVisualCardSize(c);
         const metaBits = [
           `pos=(${Math.round(c.x)}, ${Math.round(c.y)})`,
-          `size=${Math.round(c.w)}x${Math.round(c.h)}`,
+          `size=${Math.round(vis.w)}x${Math.round(vis.h)}`,
           `author=${c.author}`
         ];
         if (c.boxId) metaBits.push(`box=${c.boxId}`);

@@ -38,6 +38,7 @@ import { computeCardTrust } from "../engine/hash.js";
 import { isTriggerDue } from "../engine/trigger.js";
 import { answerOps, safeDrawing, takeDrawings } from "../engine/answer.js";
 import { analyzeBoardDna } from "../engine/board-dna.js";
+import { estimateVisualCardSize } from "../engine/spatial.js";
 import { sha256 } from "../engine/hash.js";
 import { decideRun, FIELD_ID_RE, fieldKey, RUNNER_HARNESSES, shellInputOf, textBase, trustShown, type RunnerKind, type RunnerPendingInfo, type RunnerTrust, type RunnerYesList } from "../engine/runner-gate.js";
 import { getHarnessAdapter, getHarnessCatalog, resolveSafeWorkspaceCwd, type HarnessToolEvent } from "../engine/harnesses.js";
@@ -1100,9 +1101,10 @@ export async function runTink(
         const cleanText = c.text.replace(/\[\[file:assets\/([^\]]+)\]\]/g, (_m, aid: string) =>
           IMG_EXT_RE.test(aid) ? `[Image: .field/assets/${aid}]` : `[Attachment: .field/assets/${aid}]`,
         );
+        const vis = estimateVisualCardSize(c);
         const metaBits: string[] = [
           `pos=(${Math.round(c.x)}, ${Math.round(c.y)})`,
-          `size=${Math.round(c.w)}x${Math.round(c.h)}`,
+          `size=${Math.round(vis.w)}x${Math.round(vis.h)}`,
           `author=${c.author}`,
         ];
         if (c.boxId) metaBits.push(`box=${c.boxId}`);

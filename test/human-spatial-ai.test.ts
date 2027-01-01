@@ -4,8 +4,9 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { analyzeBoardDna } from "../src/engine/board-dna.js";
+import { applyArchipelagoLayout, rebalanceVerticalStripTo2D } from "../src/engine/archipelago.js";
 import { answerOps } from "../src/engine/answer.js";
-import { compileSubgraph, ingestLocalAgentFiles } from "../src/engine/index.js";
+import { compileSubgraph, estimateVisualCardSize, ingestLocalAgentFiles } from "../src/engine/index.js";
 import { addsOf, trustedCopy } from "../src/cli/runner.js";
 import { storeAssetBuffer } from "../src/engine/media.js";
 import type { AttachmentItem, Box, Card, FieldDocument, Wire } from "../src/types.js";
@@ -197,10 +198,11 @@ describe("Human Spatial AI — Pointing Wire Scope & Board DNA", () => {
     assert.match(dna, /size=92/);
     assert.match(dna, /c_photo/);
     assert.match(dna, /box_1 "Devices"/);
-    assert.match(dna, /Open canvas anchors/);
-    assert.match(dna, /1\. Right gallery:/);
-    assert.match(dna, /2\. Below board:/);
-    assert.match(dna, /3\. Left gallery:/);
+    assert.match(dna, /Current canvas footprint:/);
+    assert.match(dna, /Open 2D canvas anchors/);
+    assert.match(dna, /1\. East Wing:/);
+    assert.match(dna, /2\. West Wing:/);
+    assert.match(dna, /3\. North-East Gallery:/);
   });
 });
 
@@ -333,6 +335,123 @@ describe("Human Spatial AI — answerOps Layouts, Typography, Media & Box-Hijack
     assert.ok(ops);
     const banner = ops.cards![0]!;
     assert.ok((banner.y ?? 0) < rowCard.y, `banner y=${banner.y} must stay ABOVE row card y=${rowCard.y}`);
+  });
+
+  it("parses same-line `[size=56 ...] @ x,y` without leaking `@ x,y` onto card text", () => {
+    const asker = makeCard("c_ask", "/agy clean up", { x: -128, y: 4511 });
+    const doc = makeDoc([asker]);
+    const reply = [
+      "[size=56 weight=bold bg=solid fill=#0284c7 ink=#ffffff w=1160] @ 128,-5831",
+      "PROJECT FREEAIR · OPEN-SOURCE NEBULIZER",
+    ].join("\n");
+
+    const ops = answerOps(doc, asker, reply, "agent:antigravity");
+    assert.ok(ops);
+    assert.equal(ops.cards?.length, 1);
+    const banner = ops.cards![0]!;
+    assert.equal(banner.text, "PROJECT FREEAIR · OPEN-SOURCE NEBULIZER");
+    assert.equal(banner.x, 0, "asker.x (-128) + 128 = 0");
+    assert.equal(banner.y, -1320, "asker.y (4511) - 5831 = -1320");
+    assert.equal(banner.w, 1160);
+    assert.equal(banner.meta?.textStyle?.fill, "#0284c7");
+  });
+});
+
+describe("Human Spatial AI — 2D Spatial Archipelago & Vertical Strip Rebalancer", () => {
+  it("applyArchipelagoLayout builds a widescreen 2D compass landscape and preserves human radial constellations", () => {
+    const thesis = makeCard("c_thesis", "AI + Open Source Medical", { x: 0, y: 0, w: 1200, h: 180 });
+    const asker = makeCard("c_ask", "/agy clean up", { x: -100, y: 4000 });
+    // Human radial constellation (hero + 3 radial STLs with custom offsets)
+    const hero = makeCard("c_neb", "Nebulizer Hero", { x: 500, y: 200, w: 480, h: 520 });
+    const stl1 = makeCard("c_stl1", "[[file:assets/1111111111-a.stl]]", { x: 100, y: 800, w: 280, h: 240 });
+    const stl2 = makeCard("c_stl2", "[[file:assets/2222222222-b.stl]]", { x: 500, y: 860, w: 280, h: 240 });
+    const stl3 = makeCard("c_stl3", "[[file:assets/3333333333-c.stl]]", { x: 900, y: 780, w: 280, h: 240 });
+    const origDx1 = stl1.x - hero.x;
+    const origDy1 = stl1.y - hero.y;
+    const origDx3 = stl3.x - hero.x;
+    const origDy3 = stl3.y - hero.y;
+
+    // 6 thematic zones with 3 cards each
+    const cards: Card[] = [thesis, asker, hero, stl1, stl2, stl3];
+    const wires: Wire[] = [
+      makeWire("w1", stl1.id, hero.id, "context"),
+      makeWire("w2", stl2.id, hero.id, "context"),
+      makeWire("w3", stl3.id, hero.id, "context"),
+    ];
+    const slots = ["northwest", "northeast", "west", "east", "southwest", "southeast"] as const;
+    const zones = [
+      { title: "PROJECT FREEAIR", color: "#0284c7", slot: "north" as const, topology: "preserve" as const, cardIds: [hero.id, stl1.id, stl2.id, stl3.id] },
+      ...slots.map((slot, idx) => {
+        const ids: string[] = [];
+        for (let k = 0; k < 4; k++) {
+          const id = `c_z${idx}_${k}`;
+          ids.push(id);
+          cards.push(makeCard(id, k % 2 === 0 ? `Device ${idx}-${k}` : `/browser https://example${idx}${k}.org`, { x: 0, y: idx * 1500 + k * 200, w: k % 2 === 0 ? 460 : 920, h: k % 2 === 0 ? 140 : 580, author: "agent:ai" }));
+          if (k % 2 === 1) wires.push(makeWire(`wz_${idx}_${k}`, id, `c_z${idx}_${k - 1}`, "context"));
+        }
+        return { title: `ZONE ${idx + 1}`, color: "#1d4ed8", slot, topology: "pods" as const, cardIds: ids };
+      }),
+    ];
+
+    const doc = makeDoc(cards, [], wires);
+    applyArchipelagoLayout(doc, { center: [thesis.id], zones }, asker.id, "agent:antigravity");
+
+    // 1. Human radial constellation offsets preserved verbatim!
+    assert.equal(stl1.x - hero.x, origDx1, "preserved STL1 dx");
+    assert.equal(stl1.y - hero.y, origDy1, "preserved STL1 dy");
+    assert.equal(stl3.x - hero.x, origDx3, "preserved STL3 dx");
+    assert.equal(stl3.y - hero.y, origDy3, "preserved STL3 dy");
+
+    // 2. Overall 2D aspect ratio is widescreen (not a vertical strip!)
+    const xs = doc.cards.map((c) => c.x);
+    const rxs = doc.cards.map((c) => c.x + estimateVisualCardSize(c).w);
+    const ys = doc.cards.map((c) => c.y);
+    const bys = doc.cards.map((c) => c.y + estimateVisualCardSize(c).h);
+    const spanW = Math.max(...rxs) - Math.min(...xs);
+    const spanH = Math.max(...bys) - Math.min(...ys);
+    const aspect = spanW / spanH;
+    assert.ok(aspect >= 1.1, `expected widescreen 2D archipelago aspect >= 1.1, got ${aspect.toFixed(2)} (${spanW}x${spanH})`);
+
+    // 3. Zero overlaps among placed cards
+    for (let i = 0; i < doc.cards.length; i++) {
+      const a = doc.cards[i]!;
+      const sa = estimateVisualCardSize(a);
+      for (let j = i + 1; j < doc.cards.length; j++) {
+        const b = doc.cards[j]!;
+        const sb = estimateVisualCardSize(b);
+        const ox = Math.min(a.x + sa.w, b.x + sb.w) - Math.max(a.x, b.x);
+        const oy = Math.min(a.y + sa.h, b.y + sb.h) - Math.max(a.y, b.y);
+        assert.ok(!(ox > 4 && oy > 4), `cards ${a.id} and ${b.id} overlap by ${ox}x${oy}`);
+      }
+    }
+  });
+
+  it("rebalanceVerticalStripTo2D folds a tall 7-band 1D vertical tower into a balanced 2D widescreen grid", () => {
+    const cards: Card[] = [makeCard("c_crown", "Main Thesis", { x: 0, y: -2000, w: 1200, h: 200 })];
+    for (let b = 0; b < 6; b++) {
+      const baseY = b * 1800;
+      cards.push(
+        makeCard(`b${b}_h`, `SECTION ${b}`, { x: 0, y: baseY, w: 900, h: 100 }),
+        makeCard(`b${b}_c1`, `Card ${b}-1`, { x: 0, y: baseY + 180, w: 900, h: 580 }),
+        makeCard(`b${b}_c2`, `Card ${b}-2`, { x: 1000, y: baseY + 180, w: 900, h: 580 }),
+      );
+    }
+    const doc = makeDoc(cards);
+    const changed = rebalanceVerticalStripTo2D(doc);
+    assert.equal(changed, true);
+
+    const xs = doc.cards.map((c) => c.x);
+    const rxs = doc.cards.map((c) => c.x + estimateVisualCardSize(c).w);
+    const ys = doc.cards.map((c) => c.y);
+    const bys = doc.cards.map((c) => c.y + estimateVisualCardSize(c).h);
+    const spanW = Math.max(...rxs) - Math.min(...xs);
+    const spanH = Math.max(...bys) - Math.min(...ys);
+    assert.ok(spanW / spanH >= 1.15, `expected widescreen after rebalance, got ${(spanW / spanH).toFixed(2)} (${spanW}x${spanH})`);
+    // Verify internal band relative offset kept intact
+    const h3 = doc.cards.find((c) => c.id === "b3_h")!;
+    const c32 = doc.cards.find((c) => c.id === "b3_c2")!;
+    assert.equal(c32.x - h3.x, 1000);
+    assert.equal(c32.y - h3.y, 180);
   });
 });
 
