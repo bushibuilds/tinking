@@ -515,7 +515,7 @@ export function answerOps(
   shown?: ReadonlySet<string>,
   pictures: readonly AttachmentItem[] = [],
   ratios: Readonly<Record<string, number>> = {},
-  opts?: { dissolve?: boolean; extraAttachments?: ReadonlyMap<string, AttachmentItem> },
+  opts?: { dissolve?: boolean; extraAttachments?: ReadonlyMap<string, AttachmentItem>; keepCardIds?: ReadonlySet<string> },
 ): BatchOps | null {
   if (__SITE__) return null;
   // Lines reach only the Tinks it was shown (all of them when the caller does not say), so they stay within what it reads.
@@ -572,7 +572,10 @@ export function answerOps(
       (!c.meta?.sourceStepId && c.author !== "user" && sourcePrompt && c.meta?.sourcePrompt === sourcePrompt),
   );
   const made = all.filter((c) => (c.meta?.sourceTurn ?? turn) === turn);
-  const theirs = (c: Card) => c.author === "user" || doc.wires.some((w) => w.author === "user" && w.fromId !== asker.id && (w.fromId === c.id || w.toId === c.id));
+  const theirs = (c: Card) =>
+    c.author === "user" ||
+    Boolean(opts?.keepCardIds?.has(c.id)) ||
+    doc.wires.some((w) => w.author === "user" && w.fromId !== asker.id && (w.fromId === c.id || w.toId === c.id));
   const gone = made.filter((c) => !theirs(c));
   const goneIds = new Set(gone.map((c) => c.id));
   const emptied = doc.boxes.filter((b) => b.author !== "user" && b.id !== asker.boxId && doc.cards.some((c) => c.boxId === b.id) && doc.cards.every((c) => c.boxId !== b.id || goneIds.has(c.id)));

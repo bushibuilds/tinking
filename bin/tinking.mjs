@@ -27482,7 +27482,7 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {},
     (c) => c.meta?.sourceStepId === asker.id || !c.meta?.sourceStepId && c.author !== "user" && sourcePrompt && c.meta?.sourcePrompt === sourcePrompt
   );
   const made = all.filter((c) => (c.meta?.sourceTurn ?? turn) === turn);
-  const theirs = (c) => c.author === "user" || doc.wires.some((w2) => w2.author === "user" && w2.fromId !== asker.id && (w2.fromId === c.id || w2.toId === c.id));
+  const theirs = (c) => c.author === "user" || Boolean(opts?.keepCardIds?.has(c.id)) || doc.wires.some((w2) => w2.author === "user" && w2.fromId !== asker.id && (w2.fromId === c.id || w2.toId === c.id));
   const gone = made.filter((c) => !theirs(c));
   const goneIds = new Set(gone.map((c) => c.id));
   const emptied = doc.boxes.filter((b) => b.author !== "user" && b.id !== asker.boxId && doc.cards.some((c) => c.boxId === b.id) && doc.cards.every((c) => c.boxId !== b.id || goneIds.has(c.id)));
@@ -31064,11 +31064,13 @@ ${chatOutput}` : source.text;
         }
       }
     }
-    if (extraDirectFromIds.length > 0) {
-      scopeMode = "wired";
-    } else if (doc.cards.length > 1 && /\b(?:lay\s+(?:these|them|this|it|all|everything)\s+out|re-?layout|re-?organize|organize\s+(?:these|them|this|the\s+(?:board|field|thought)|everything)|clean\s+up|tidy\s+(?:up|this|the)|arrange\s+(?:these|them|this)|group\s+(?:these|them)|sort\s+(?:these|them))\b/i.test(
+    const isDeicticBoardPrompt = doc.cards.length > 1 && /\b(?:lay\s+(?:these|them|this|it|all|everything)\s+out|re-?layout|re-?organize|organize\s+(?:these|them|this|the\s+(?:board|field|thought)|everything)|clean\s+up|tidy\s+(?:up|this|the)|arrange\s+(?:these|them|this)|group\s+(?:these|them)|sort\s+(?:these|them))\b/i.test(
       activeTurn
-    )) {
+    );
+    const pointedIntoBox = extraDirectFromIds.some((id) => boxIdSet.has(id));
+    if (extraDirectFromIds.length > 0) {
+      scopeMode = !pointedIntoBox && isDeicticBoardPrompt ? "field" : "wired";
+    } else if (isDeicticBoardPrompt) {
       scopeMode = "field";
     }
   }
@@ -32945,7 +32947,8 @@ var FieldStore = class {
     const dissolve = overrideOutput === void 0 && shouldDissolveAi(doc, asker);
     const ops = answerOps(doc, asker, reply, author, shown, pictures, ratios, {
       dissolve,
-      ...extra?.attachments ? { extraAttachments: extra.attachments } : {}
+      ...extra?.attachments ? { extraAttachments: extra.attachments } : {},
+      ...extra?.keepCardIds ? { keepCardIds: extra.keepCardIds } : {}
     });
     if (!ops) return;
     const hadWire = new Set(doc.wires.map((w2) => w2.id));
@@ -37165,6 +37168,7 @@ ${prepared.section}`;
           });
           const preCardIds = new Set(doc.cards.map((c) => c.id));
           const preShownIds = /* @__PURE__ */ new Set();
+          const keepCardIds = /* @__PURE__ */ new Set();
           try {
             const preSaw = compileSubgraph(doc, card.id, void 0);
             for (const e of preSaw.trustedContext) preShownIds.add(e.sourceId);
@@ -37217,6 +37221,7 @@ ${prepared.section}`;
               const applyCardOp = (op) => {
                 if (!op || typeof op.id !== "string" || op.id === job.cardId) return;
                 preShownIds.add(op.id);
+                keepCardIds.add(op.id);
                 const target = cardById.get(op.id);
                 if (!target || target.locked) return;
                 if (target.boxId) touchedBoxIds.add(target.boxId);
@@ -37389,7 +37394,8 @@ ${target.text}`.trim();
               this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, void 0, {
                 attachments: ingested.attachments,
                 ratios: ingested.ratios,
-                ...preShownIds.size > 0 ? { shown: preShownIds } : {}
+                ...preShownIds.size > 0 ? { shown: preShownIds } : {},
+                ...keepCardIds.size > 0 ? { keepCardIds } : {}
               });
             }
           } else if (chatTinksBlock) {
@@ -37397,7 +37403,8 @@ ${target.text}`.trim();
             this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, ingested.text, {
               attachments: ingested.attachments,
               ratios: ingested.ratios,
-              ...preShownIds.size > 0 ? { shown: preShownIds } : {}
+              ...preShownIds.size > 0 ? { shown: preShownIds } : {},
+              ...keepCardIds.size > 0 ? { keepCardIds } : {}
             });
           }
           if (preCardIds.size > 1) {
@@ -53075,6 +53082,7 @@ async function runTink(dataDir, field, doc, tinkId, shellInput, {
     const grouped = /* @__PURE__ */ new Map();
     for (const c of copy.cards) {
       if (c.id === tinkId || c.id.startsWith("card_linked_")) continue;
+      if (c.meta?.sourceStepId === tinkId && c.author !== "user") continue;
       const key = c.boxId && boxMap.has(c.boxId) ? `${boxMap.get(c.boxId)} [${c.boxId}]` : "(Ungrouped)";
       const list = grouped.get(key) ?? [];
       list.push(c);

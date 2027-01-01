@@ -1085,6 +1085,7 @@ export async function runTink(
     const grouped = new Map<string, Card[]>();
     for (const c of copy.cards) {
       if (c.id === tinkId || c.id.startsWith("card_linked_")) continue;
+      if (c.meta?.sourceStepId === tinkId && c.author !== "user") continue;
       const key = c.boxId && boxMap.has(c.boxId) ? `${boxMap.get(c.boxId)!} [${c.boxId}]` : "(Ungrouped)";
       const list = grouped.get(key) ?? [];
       list.push(c);

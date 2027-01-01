@@ -1390,6 +1390,7 @@ export class DispatchSupervisor {
           // Capture the set of card IDs the model actually saw BEFORE <field-ops> deletes/unboxes containers,
           // so `<- card_xxx` / `-> card_xxx` wires from newly generated cards always resolve instead of leaking as text.
           const preShownIds = new Set<string>();
+          const keepCardIds = new Set<string>();
           try {
             const preSaw = compileSubgraph(doc, card.id, undefined);
             for (const e of preSaw.trustedContext) preShownIds.add(e.sourceId);
@@ -1477,6 +1478,7 @@ export class DispatchSupervisor {
               const applyCardOp = (op: NonNullable<typeof fops.moves>[number]) => {
                 if (!op || typeof op.id !== "string" || op.id === job.cardId) return;
                 preShownIds.add(op.id);
+                keepCardIds.add(op.id);
                 const target = cardById.get(op.id);
                 if (!target || target.locked) return;
                 if (target.boxId) touchedBoxIds.add(target.boxId);
@@ -1642,6 +1644,7 @@ export class DispatchSupervisor {
                 attachments: ingested.attachments,
                 ratios: ingested.ratios,
                 ...(preShownIds.size > 0 ? { shown: preShownIds } : {}),
+                ...(keepCardIds.size > 0 ? { keepCardIds } : {}),
               });
             }
           } else if (chatTinksBlock) {
@@ -1650,6 +1653,7 @@ export class DispatchSupervisor {
               attachments: ingested.attachments,
               ratios: ingested.ratios,
               ...(preShownIds.size > 0 ? { shown: preShownIds } : {}),
+              ...(keepCardIds.size > 0 ? { keepCardIds } : {}),
             });
           }
           // Smart local placement: ONLY for a single unplaced unboxed sticky note wired to an existing card

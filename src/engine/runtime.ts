@@ -2416,14 +2416,15 @@ export function compileSubgraph(
         }
       }
     }
-    if (extraDirectFromIds.length > 0) {
-      scopeMode = "wired";
-    } else if (
+    const isDeicticBoardPrompt =
       doc.cards.length > 1 &&
       /\b(?:lay\s+(?:these|them|this|it|all|everything)\s+out|re-?layout|re-?organize|organize\s+(?:these|them|this|the\s+(?:board|field|thought)|everything)|clean\s+up|tidy\s+(?:up|this|the)|arrange\s+(?:these|them|this)|group\s+(?:these|them)|sort\s+(?:these|them))\b/i.test(
         activeTurn,
-      )
-    ) {
+      );
+    const pointedIntoBox = extraDirectFromIds.some((id) => boxIdSet.has(id));
+    if (extraDirectFromIds.length > 0) {
+      scopeMode = !pointedIntoBox && isDeicticBoardPrompt ? "field" : "wired";
+    } else if (isDeicticBoardPrompt) {
       scopeMode = "field";
     }
   }
@@ -4708,6 +4709,7 @@ export class FieldStore {
       attachments?: ReadonlyMap<string, AttachmentItem>;
       ratios?: Readonly<Record<string, number>>;
       shown?: ReadonlySet<string>;
+      keepCardIds?: ReadonlySet<string>;
     },
   ): void {
     const rawOut = overrideOutput !== undefined ? overrideOutput : asker.lastOutput;
@@ -4743,6 +4745,7 @@ export class FieldStore {
     const ops = answerOps(doc, asker, reply, author, shown, pictures, ratios, {
       dissolve,
       ...(extra?.attachments ? { extraAttachments: extra.attachments } : {}),
+      ...(extra?.keepCardIds ? { keepCardIds: extra.keepCardIds } : {}),
     });
     if (!ops) return;
     const hadWire = new Set(doc.wires.map((w) => w.id));
