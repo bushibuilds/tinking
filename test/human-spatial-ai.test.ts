@@ -612,10 +612,12 @@ describe("Human Spatial AI — Local File Ingestion & Cloud Runner Sync", () => 
 
     // Reused narrow 900px banner that previously wrapped onto 2 lines
     const narrowBanner = makeCard("c_banner", "RESPIRATORY & NEONATAL CARE", { x: 0, y: 1000, w: 900, h: 98, author: "agent:ai", meta: { textStyle: { size: 56, weight: "bold", bg: "solid", fill: "#0f766e", color: "#ffffff" } } });
+    // Stale unassigned AI banner from a prior run that should be pruned instead of duplicated inside an island
+    const staleAiBanner = makeCard("c_stale_banner", "OLD DUPLICATE SECTION", { x: 0, y: 1800, w: 900, h: 98, author: "agent:ai", meta: { textStyle: { size: 56, weight: "bold", bg: "solid", fill: "#7c3aed", color: "#ffffff" } } });
     const respNote = makeCard("c_rnote", "**Open emergency ventilators**", { x: 0, y: 1200, w: 460, h: 120, author: "agent:ai" });
 
     const doc = makeDoc(
-      [thesis, asker, hub, s1, s2, s3, gliaPill, gliaPhoto, gliaAi, gliaStl1, gliaStl2, narrowBanner, respNote],
+      [thesis, asker, hub, s1, s2, s3, gliaPill, gliaPhoto, gliaAi, gliaStl1, gliaStl2, narrowBanner, staleAiBanner, respNote],
       [],
       [
         makeWire("w1", s1.id, hub.id, "context"),
@@ -658,5 +660,9 @@ describe("Human Spatial AI — Local File Ingestion & Cloud Runner Sync", () => 
     // 4. Giant display center thesis card unclipped
     assert.ok(thesis.h > 523, `giant display thesis h should expand beyond clipped 523, got h=${thesis.h}`);
     assert.equal(thesis.meta?.userResizedH, undefined, "userResizedH cleared on expanded display thesis");
+
+    // 5. Stale unassigned AI solid banner pruned cleanly, while user solid cards stay intact
+    assert.equal(doc.cards.some((c) => c.id === staleAiBanner.id), false, "stale duplicate AI banner pruned");
+    assert.equal(doc.cards.some((c) => c.id === gliaPill.id), true, "user-authored solid pill never pruned");
   });
 });

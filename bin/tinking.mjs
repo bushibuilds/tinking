@@ -36705,7 +36705,21 @@ function applyArchipelagoLayout(doc, spec, askerId, author) {
       for (const m2 of doc.cards) if (m2.boxId === lb.id) assignedCards.add(m2.id);
     }
   }
-  const leftoverCards = doc.cards.filter((c) => !c.locked && !assignedCards.has(c.id) && !c.boxId);
+  const hasZoneHeaders = resolvedZones.some((rz) => rz.header !== null);
+  const staleBannerIds = /* @__PURE__ */ new Set();
+  const leftoverCards = doc.cards.filter((c) => {
+    if (c.locked || assignedCards.has(c.id) || c.boxId) return false;
+    if (hasZoneHeaders && c.author !== "user" && c.meta?.textStyle?.bg === "solid" && (c.meta?.textStyle?.size ?? 0) >= 36 && !c.meta?.attachments?.length && c.text.trim().length <= 100) {
+      staleBannerIds.add(c.id);
+      return false;
+    }
+    return true;
+  });
+  if (staleBannerIds.size > 0) {
+    doc.cards = doc.cards.filter((c) => !staleBannerIds.has(c.id));
+    doc.wires = doc.wires.filter((w2) => !staleBannerIds.has(w2.fromId) && !staleBannerIds.has(w2.toId));
+    for (const id of staleBannerIds) cardById.delete(id);
+  }
   for (const lc of leftoverCards) {
     let target;
     for (const w2 of doc.wires) {

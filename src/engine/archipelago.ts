@@ -793,7 +793,28 @@ export function applyArchipelagoLayout(
       for (const m of doc.cards) if (m.boxId === lb.id) assignedCards.add(m.id);
     }
   }
-  const leftoverCards = doc.cards.filter((c) => !c.locked && !assignedCards.has(c.id) && !c.boxId);
+  const hasZoneHeaders = resolvedZones.some((rz) => rz.header !== null);
+  const staleBannerIds = new Set<string>();
+  const leftoverCards = doc.cards.filter((c) => {
+    if (c.locked || assignedCards.has(c.id) || c.boxId) return false;
+    if (
+      hasZoneHeaders &&
+      c.author !== "user" &&
+      c.meta?.textStyle?.bg === "solid" &&
+      (c.meta?.textStyle?.size ?? 0) >= 36 &&
+      !(c.meta?.attachments?.length) &&
+      c.text.trim().length <= 100
+    ) {
+      staleBannerIds.add(c.id);
+      return false;
+    }
+    return true;
+  });
+  if (staleBannerIds.size > 0) {
+    doc.cards = doc.cards.filter((c) => !staleBannerIds.has(c.id));
+    doc.wires = doc.wires.filter((w) => !staleBannerIds.has(w.fromId) && !staleBannerIds.has(w.toId));
+    for (const id of staleBannerIds) cardById.delete(id);
+  }
   for (const lc of leftoverCards) {
     // Prefer a zone this card is wired to
     let target: ResolvedZone | undefined;
