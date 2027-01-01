@@ -564,54 +564,65 @@ function extractReaderFromHtml(
 
   const cleaned = html
     .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|svg|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
+    .replace(/<(script|style|svg|noscript|template|nav|header|footer|aside|dialog)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
+  const mainMatch = /<main\b[^>]*>([\s\S]*?)<\/main>/i.exec(cleaned) || /<article\b[^>]*>([\s\S]*?)<\/article>/i.exec(cleaned);
+  const primary = mainMatch && stripTagsClean(mainMatch[1]!).length >= 160 ? mainMatch[1]! : cleaned;
 
-  const headings: string[] = [];
-  const seenH = new Set<string>();
-  const hRe = /<h[1-3]\b[^>]*>([\s\S]{1,800}?)<\/h[1-3]>/gi;
-  let hm: RegExpExecArray | null;
-  while ((hm = hRe.exec(cleaned)) !== null && headings.length < 10) {
-    const t = stripTagsClean(hm[1]!).slice(0, 140);
-    if (t.length >= 3 && !seenH.has(t)) {
-      seenH.add(t);
-      headings.push(t);
+  const scanSection = (src: string) => {
+    const headings: string[] = [];
+    const seenH = new Set<string>();
+    const hRe = /<h[1-3]\b[^>]*>([\s\S]{1,800}?)<\/h[1-3]>/gi;
+    let hm: RegExpExecArray | null;
+    while ((hm = hRe.exec(src)) !== null && headings.length < 10) {
+      const t = stripTagsClean(hm[1]!).slice(0, 140);
+      if (t.length >= 3 && !seenH.has(t)) {
+        seenH.add(t);
+        headings.push(t);
+      }
     }
-  }
 
-  const paragraphs: string[] = [];
-  const seenP = new Set<string>();
-  let totalChars = 0;
-  const pRe = /<(?:p|li|blockquote)\b[^>]*>([\s\S]{1,2000}?)<\/(?:p|li|blockquote)>/gi;
-  let pm: RegExpExecArray | null;
-  while ((pm = pRe.exec(cleaned)) !== null && paragraphs.length < 14 && totalChars < 4000) {
-    const t = stripTagsClean(pm[1]!).slice(0, 420);
-    if (t.length >= 28 && !seenP.has(t)) {
-      seenP.add(t);
-      paragraphs.push(t);
-      totalChars += t.length;
+    const paragraphs: string[] = [];
+    const seenP = new Set<string>();
+    let totalChars = 0;
+    const pRe = /<(?:p|li|blockquote)\b[^>]*>([\s\S]{1,2000}?)<\/(?:p|li|blockquote)>/gi;
+    let pm: RegExpExecArray | null;
+    while ((pm = pRe.exec(src)) !== null && paragraphs.length < 14 && totalChars < 4000) {
+      const t = stripTagsClean(pm[1]!).slice(0, 420);
+      if (t.length >= 28 && !seenP.has(t)) {
+        seenP.add(t);
+        paragraphs.push(t);
+        totalChars += t.length;
+      }
     }
-  }
 
-  const links: Array<{ label: string; url: string }> = [];
-  const seenL = new Set<string>();
-  const baseNoHash = finalUrl.split("#")[0];
-  const aRe = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]{1,600})"|'([^']{1,600})')[^>]*>([\s\S]{1,400}?)<\/a>/gi;
-  let am: RegExpExecArray | null;
-  while ((am = aRe.exec(cleaned)) !== null && links.length < 16) {
-    const rawHref = (am[1] || am[2] || "").trim();
-    if (!rawHref || rawHref.startsWith("#") || /^(?:javascript|mailto|tel|data):/i.test(rawHref)) continue;
-    let resolved = "";
-    try {
-      resolved = normalizeShotUrl(new URL(rawHref, finalUrl).toString(), allowLocal);
-    } catch {
-      continue;
+    const links: Array<{ label: string; url: string }> = [];
+    const seenL = new Set<string>();
+    const baseNoHash = finalUrl.split("#")[0];
+    const aRe = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]{1,600})"|'([^']{1,600})')[^>]*>([\s\S]{1,400}?)<\/a>/gi;
+    let am: RegExpExecArray | null;
+    while ((am = aRe.exec(src)) !== null && links.length < 16) {
+      const rawHref = (am[1] || am[2] || "").trim();
+      if (!rawHref || rawHref.startsWith("#") || /^(?:javascript|mailto|tel|data):/i.test(rawHref)) continue;
+      let resolved = "";
+      try {
+        resolved = normalizeShotUrl(new URL(rawHref, finalUrl).toString(), allowLocal);
+      } catch {
+        continue;
+      }
+      if (!resolved || resolved.split("#")[0] === baseNoHash || seenL.has(resolved)) continue;
+      const label = stripTagsClean(am[3]!).slice(0, 90);
+      if (label.length < 2) continue;
+      seenL.add(resolved);
+      links.push({ label, url: resolved });
     }
-    if (!resolved || resolved.split("#")[0] === baseNoHash || seenL.has(resolved)) continue;
-    const label = stripTagsClean(am[3]!).slice(0, 90);
-    if (label.length < 2) continue;
-    seenL.add(resolved);
-    links.push({ label, url: resolved });
+    return { headings, paragraphs, links };
+  };
+
+  let extracted = scanSection(primary);
+  if (primary !== cleaned && extracted.paragraphs.length < 2 && extracted.links.length < 2) {
+    extracted = scanSection(cleaned);
   }
+  const { headings, paragraphs, links } = extracted;
 
   return {
     ...(title ? { title } : {}),
@@ -624,10 +635,11 @@ function extractReaderFromHtml(
 
 export async function inspectBrowserTargetMeta(
   rawUrl: string,
-  opts: { allowLocal?: boolean; timeoutMs?: number } = {},
+  opts: { allowLocal?: boolean; timeoutMs?: number; forceReader?: boolean } = {},
 ): Promise<BrowserTargetMeta> {
   const allowLocal = opts.allowLocal === true;
   const timeoutMs = opts.timeoutMs ?? 3500;
+  const forceReader = opts.forceReader === true;
   let targetUrl = "";
   try {
     targetUrl = await assertSafeTargetUrl(rawUrl, allowLocal);
@@ -636,8 +648,9 @@ export async function inspectBrowserTargetMeta(
   }
   const uObj = new URL(targetUrl);
   const isLocal = isPrivateOrLocalHost(uObj.hostname);
+  const cacheKey = `${targetUrl}|${forceReader ? 1 : 0}`;
   if (!isLocal) {
-    const hit = metaCache.get(targetUrl);
+    const hit = metaCache.get(cacheKey);
     if (hit && Date.now() - hit.at < META_TTL_MS) return hit.data;
   }
 
@@ -662,7 +675,7 @@ export async function inspectBrowserTargetMeta(
       ...(fb.reason ? { reason: fb.reason } : {}),
     };
     const ct = (res.headers.get("content-type") || "").toLowerCase();
-    if (!fb.frameable && (ct.includes("text/html") || ct.includes("application/xhtml"))) {
+    if ((!fb.frameable || forceReader) && (ct.includes("text/html") || ct.includes("application/xhtml"))) {
       const reader = res.body?.getReader();
       if (reader) {
         const chunks: Uint8Array[] = [];
@@ -687,7 +700,7 @@ export async function inspectBrowserTargetMeta(
       void res.body?.cancel().catch(() => {});
     }
     if (!isLocal) {
-      metaCache.set(targetUrl, { at: Date.now(), data: out });
+      metaCache.set(cacheKey, { at: Date.now(), data: out });
       if (metaCache.size > 96) {
         const oldest = metaCache.keys().next().value;
         if (oldest) metaCache.delete(oldest);

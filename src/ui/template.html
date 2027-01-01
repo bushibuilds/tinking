@@ -657,6 +657,7 @@ body.fs :is(#macro-canvas,#box-layer,#wire-layer,#wire-ends,#ink-layer,#phone-do
 body.fs #toast{z-index:240}
 body.fs :is(.kind-chat,.kind-shell,.is-browser-card).focused-card{position:fixed!important;inset:0!important;margin:0!important;transform:none!important;translate:none!important;width:100vw!important;height:100dvh!important;max-width:none!important;max-height:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:var(--bg-canvas)!important;color:var(--text-primary)!important;z-index:225;overflow:hidden!important}
 body.fs .is-browser-card.focused-card .fw-browser-bar{padding:calc(8px + var(--st)) max(10px,var(--sr)) 8px max(10px,var(--sl));cursor:default}
+body.fs .is-browser-card.focused-card :is(.fw-browser-lock-btn,.fw-browser-park-btn){display:none}
 body.fs .is-browser-card.focused-card .fw-browser-foot{padding:5px max(10px,var(--sr)) calc(5px + var(--sb)) max(10px,var(--sl))}
 body.fs .chat-card-header,body.fs .kind-shell.focused-card .card-head{padding:calc(10px + var(--st)) 18px 10px;cursor:default;background:var(--bg-surface);border-bottom:1px solid var(--border-subtle)}
 body.fs .kind-shell.focused-card .term-face{flex:1;max-height:none;padding:16px 20px;font-size:13.5px;background:var(--bg-canvas);color:var(--text-primary);overflow:auto;-webkit-overflow-scrolling:touch}
@@ -675,6 +676,8 @@ body.fs .chat-composer-input{padding:11px 16px;border-radius:22px;font-size:15px
 body.fs :is(.chat-send-btn,.chat-ai-btn,.chat-mic-btn){width:40px;height:40px;font-size:16px}
 body.fs .chat-icon-btn{width:34px;height:34px;font-size:15px}
 @media (max-width:719px){
+  body.fs .is-browser-card.focused-card .fw-browser-bar{gap:3px;padding:calc(6px + var(--st)) 8px 6px}
+  body.fs .is-browser-card.focused-card .fw-browser-btn{padding:0 5px;min-width:22px}
   body.fs .chat-card-header{padding:calc(8px + var(--st)) 12px 8px;gap:6px}
   body.fs .chat-title-btn{font-size:15px;max-width:52vw}
   body.fs .chat-room-pill{max-width:118px;font-size:11px;padding:4px 8px}

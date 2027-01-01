@@ -754,7 +754,10 @@ export function buildBrowserReaderDom(opts: {
   const bar = h("div", { class: "fw-browser-reader-bar" });
   bar.append(
     h("span", { class: "fw-browser-reader-badge", text: "Reader" }),
-    h("span", { class: "fw-browser-reader-note", text: `${host} blocks embedded frames` }),
+    h("span", {
+      class: "fw-browser-reader-note",
+      text: meta.frameable === false ? `${host} blocks embedded frames` : `${host} · Interactive Reader`,
+    }),
   );
   const openBtn = h("button", { type: "button", class: "fw-browser-reader-open", text: "Open Tab ↗" });
   openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());

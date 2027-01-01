@@ -393,15 +393,17 @@ function loadMoreClientPdfPages(key: string, url: string): void {
 function syncMobilePdfViewport(): void {
   if (!__SITE__ || !coarse()) return;
   let trimmed = false;
-  for (const [key, info] of Array.from(deferredMobilePdfs.entries())) {
-    if (camera.zoom < 0.25 || cardWithinMargin(info.cardId, 1.4)) {
-      startClientPdfCover(key, info.url);
+  if (hasAppliedInitialFit && camera.zoom >= 0.28) {
+    for (const [key, info] of Array.from(deferredMobilePdfs.entries())) {
+      if (cardWithinMargin(info.cardId, 0.35)) {
+        startClientPdfCover(key, info.url);
+      }
     }
   }
   if (camera.zoom >= 0.28 && expandedMobilePdfLru.length > 0) {
     for (const key of [...expandedMobilePdfLru]) {
       const cid = clientPdfCards.get(key) || snapshot.doc.cards.find((c) => c.meta?.attachments?.some((a) => a.assetId === key))?.id;
-      if (cid && !cardWithinMargin(cid, 1.8)) {
+      if (cid && !cardWithinMargin(cid, 0.9)) {
         trimExpandedPdfToCover(key);
         trimmed = true;
       }
@@ -1718,8 +1720,8 @@ const renderHandlers: RenderHandlers = {
     clientPdfUrls.set(key, url);
     if (cardId) clientPdfCards.set(key, cardId);
     if (clientPdfCache.has(key)) return clientPdfCache.get(key) ?? null;
-    if (coarse() && camera.zoom >= 0.25 && cardId && !cardWithinMargin(cardId, 1.4)) {
-      deferredMobilePdfs.set(key, { url, cardId });
+    if (coarse() && (!hasAppliedInitialFit || camera.zoom < 0.28 || (cardId && !cardWithinMargin(cardId, 0.35)))) {
+      deferredMobilePdfs.set(key, { url, cardId: cardId || "" });
       return null;
     }
     startClientPdfCover(key, url);
@@ -4682,6 +4684,9 @@ function enterFocusMode(card: Card): void {
     resetViewportScroll();
     cardLayer.classList.remove("zooming", "far");
     document.body.classList.add("fs");
+    if (__SITE__ && VIEW && window.parent !== window) {
+      try { window.parent.postMessage({ tinking: "fs", on: true }, parentOrigin() || "*"); } catch {}
+    }
     renderAll();
     resetViewportScroll();
     const escId = cssEsc(card.id);
@@ -4725,6 +4730,9 @@ function exitFocusMode(): void {
   if (!focusedCardId) return;
   const wasFs = document.body.classList.contains("fs");
   document.body.classList.remove("fs");
+  if (wasFs && __SITE__ && VIEW && window.parent !== window) {
+    try { window.parent.postMessage({ tinking: "fs", on: false }, parentOrigin() || "*"); } catch {}
+  }
   resetViewportScroll();
   const restore = preFocusCamera;
   focusedCardId = null;

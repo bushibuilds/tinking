@@ -568,7 +568,8 @@ export async function startWebServer(opts: {
           return;
         }
         if (urlObj.searchParams.get("meta") === "1") {
-          const meta = method === "HEAD" ? null : await inspectBrowserTargetMeta(normUrl, { allowLocal: true });
+          const forceReader = urlObj.searchParams.get("reader") === "1";
+          const meta = method === "HEAD" ? null : await inspectBrowserTargetMeta(normUrl, { allowLocal: true, forceReader });
           const body = meta ? JSON.stringify(meta) : "";
           res.writeHead(200, {
             "Content-Type": "application/json; charset=utf-8",

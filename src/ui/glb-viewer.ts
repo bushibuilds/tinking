@@ -395,7 +395,7 @@ function normalizeStlPrim(
   return { prims: [prim], format: "stl", triCount: trueTriCount ?? Math.floor(vertexCount / 3), dims };
 }
 
-const MOBILE_MAX_STL_TRIS = 45_000;
+const MOBILE_MAX_STL_TRIS = 24_000;
 
 /**
  * Zero-dependency binary + ASCII STL parser with bomb limits (GLB_LIMITS).
@@ -540,29 +540,40 @@ function parseStlModel(buf: ArrayBuffer): Parsed3dModel {
   const trimmedStart = text.replace(/^\uFEFF?\s+/, "");
   if (!/^solid\b/i.test(trimmedStart)) refuse();
 
-  const coords: number[] = [];
+  // Growable typed array avoids giant boxed JS number[] & line.split() string allocations on mobile.
+  let bufCoords = new Float32Array(8192 * 3);
+  let vLen = 0;
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
   let rawMinX = Infinity, rawMinY = Infinity, rawMinZ = Infinity;
   let rawMaxX = -Infinity, rawMaxY = -Infinity, rawMaxZ = -Infinity;
 
-  // Linear single-pass line scan for `vertex x y z` (no backtracking regex)
+  // Linear single-pass line scan for `vertex x y z` (no backtracking regex, zero split arrays)
   let pos = 0;
   const len = text.length;
   while (pos < len) {
     let eol = text.indexOf("\n", pos);
     if (eol < 0) eol = len;
-    const line = text.slice(pos, eol).trim();
+    let s = pos;
+    let e = eol;
     pos = eol + 1;
-    if (line.length < 11) continue;
-    const c0 = line.charCodeAt(0);
+    while (s < e && text.charCodeAt(s) <= 32) s++;
+    while (e > s && text.charCodeAt(e - 1) <= 32) e--;
+    if (e - s < 11) continue;
+    const c0 = text.charCodeAt(s);
     if (c0 !== 118 && c0 !== 86) continue; // 'v' or 'V'
-    if (line.slice(0, 6).toLowerCase() !== "vertex") continue;
-    const parts = line.split(/\s+/);
-    if (parts.length < 4) continue;
-    const x0 = Number(parts[1]), y0 = Number(parts[2]), z0 = Number(parts[3]);
+    if (text.slice(s, s + 6).toLowerCase() !== "vertex") continue;
+    let i = s + 6;
+    if (i >= e || text.charCodeAt(i) > 32) continue;
+    const nextNum = (): number => {
+      while (i < e && text.charCodeAt(i) <= 32) i++;
+      const a = i;
+      while (i < e && text.charCodeAt(i) > 32) i++;
+      return a < i ? Number(text.slice(a, i)) : NaN;
+    };
+    const x0 = nextNum(), y0 = nextNum(), z0 = nextNum();
     if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(z0)) refuse();
-    if (coords.length / 3 >= GLB_LIMITS.vertices) refuse();
+    if (vLen >= GLB_LIMITS.vertices) refuse();
     if (x0 < rawMinX) rawMinX = x0; if (x0 > rawMaxX) rawMaxX = x0;
     if (y0 < rawMinY) rawMinY = y0; if (y0 > rawMaxY) rawMaxY = y0;
     if (z0 < rawMinZ) rawMinZ = z0; if (z0 > rawMaxZ) rawMaxZ = z0;
@@ -570,10 +581,19 @@ function parseStlModel(buf: ArrayBuffer): Parsed3dModel {
     if (wx < minX) minX = wx; if (wx > maxX) maxX = wx;
     if (wy < minY) minY = wy; if (wy > maxY) maxY = wy;
     if (wz < minZ) minZ = wz; if (wz > maxZ) maxZ = wz;
-    coords.push(wx, wy, wz);
+    if ((vLen + 1) * 3 > bufCoords.length) {
+      const grown = new Float32Array(bufCoords.length * 2);
+      grown.set(bufCoords);
+      bufCoords = grown;
+    }
+    const o = vLen * 3;
+    bufCoords[o] = wx;
+    bufCoords[o + 1] = wy;
+    bufCoords[o + 2] = wz;
+    vLen++;
   }
 
-  const triCount = Math.floor(coords.length / 9);
+  const triCount = Math.floor(vLen / 3);
   if (triCount < 1) refuse();
   const step = isMobile3d() && triCount > MOBILE_MAX_STL_TRIS ? Math.ceil(triCount / MOBILE_MAX_STL_TRIS) : 1;
   const sampledTris = Math.ceil(triCount / step);
@@ -583,9 +603,9 @@ function parseStlModel(buf: ArrayBuffer): Parsed3dModel {
   for (let t = 0, out = 0; t < triCount; t += step, out++) {
     const b = t * 9;
     const ob = out * 9;
-    const ax = coords[b]!, ay = coords[b + 1]!, az = coords[b + 2]!;
-    const bx = coords[b + 3]!, by = coords[b + 4]!, bz = coords[b + 5]!;
-    const cx = coords[b + 6]!, cy = coords[b + 7]!, cz = coords[b + 8]!;
+    const ax = bufCoords[b]!, ay = bufCoords[b + 1]!, az = bufCoords[b + 2]!;
+    const bx = bufCoords[b + 3]!, by = bufCoords[b + 4]!, bz = bufCoords[b + 5]!;
+    const cx = bufCoords[b + 6]!, cy = bufCoords[b + 7]!, cz = bufCoords[b + 8]!;
     positions[ob] = ax; positions[ob + 1] = ay; positions[ob + 2] = az;
     positions[ob + 3] = bx; positions[ob + 4] = by; positions[ob + 5] = bz;
     positions[ob + 6] = cx; positions[ob + 7] = cy; positions[ob + 8] = cz;
@@ -1301,6 +1321,7 @@ export function renderGlbModelSegment(
     return true;
   };
 
+  let loadStarted = false;
   const ensureModel = (onReady: (m: Parsed3dModel) => void): boolean => {
     const hit = loadedModel ?? getCachedModel(att.assetId);
     if (hit) {
@@ -1309,6 +1330,7 @@ export function renderGlbModelSegment(
       return true;
     }
     if (!assetUrl || !stage.isConnected) return false;
+    loadStarted = true;
     let pending = inflightModelCache.get(att.assetId);
     if (!pending) {
       pending = fetchModelWithRetry(assetUrl, rawName)
@@ -1327,6 +1349,11 @@ export function renderGlbModelSegment(
       .then((model) => {
         if (!stage.isConnected) return;
         loadedModel = model;
+        if (model.triCount > 0 && metaPill.hidden) {
+          const dStr = fmtDims(model.dims);
+          metaPill.textContent = dStr ? `${fmtTriCount(model.triCount)} · ${dStr}` : fmtTriCount(model.triCount);
+          metaPill.hidden = false;
+        }
         onReady(model);
       })
       .catch(() => {});
@@ -1672,23 +1699,6 @@ export function renderGlbModelSegment(
   stage.addEventListener("pointerup", endDrag);
   stage.addEventListener("pointercancel", endDrag);
 
-  if (typeof IntersectionObserver !== "undefined") {
-    const watcher = new IntersectionObserver((es) => {
-      if (!stage.isConnected) {
-        watcher.disconnect();
-        liveTeardown?.(false);
-        return;
-      }
-      onScreen = Boolean(es[es.length - 1]?.isIntersecting);
-      if (!onScreen && !dragging && activePtrs.size === 0 && liveTeardown && (mobile || liveGlLru.size >= MAX_LIVE_GL_DESKTOP)) {
-        liveTeardown(true);
-      } else if (onScreen && !mobile && loadedModel && !liveTeardown && liveGlLru.size < MAX_LIVE_GL_DESKTOP) {
-        wakeLiveGl();
-      }
-    });
-    watcher.observe(stage);
-  }
-
   const onModelReady = (model: Parsed3dModel) => {
     if (!stage.isConnected) return;
     loadedModel = model;
@@ -1710,12 +1720,10 @@ export function renderGlbModelSegment(
     wakeLiveGl();
   };
 
-  const hit = getCachedModel(att.assetId);
-  if (!hit && att.sizeBytes > GLB_LIMITS.bytes) {
-    statusEl.textContent = GLB_REFUSED;
-  } else if (hit) {
-    window.requestAnimationFrame(() => onModelReady(hit));
-  } else {
+  const startModelLoad = () => {
+    if (loadStarted) return;
+    loadStarted = true;
+    if (statusEl.isConnected) statusEl.textContent = "Loading 3D…";
     let pending = inflightModelCache.get(att.assetId);
     if (!pending) {
       pending = fetchModelWithRetry(assetUrl, rawName)
@@ -1739,6 +1747,43 @@ export function renderGlbModelSegment(
         const m = err instanceof Error ? err.message : "";
         statusEl.textContent = /^HTTP /.test(m) ? `Could not load 3D model (${m})` : GLB_REFUSED;
       });
+  };
+
+  if (typeof IntersectionObserver !== "undefined") {
+    const watcher = new IntersectionObserver(
+      (es) => {
+        if (!stage.isConnected) {
+          watcher.disconnect();
+          liveTeardown?.(false);
+          return;
+        }
+        onScreen = Boolean(es[es.length - 1]?.isIntersecting);
+        if (onScreen && !loadStarted) {
+          startModelLoad();
+        }
+        if (!onScreen && !dragging && activePtrs.size === 0 && liveTeardown && (mobile || liveGlLru.size >= MAX_LIVE_GL_DESKTOP)) {
+          liveTeardown(true);
+        } else if (onScreen && !mobile && loadedModel && !liveTeardown && liveGlLru.size < MAX_LIVE_GL_DESKTOP) {
+          wakeLiveGl();
+        }
+      },
+      { rootMargin: "140px" },
+    );
+    watcher.observe(stage);
+  }
+
+  const hit = getCachedModel(att.assetId);
+  const deferUntilVisible = mobile && !hit && typeof IntersectionObserver !== "undefined" && att.sizeBytes > 65_536;
+  if (!hit && att.sizeBytes > GLB_LIMITS.bytes) {
+    loadStarted = true;
+    statusEl.textContent = GLB_REFUSED;
+  } else if (hit) {
+    loadStarted = true;
+    window.requestAnimationFrame(() => onModelReady(hit));
+  } else if (deferUntilVisible) {
+    statusEl.textContent = "3D model · Pan closer or tap";
+  } else {
+    startModelLoad();
   }
 
   return wrap;

@@ -3004,11 +3004,25 @@ function renderBrowserCardSegment(
     const checkedUrl = currentUrl;
     const shotUrl = browserShotUrl(curCard.id, checkedUrl, currentVp);
     if (shotUrl) {
-      const metaUrl = `${shotUrl}&meta=1${__SITE__ ? `&target=${encodeURIComponent(checkedUrl)}` : ""}`;
+      const hostName = (() => {
+        try {
+          return new URL(checkedUrl).hostname.toLowerCase();
+        } catch {
+          return "";
+        }
+      })();
+      const viewBlocked = Boolean(
+        __SITE__ &&
+          VIEW &&
+          !/^(?:(?:www\.)?youtube(?:-nocookie)?\.com|open\.spotify\.com|w\.soundcloud\.com|embed\.podcasts\.apple\.com|www\.openstreetmap\.org|player\.vimeo\.com|www\.loom\.com)$/.test(
+            hostName,
+          ),
+      );
+      const metaUrl = `${shotUrl}&meta=1${__SITE__ ? `&target=${encodeURIComponent(checkedUrl)}` : ""}${viewBlocked ? "&reader=1" : ""}`;
       void fetch(metaUrl, { credentials: "same-origin" })
         .then((r) => (r.ok ? r.json() : null))
         .then((meta) => {
-          if (!meta || !meta.ok || meta.frameable !== false) return;
+          if (!meta || !meta.ok || (meta.frameable !== false && !viewBlocked)) return;
           if (!isLiveMounted || currentUrl !== checkedUrl || !stage.isConnected) return;
           return rarePart().then((rare) => {
             if (!isLiveMounted || currentUrl !== checkedUrl || !stage.isConnected) return;
