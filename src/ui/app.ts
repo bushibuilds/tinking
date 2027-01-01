@@ -267,8 +267,148 @@ const pdfQuoteOpenCardIds = new Set<string>();
 const fieldPreviewCache = new Map<string, FieldPortalPreview>();
 /** Tinking links' faces, by address (resolveTinkFace): null while asked or when it cannot be shown. */
 const tinkFaces = new Map<string, TinkFace | null>();
-type ClientPdfRenderFn = (url: string, maxPages?: number) => Promise<PdfPreviewClientData | null>;
+type ClientPdfRenderFn = (url: string, maxPages?: number, startPage?: number) => Promise<PdfPreviewClientData | null>;
 const clientPdfCache = new Map<string, PdfPreviewClientData | "unavailable" | null>();
+const clientPdfUrls = new Map<string, string>();
+const clientPdfCards = new Map<string, string>();
+const clientPdfLoadingMore = new Set<string>();
+const deferredMobilePdfs = new Map<string, { url: string; cardId: string }>();
+const expandedMobilePdfLru: string[] = [];
+const coverMobilePdfLru: string[] = [];
+let pdfRedrawRaf = 0;
+function revokePdfPages(pages: Array<{ url: string }>): void {
+  for (const p of pages) {
+    if (p.url.startsWith("blob:")) {
+      try {
+        URL.revokeObjectURL(p.url);
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+function schedulePdfRenderAll(): void {
+  if (pdfRedrawRaf) return;
+  pdfRedrawRaf = window.requestAnimationFrame(() => {
+    pdfRedrawRaf = 0;
+    renderAll();
+  });
+}
+function touchLru(list: string[], key: string): void {
+  const i = list.indexOf(key);
+  if (i >= 0) list.splice(i, 1);
+  list.push(key);
+}
+function cardWithinMargin(cardId: string, margin: number): boolean {
+  const c = cardOf(cardId);
+  if (!c) return true;
+  const { x, y, zoom: z } = camera, w = viewportWidth || window.innerWidth || 393, h = viewportHeight || window.innerHeight || 852;
+  const l = x + c.x * z, t = y + c.y * z, r = l + c.w * z, b = t + (measuredCardHeights.get(c.id) ?? c.h) * z;
+  return l < w * (1 + margin) && r > -w * margin && t < h * (1 + margin) && b > -h * margin;
+}
+function startClientPdfCover(key: string, url: string): void {
+  deferredMobilePdfs.delete(key);
+  if (clientPdfCache.has(key)) return;
+  clientPdfCache.set(key, null);
+  const mobile = coarse();
+  void loadClientPdfRenderer()
+    .then((renderFn) => (renderFn ? renderFn(url, mobile ? 1 : 24, 1) : null))
+    .then((res) => {
+      if (res && res.pages.length > 0) {
+        clientPdfCache.set(key, res);
+        if (mobile) {
+          touchLru(coverMobilePdfLru, key);
+          while (coverMobilePdfLru.length > 8) {
+            const victimKey = coverMobilePdfLru.shift();
+            if (!victimKey || victimKey === key) continue;
+            const v = clientPdfCache.get(victimKey);
+            if (v && v !== "unavailable") revokePdfPages(v.pages);
+            clientPdfCache.delete(victimKey);
+            const ei = expandedMobilePdfLru.indexOf(victimKey);
+            if (ei >= 0) expandedMobilePdfLru.splice(ei, 1);
+          }
+        }
+      } else {
+        clientPdfCache.set(key, "unavailable");
+      }
+      schedulePdfRenderAll();
+    })
+    .catch(() => {
+      clientPdfCache.set(key, "unavailable");
+      schedulePdfRenderAll();
+    });
+}
+function trimExpandedPdfToCover(key: string): void {
+  const cur = clientPdfCache.get(key);
+  if (cur && cur !== "unavailable" && cur.pages.length > 1) {
+    revokePdfPages(cur.pages.slice(1));
+    clientPdfCache.set(key, { pageCount: cur.pageCount, pages: cur.pages.slice(0, 1) });
+  }
+  const idx = expandedMobilePdfLru.indexOf(key);
+  if (idx >= 0) expandedMobilePdfLru.splice(idx, 1);
+}
+function loadMoreClientPdfPages(key: string, url: string): void {
+  if (!__SITE__) return;
+  if (deferredMobilePdfs.has(key)) {
+    startClientPdfCover(key, url);
+    return;
+  }
+  const existing = clientPdfCache.get(key);
+  if (!existing || existing === "unavailable" || existing.pages.length >= existing.pageCount || clientPdfLoadingMore.has(key)) {
+    return;
+  }
+  clientPdfLoadingMore.add(key);
+  const mobile = coarse();
+  const nextStart = existing.pages.length + 1;
+  void loadClientPdfRenderer()
+    .then((fn) => (fn ? fn(url, mobile ? 5 : 16, nextStart) : null))
+    .then((res) => {
+      clientPdfLoadingMore.delete(key);
+      if (!res || res.pages.length === 0) return;
+      const latest = clientPdfCache.get(key);
+      if (!latest || latest === "unavailable") {
+        revokePdfPages(res.pages);
+        return;
+      }
+      const seen = new Set(latest.pages.map((p) => p.page));
+      const added = res.pages.filter((p) => !seen.has(p.page));
+      const dupes = res.pages.filter((p) => seen.has(p.page));
+      if (dupes.length) revokePdfPages(dupes);
+      if (added.length === 0) return;
+      clientPdfCache.set(key, { pageCount: res.pageCount, pages: [...latest.pages, ...added] });
+      if (mobile) {
+        touchLru(expandedMobilePdfLru, key);
+        while (expandedMobilePdfLru.length > 2) {
+          const victimKey = expandedMobilePdfLru[0];
+          if (!victimKey || victimKey === key) break;
+          trimExpandedPdfToCover(victimKey);
+        }
+      }
+      schedulePdfRenderAll();
+    })
+    .catch(() => {
+      clientPdfLoadingMore.delete(key);
+    });
+}
+function syncMobilePdfViewport(): void {
+  if (!__SITE__ || !coarse()) return;
+  let trimmed = false;
+  for (const [key, info] of Array.from(deferredMobilePdfs.entries())) {
+    if (camera.zoom < 0.25 || cardWithinMargin(info.cardId, 1.4)) {
+      startClientPdfCover(key, info.url);
+    }
+  }
+  if (camera.zoom >= 0.28 && expandedMobilePdfLru.length > 0) {
+    for (const key of [...expandedMobilePdfLru]) {
+      const cid = clientPdfCards.get(key) || snapshot.doc.cards.find((c) => c.meta?.attachments?.some((a) => a.assetId === key))?.id;
+      if (cid && !cardWithinMargin(cid, 1.8)) {
+        trimExpandedPdfToCover(key);
+        trimmed = true;
+      }
+    }
+  }
+  if (trimmed) schedulePdfRenderAll();
+}
 let clientPdfLoader: Promise<ClientPdfRenderFn | null> | null = null;
 function loadClientPdfRenderer(): Promise<ClientPdfRenderFn | null> {
   const existing = (window as unknown as { __TINKING_PDF_RENDER__?: ClientPdfRenderFn }).__TINKING_PDF_RENDER__;
@@ -1022,17 +1162,29 @@ function fitPictures(): void {
     const within = (m: number) => l < w * (1 + m) && r > -w * m && t < h * (1 + m) && b > -h * m;
     fitPicture(img, within(1) ? z : 0, within(0.25));
   }
+  if (coarse()) {
+    for (const img of cardLayer.querySelectorAll<HTMLImageElement>("img.fw-browser-shot[data-shot-src]")) {
+      const cid = img.closest<HTMLElement>(".field-card")?.dataset.cardId || "";
+      if (!cid) continue;
+      if (z < 0.26 || cardWithinMargin(cid, 1.35)) {
+        if (!img.getAttribute("src") && img.dataset.shotSrc) img.src = img.dataset.shotSrc;
+      } else if (img.getAttribute("src")) {
+        img.removeAttribute("src");
+        img.closest(".fw-browser-facade")?.classList.remove("has-shot");
+      }
+    }
+  }
+  syncMobilePdfViewport();
 }
 
 // Safari (and so every browser on an iPhone or iPad) keeps a layer at its own size times the screen's density, not at
-// the size the zoom shows it: the board seen whole is then a sheet the size of the Field, gigabytes. So on a touch
-// screen or in Safari, below 1:1 (from 0.97 down), nothing in the Field is a layer: the page paints the screen and
-// no more. A scroller (a sheet) is still when zoomed far out.
+// the size the zoom shows it: the board seen whole is then a sheet the size of the Field, gigabytes. Keeping .flat on
+// for SHEETLESS at every zoom prevents WebKit from promoting the full-Field #world/#card-layer into giant Metal tiles.
 const SHEETLESS = matchMedia("(pointer: coarse)").matches || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent));
 let flat = false;
 function applyCameraTransform(): void {
   const z = camera.zoom;
-  const f = SHEETLESS && z < (flat ? 1 : 0.97);
+  const f = SHEETLESS;
   if (f !== flat) viewport.classList.toggle("flat", (flat = f)), f && cardLayer.classList.remove("zooming");
   cardLayer.classList.toggle("far", coarse() && z < 0.48);
   world.style.transform = `translate(${camera.x}px, ${camera.y}px) scale(${z})`;
@@ -1555,7 +1707,7 @@ const renderHandlers: RenderHandlers = {
   resolveAssetUrl(assetId) {
     return sentHere.get(assetId) ?? transport.getAssetUrl(assetId);
   },
-  resolvePdfPreview(assetId, pdfSrc) {
+  resolvePdfPreview(assetId, pdfSrc, cardId) {
     if (!__SITE__) {
       if (!assetId || /^(?:https?:|\/|blob:)/i.test(assetId)) return "unavailable";
       return transport.getPdfPreview(assetId);
@@ -1563,19 +1715,22 @@ const renderHandlers: RenderHandlers = {
     const url = pdfSrc || (assetId ? (sentHere.get(assetId) ?? transport.getAssetUrl(assetId)) : null);
     if (!url) return "unavailable";
     const key = assetId || url;
+    clientPdfUrls.set(key, url);
+    if (cardId) clientPdfCards.set(key, cardId);
     if (clientPdfCache.has(key)) return clientPdfCache.get(key) ?? null;
-    clientPdfCache.set(key, null);
-    void loadClientPdfRenderer()
-      .then((renderFn) => (renderFn ? renderFn(url) : null))
-      .then((res) => {
-        clientPdfCache.set(key, res && res.pages.length > 0 ? res : "unavailable");
-        renderAll();
-      })
-      .catch(() => {
-        clientPdfCache.set(key, "unavailable");
-        renderAll();
-      });
+    if (coarse() && camera.zoom >= 0.25 && cardId && !cardWithinMargin(cardId, 1.4)) {
+      deferredMobilePdfs.set(key, { url, cardId });
+      return null;
+    }
+    startClientPdfCover(key, url);
     return null;
+  },
+  onLoadMorePdfPages(assetId, pdfSrc, _cardId) {
+    if (!__SITE__) return;
+    const key = assetId || pdfSrc || "";
+    const url = pdfSrc || clientPdfUrls.get(key) || (assetId ? (sentHere.get(assetId) ?? transport.getAssetUrl(assetId)) : null);
+    if (!key || !url) return;
+    loadMoreClientPdfPages(key, url);
   },
   resolveTinkFace(a) {
     if (!__SITE__) return null;
@@ -1793,6 +1948,29 @@ const renderHandlers: RenderHandlers = {
     card.text = nextText;
     void syncRev({ action: "put_card", card: { id: card.id, text: nextText } })
       .catch((e) => showToast(engineError("update browser Tink", e)));
+  },
+  onActivateBrowserCard(card) {
+    selectedCardIds.clear();
+    selectedCardIds.add(card.id);
+    selectedBoxId = null;
+    selectedWireId = null;
+    for (const el of cardLayer.querySelectorAll<HTMLElement>(".field-card")) {
+      el.classList.toggle("selected", el.dataset.cardId === card.id);
+    }
+    updateHudActions();
+    positionCardActionBar();
+    dock?.place();
+    if (coarse() && camera.zoom < 0.24) {
+      const targetZoom = Math.min(0.42, Math.max(0.32, (viewportWidth || window.innerWidth || 393) / ((card.w || 680) * 1.18)));
+      const h = measuredCardHeights.get(card.id) ?? card.h ?? 420;
+      const cx = card.x + (card.w || 680) * 0.5;
+      const cy = card.y + h * 0.5;
+      animateCameraTo({
+        x: (viewportWidth || window.innerWidth || 393) * 0.5 - cx * targetZoom,
+        y: (viewportHeight || window.innerHeight || 852) * 0.5 - cy * targetZoom,
+        zoom: targetZoom,
+      });
+    }
   },
   onToggleBrowserFocus(card) {
     if (focusedCardId === card.id) exitFocusMode();
@@ -2201,8 +2379,19 @@ const renderHandlers: RenderHandlers = {
       .catch(toastErr);
   },
   onTogglePdfQuoteMode(cardId) {
-    if (pdfQuoteOpenCardIds.has(cardId)) pdfQuoteOpenCardIds.delete(cardId);
-    else pdfQuoteOpenCardIds.add(cardId);
+    if (pdfQuoteOpenCardIds.has(cardId)) {
+      pdfQuoteOpenCardIds.delete(cardId);
+    } else {
+      pdfQuoteOpenCardIds.add(cardId);
+      if (__SITE__ && coarse()) {
+        const card = cardOf(cardId);
+        const pdfAtt = card?.meta?.attachments?.find((a) => a.kind === "pdf" || /\.pdf$/i.test(a.name));
+        if (pdfAtt) {
+          const url = clientPdfUrls.get(pdfAtt.assetId) ?? sentHere.get(pdfAtt.assetId) ?? transport.getAssetUrl(pdfAtt.assetId);
+          if (url) loadMoreClientPdfPages(pdfAtt.assetId, url);
+        }
+      }
+    }
     renderAll();
   },
   onCreatePdfQuoteCard: (sourceCard, assetId, pdfTitle, page, quoteText) => {

@@ -465,3 +465,236 @@ export function captureBrowserScreenshot(
   captureChain = run.catch(() => null);
   return run;
 }
+
+export interface BrowserTargetMeta {
+  ok: boolean;
+  url: string;
+  finalUrl?: string;
+  frameable: boolean;
+  reason?: string;
+  title?: string;
+  description?: string;
+  headings?: string[];
+  paragraphs?: string[];
+  links?: Array<{ label: string; url: string }>;
+}
+
+const metaCache = new Map<string, { at: number; data: BrowserTargetMeta }>();
+const META_TTL_MS = 300_000;
+
+function decodeHtmlEntities(raw: string): string {
+  return raw
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&mdash;/gi, "—")
+    .replace(/&ndash;/gi, "–")
+    .replace(/&hellip;/gi, "…")
+    .replace(/&#(\d+);/g, (_m, n) => {
+      const cp = Number(n);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hx) => {
+      const cp = parseInt(hx, 16);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    });
+}
+
+function stripTagsClean(raw: string): string {
+  return decodeHtmlEntities(raw.replace(/<[^>]+>/g, " "))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function detectFrameBlock(headers: Headers, allowLocal: boolean): { frameable: boolean; reason?: string } {
+  const xfo = (headers.get("x-frame-options") || "").trim().toLowerCase();
+  if (/\b(?:deny|sameorigin|allow-from)\b/.test(xfo)) {
+    return { frameable: false, reason: "x-frame-options" };
+  }
+  const csp = headers.get("content-security-policy") || "";
+  if (csp) {
+    const re = /(?:^|[;,])\s*frame-ancestors\s+([^;,]+)/gi;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(csp)) !== null) {
+      const tokens = m[1]!
+        .trim()
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean);
+      const allows = tokens.some(
+        (t) =>
+          t === "*" ||
+          t === "https:" ||
+          t === "https://*" ||
+          t === "https://tinking.app" ||
+          t === "tinking.app" ||
+          t === "*.tinking.app" ||
+          (allowLocal && (t === "http:" || t.includes("127.0.0.1") || t.includes("localhost"))),
+      );
+      if (!allows) return { frameable: false, reason: "csp-frame-ancestors" };
+    }
+  }
+  return { frameable: true };
+}
+
+function extractReaderFromHtml(
+  html: string,
+  finalUrl: string,
+  allowLocal: boolean,
+): Pick<BrowserTargetMeta, "title" | "description" | "headings" | "paragraphs" | "links"> {
+  const metaTags = html.match(/<meta\s+[^>]{1,600}>/gi) || [];
+  let title = "";
+  let description = "";
+  for (const tag of metaTags) {
+    const key = /\b(?:property|name)\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1]?.toLowerCase() || "";
+    const content = /\bcontent\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1]?.trim() || "";
+    if (!content) continue;
+    if (!title && (key === "og:title" || key === "twitter:title")) title = decodeHtmlEntities(content).slice(0, 160);
+    if (!description && (key === "og:description" || key === "description" || key === "twitter:description")) {
+      description = decodeHtmlEntities(content).slice(0, 320);
+    }
+  }
+  if (!title) {
+    const tm = /<title\b[^>]*>([\s\S]{1,400}?)<\/title>/i.exec(html);
+    if (tm) title = stripTagsClean(tm[1]!).slice(0, 160);
+  }
+
+  const cleaned = html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|svg|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
+
+  const headings: string[] = [];
+  const seenH = new Set<string>();
+  const hRe = /<h[1-3]\b[^>]*>([\s\S]{1,800}?)<\/h[1-3]>/gi;
+  let hm: RegExpExecArray | null;
+  while ((hm = hRe.exec(cleaned)) !== null && headings.length < 10) {
+    const t = stripTagsClean(hm[1]!).slice(0, 140);
+    if (t.length >= 3 && !seenH.has(t)) {
+      seenH.add(t);
+      headings.push(t);
+    }
+  }
+
+  const paragraphs: string[] = [];
+  const seenP = new Set<string>();
+  let totalChars = 0;
+  const pRe = /<(?:p|li|blockquote)\b[^>]*>([\s\S]{1,2000}?)<\/(?:p|li|blockquote)>/gi;
+  let pm: RegExpExecArray | null;
+  while ((pm = pRe.exec(cleaned)) !== null && paragraphs.length < 14 && totalChars < 4000) {
+    const t = stripTagsClean(pm[1]!).slice(0, 420);
+    if (t.length >= 28 && !seenP.has(t)) {
+      seenP.add(t);
+      paragraphs.push(t);
+      totalChars += t.length;
+    }
+  }
+
+  const links: Array<{ label: string; url: string }> = [];
+  const seenL = new Set<string>();
+  const baseNoHash = finalUrl.split("#")[0];
+  const aRe = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]{1,600})"|'([^']{1,600})')[^>]*>([\s\S]{1,400}?)<\/a>/gi;
+  let am: RegExpExecArray | null;
+  while ((am = aRe.exec(cleaned)) !== null && links.length < 16) {
+    const rawHref = (am[1] || am[2] || "").trim();
+    if (!rawHref || rawHref.startsWith("#") || /^(?:javascript|mailto|tel|data):/i.test(rawHref)) continue;
+    let resolved = "";
+    try {
+      resolved = normalizeShotUrl(new URL(rawHref, finalUrl).toString(), allowLocal);
+    } catch {
+      continue;
+    }
+    if (!resolved || resolved.split("#")[0] === baseNoHash || seenL.has(resolved)) continue;
+    const label = stripTagsClean(am[3]!).slice(0, 90);
+    if (label.length < 2) continue;
+    seenL.add(resolved);
+    links.push({ label, url: resolved });
+  }
+
+  return {
+    ...(title ? { title } : {}),
+    ...(description ? { description } : {}),
+    headings,
+    paragraphs,
+    links,
+  };
+}
+
+export async function inspectBrowserTargetMeta(
+  rawUrl: string,
+  opts: { allowLocal?: boolean; timeoutMs?: number } = {},
+): Promise<BrowserTargetMeta> {
+  const allowLocal = opts.allowLocal === true;
+  const timeoutMs = opts.timeoutMs ?? 3500;
+  let targetUrl = "";
+  try {
+    targetUrl = await assertSafeTargetUrl(rawUrl, allowLocal);
+  } catch {
+    return { ok: false, url: rawUrl, frameable: true };
+  }
+  const uObj = new URL(targetUrl);
+  const isLocal = isPrivateOrLocalHost(uObj.hostname);
+  if (!isLocal) {
+    const hit = metaCache.get(targetUrl);
+    if (hit && Date.now() - hit.at < META_TTL_MS) return hit.data;
+  }
+
+  try {
+    const res = await fetch(targetUrl, {
+      redirect: "follow",
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: {
+        accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+        "user-agent": "TinkingPreview/1.0 (+https://tinking.app)",
+      },
+    });
+    const finalUrl = await assertSafeTargetUrl(res.url || targetUrl, allowLocal).catch(() => "");
+    if (!finalUrl) return { ok: false, url: targetUrl, frameable: true };
+
+    const fb = detectFrameBlock(res.headers, allowLocal);
+    const out: BrowserTargetMeta = {
+      ok: true,
+      url: targetUrl,
+      finalUrl,
+      frameable: fb.frameable,
+      ...(fb.reason ? { reason: fb.reason } : {}),
+    };
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (!fb.frameable && (ct.includes("text/html") || ct.includes("application/xhtml"))) {
+      const reader = res.body?.getReader();
+      if (reader) {
+        const chunks: Uint8Array[] = [];
+        let total = 0;
+        while (total < 98_304) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          total += value.byteLength;
+        }
+        void reader.cancel().catch(() => {});
+        const buf = new Uint8Array(total);
+        let off = 0;
+        for (const c of chunks) {
+          buf.set(c, off);
+          off += c.byteLength;
+        }
+        const html = new TextDecoder("utf-8", { fatal: false }).decode(buf);
+        Object.assign(out, extractReaderFromHtml(html, finalUrl, allowLocal));
+      }
+    } else {
+      void res.body?.cancel().catch(() => {});
+    }
+    if (!isLocal) {
+      metaCache.set(targetUrl, { at: Date.now(), data: out });
+      if (metaCache.size > 96) {
+        const oldest = metaCache.keys().next().value;
+        if (oldest) metaCache.delete(oldest);
+      }
+    }
+    return out;
+  } catch {
+    return { ok: false, url: targetUrl, frameable: true };
+  }
+}

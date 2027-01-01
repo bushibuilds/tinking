@@ -108,7 +108,25 @@ html.phone #style-sheet .ts-color{width:36px;height:36px;margin:4px}
 .fw-anote-picker-title{flex:1;min-width:0;font-size:12.5px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fw-anote-picker-date{font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);flex-shrink:0}
 /* end local app only */
-.fw-anote-paste-area{font-family:var(--font-mono);font-size:12px;line-height:1.45;resize:vertical}`;
+.fw-anote-paste-area{font-family:var(--font-mono);font-size:12px;line-height:1.45;resize:vertical}
+.fw-browser-reader{position:relative;flex:1;width:100%;height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;background:var(--bg-surface);color:var(--text-primary);display:flex;flex-direction:column}
+.fw-browser-reader-bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;background:var(--bg-subtle);border-bottom:1px solid var(--border-subtle);font:600 11px/1.25 var(--font-mono);color:var(--text-secondary)}
+.fw-browser-reader-badge{padding:2px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent-text);flex-shrink:0}
+.fw-browser-reader-note{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fw-browser-reader-open{border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);border-radius:999px;padding:3px 9px;font:600 11px/1.1 var(--font-mono);cursor:pointer;flex-shrink:0}
+.fw-browser-reader-open:hover{background:var(--accent);color:var(--on-accent);border-color:transparent}
+.fw-browser-reader-shot-wrap{width:100%;background:var(--bg-subtle);border-bottom:1px solid var(--border-subtle);max-height:240px;overflow:hidden;cursor:pointer}
+.fw-browser-reader-shot-wrap.expanded{max-height:none}
+.fw-browser-reader-shot{display:block;width:100%;height:auto;object-fit:cover;object-position:top center}
+.fw-browser-reader-body{padding:14px 16px 20px;display:flex;flex-direction:column;gap:10px;font-size:13.5px;line-height:1.55}
+.fw-browser-reader-title{margin:0;font-size:17px;line-height:1.25;font-weight:750;color:var(--text-primary)}
+.fw-browser-reader-desc{margin:0;padding:8px 10px;border-left:3px solid var(--accent);background:var(--bg-subtle);border-radius:0 6px 6px 0;color:var(--text-secondary);font-size:13px}
+.fw-browser-reader-h{margin:4px 0 0;font-size:13.5px;font-weight:700;color:var(--text-primary)}
+.fw-browser-reader-p{margin:0;color:var(--text-primary);word-break:break-word}
+.fw-browser-reader-links-h{margin:6px 0 2px;font:700 10.5px/1.2 var(--font-mono);text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted)}
+.fw-browser-reader-links{display:flex;flex-wrap:wrap;gap:6px}
+.fw-browser-reader-link{border:1px solid var(--border-strong);background:var(--bg-subtle);color:var(--text-primary);border-radius:8px;padding:5px 10px;font:500 12px/1.25 var(--font-sans);cursor:pointer;text-align:left;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fw-browser-reader-link:hover{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text)}`;
 const css = () => document.getElementById("rare-css") || document.head.append(h("style", { id: "rare-css", text: CSS }));
 
 /** The sheet, opened once at a time. `mod` is ⌘ on a Mac and Ctrl elsewhere; `site` is tinking.app. */
@@ -701,6 +719,107 @@ export function recordLocalVideo(): Promise<File | null> {
     dlg.showModal();
     void startCamera();
   });
+}
+
+export interface BrowserReaderMeta {
+  ok: boolean;
+  url: string;
+  finalUrl?: string;
+  frameable: boolean;
+  reason?: string;
+  title?: string;
+  description?: string;
+  headings?: string[];
+  paragraphs?: string[];
+  links?: Array<{ label: string; url: string }>;
+}
+
+export function buildBrowserReaderDom(opts: {
+  meta: BrowserReaderMeta;
+  shotUrl: string | null;
+  onNavigate: (nextUrl: string) => void;
+  onOpenExt: (url: string) => void;
+}): HTMLElement {
+  css();
+  const { meta, shotUrl, onNavigate, onOpenExt } = opts;
+  const targetUrl = meta.finalUrl || meta.url;
+  let host = targetUrl;
+  try {
+    host = new URL(targetUrl).hostname.replace(/^www\./i, "") || targetUrl;
+  } catch {
+    // keep raw
+  }
+
+  const root = h("div", { class: "fw-browser-reader", tabindex: "0" });
+  const bar = h("div", { class: "fw-browser-reader-bar" });
+  bar.append(
+    h("span", { class: "fw-browser-reader-badge", text: "Reader" }),
+    h("span", { class: "fw-browser-reader-note", text: `${host} blocks embedded frames` }),
+  );
+  const openBtn = h("button", { type: "button", class: "fw-browser-reader-open", text: "Open Tab ↗" });
+  openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  openBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onOpenExt(targetUrl);
+  });
+  bar.appendChild(openBtn);
+  root.appendChild(bar);
+
+  if (shotUrl) {
+    const shotWrap = h("div", { class: "fw-browser-reader-shot-wrap", title: "Tap to expand snapshot" });
+    const img = h("img", { class: "fw-browser-reader-shot", alt: meta.title || host }) as HTMLImageElement;
+    img.decoding = "async";
+    img.draggable = false;
+    img.addEventListener("error", () => shotWrap.remove());
+    img.src = shotUrl;
+    shotWrap.addEventListener("pointerdown", (e) => e.stopPropagation());
+    shotWrap.addEventListener("click", (e) => {
+      e.stopPropagation();
+      shotWrap.classList.toggle("expanded");
+    });
+    shotWrap.appendChild(img);
+    root.appendChild(shotWrap);
+  }
+
+  const body = h("div", { class: "fw-browser-reader-body" });
+  if (meta.title) body.appendChild(h("h3", { class: "fw-browser-reader-title", text: meta.title }));
+  if (meta.description) body.appendChild(h("p", { class: "fw-browser-reader-desc", text: meta.description }));
+
+  const headings = Array.isArray(meta.headings) ? meta.headings : [];
+  const paragraphs = Array.isArray(meta.paragraphs) ? meta.paragraphs : [];
+  for (const hd of headings.slice(0, 8)) {
+    if (hd && hd !== meta.title) body.appendChild(h("h4", { class: "fw-browser-reader-h", text: hd }));
+  }
+  for (const p of paragraphs.slice(0, 12)) {
+    if (p && p !== meta.description) body.appendChild(h("p", { class: "fw-browser-reader-p", text: p }));
+  }
+  if (!meta.title && !meta.description && headings.length === 0 && paragraphs.length === 0) {
+    body.appendChild(
+      h("p", {
+        class: "fw-browser-reader-p",
+        text: `${host} prevented iframe embedding and exposed limited static text. Use Open Tab ↗ for the full interactive page.`,
+      }),
+    );
+  }
+
+  const links = Array.isArray(meta.links) ? meta.links.filter((l) => l && /^https?:\/\//i.test(l.url) && l.label) : [];
+  if (links.length > 0) {
+    body.appendChild(h("div", { class: "fw-browser-reader-links-h", text: "Links on this page" }));
+    const list = h("div", { class: "fw-browser-reader-links" });
+    for (const lk of links.slice(0, 16)) {
+      const btn = h("button", { type: "button", class: "fw-browser-reader-link", text: lk.label, title: lk.url });
+      btn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        onNavigate(lk.url);
+      });
+      list.appendChild(btn);
+    }
+    body.appendChild(list);
+  }
+
+  root.appendChild(body);
+  return root;
 }
 
 

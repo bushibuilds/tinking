@@ -130,6 +130,20 @@ describe(
     before(async () => {
       tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tk-mobile-dur-"));
       embedSrv = http.createServer((req, res) => {
+        if (req.url === "/blocked") {
+          res.writeHead(200, { "content-type": "text/html; charset=utf-8", "x-frame-options": "DENY" });
+          res.end(
+            `<!doctype html><html><head><title>OpenAPS Test</title></head><body><h1>Artificial Pancreas</h1><p>Open source loop reference implementation for automated insulin dosing.</p><a href="/subpage">Read docs</a></body></html>`,
+          );
+          return;
+        }
+        if (req.url === "/subpage") {
+          res.writeHead(200, { "content-type": "text/html; charset=utf-8", "x-frame-options": "DENY" });
+          res.end(
+            `<!doctype html><html><head><title>OpenAPS Docs</title></head><body><h1>Documentation</h1><p>Detailed closed-loop setup and sensor calibration documentation.</p></body></html>`,
+          );
+          return;
+        }
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
         res.end(`<!doctype html><html><body><h1>Page ${req.url}</h1></body></html>`);
       });
@@ -137,10 +151,10 @@ describe(
       embedBase = `http://127.0.0.1:${(embedSrv.address() as { port: number }).port}`;
 
       const store = new FieldStore(tmp);
-      // 10 massive /browser cards (1400x1000 each — previously 350+ MB of 3x WebKit backing surfaces!)
+      // 10 massive /browser cards (1400x1000 each — #9 points at X-Frame-Options: DENY endpoint)
       for (let i = 0; i < 10; i++) {
         store.putCard("stress", {
-          text: `/browser ${embedBase}/site-${i}`,
+          text: `/browser ${embedBase}${i === 9 ? "/blocked" : `/site-${i}`}`,
           x: (i % 5) * 1500,
           y: Math.floor(i / 5) * 1100,
           w: 1400,
@@ -255,6 +269,87 @@ describe(
       const screensZoomedOut = await js<number>(WEBKIT_SCREENS_EXPR);
       assert.ok(screensZoomedOut <= 6.0, `whole-board WebKit layer budget must stay <= 6.0 screens (got ${screensZoomedOut})`);
 
+      // Zoom IN past 100% (1.35x) on mobile: .flat MUST stay true so WebKit never promotes #world/#card-layer into giant Metal tiles!
+      await js(`window.dispatchEvent(new CustomEvent("tinking:camera", { detail: { x: 20, y: 80, zoom: 1.35 } }))`);
+      await sleep(250);
+      const zoomedIn = await js<{ flat: boolean; screens: number }>(`({
+        flat: document.getElementById("canvas-viewport").classList.contains("flat"),
+        screens: (${WEBKIT_SCREENS_EXPR}),
+      })`);
+      assert.equal(zoomedIn.flat, true, "mobile viewport must keep .flat enabled even when zoomed in to 135%");
+      assert.ok(zoomedIn.screens <= 6.0, `zoomed-in mobile WebKit layer budget must stay <= 6.0 screens (got ${zoomedIn.screens})`);
+
+      // At mobile fitted zoom (0.35, where #card-layer.far is active), waking a /browser card MUST select it,
+      // hide .fw-browser-shield, and give its live iframe pointer-events: auto!
+      await js(`window.dispatchEvent(new CustomEvent("tinking:camera", { detail: { x: 20, y: 80, zoom: 0.35 } }))`);
+      await sleep(200);
+      const farTouch = await js<{ far: boolean; selected: boolean; liveCls: boolean; pe: string; shieldDisp: string }>(`(() => {
+        const wake = document.querySelector(".fw-browser-wake-btn");
+        const card = wake.closest(".field-card");
+        wake.click();
+        const iframe = card.querySelector("iframe.fw-browser-iframe");
+        const shield = card.querySelector(".fw-browser-shield");
+        const out = {
+          far: document.getElementById("card-layer").classList.contains("far"),
+          selected: card.classList.contains("selected"),
+          liveCls: card.classList.contains("is-browser-live"),
+          pe: iframe ? getComputedStyle(iframe).pointerEvents : "missing",
+          shieldDisp: shield ? getComputedStyle(shield).display : "missing",
+        };
+        window.dispatchEvent(new Event("pagehide"));
+        return out;
+      })()`);
+      assert.equal(farTouch.far, true, "zoom 0.35 on mobile activates #card-layer.far");
+      assert.equal(farTouch.selected, true, "waking a /browser card selects it in-place");
+      assert.equal(farTouch.liveCls, true, "waking a /browser card marks it .is-browser-live");
+      assert.equal(farTouch.pe, "auto", "awakened mobile /browser iframe must receive touches even when #card-layer.far is active");
+      assert.equal(farTouch.shieldDisp, "none", "awakened mobile /browser shield must hide immediately");
+
+      // Frame-blocked site (X-Frame-Options: DENY) auto-upgrades into Interactive Reader with working link navigation + Back button!
+      const readerTest = await js<{ hasReader: boolean; hasTitle: boolean; hasHeading: boolean; subTitle: boolean; backEnabled: boolean }>(`(async () => {
+        const blockedCard = [...document.querySelectorAll(".field-card.is-browser-card")].find((el) =>
+          (el.querySelector(".fw-browser-url")?.value || "").includes("/blocked")
+        );
+        blockedCard.querySelector(".fw-browser-wake-btn").click();
+        let reader = null;
+        for (let i = 0; i < 40; i++) {
+          await new Promise((r) => setTimeout(r, 100));
+          reader = blockedCard.querySelector(".fw-browser-reader");
+          if (reader) break;
+        }
+        const txt1 = reader ? reader.textContent || "" : "";
+        const linkBtn = reader ? [...reader.querySelectorAll(".fw-browser-reader-link")].find((b) => b.textContent.includes("Read docs")) : null;
+        if (linkBtn) linkBtn.click();
+        let txt2 = "";
+        for (let i = 0; i < 40; i++) {
+          await new Promise((r) => setTimeout(r, 100));
+          const r2 = blockedCard.querySelector(".fw-browser-reader");
+          if (r2 && (r2.textContent || "").includes("OpenAPS Docs")) {
+            txt2 = r2.textContent || "";
+            break;
+          }
+        }
+        const backBtn = blockedCard.querySelector('.fw-browser-btn[aria-label="Back"]');
+        const out = {
+          hasReader: Boolean(reader),
+          hasTitle: txt1.includes("OpenAPS Test"),
+          hasHeading: txt1.includes("Artificial Pancreas"),
+          subTitle: txt2.includes("OpenAPS Docs"),
+          backEnabled: Boolean(backBtn && !backBtn.disabled),
+        };
+        window.dispatchEvent(new Event("pagehide"));
+        return out;
+      })()`);
+      assert.equal(readerTest.hasReader, true, "X-Frame-Options: DENY /browser card upgrades into .fw-browser-reader");
+      assert.equal(readerTest.hasTitle, true, "Interactive Reader renders extracted page title");
+      assert.equal(readerTest.hasHeading, true, "Interactive Reader renders extracted heading");
+      assert.equal(readerTest.subTitle, true, "Clicking a Reader link navigates /browser to the target page");
+      assert.equal(readerTest.backEnabled, true, "Navigating via Reader link pushes to /browser Back history");
+
+      // Return to whole-board view (zoom 0.08) so all /browser and .STL cards are on-screen for LRU & rotation tests
+      await js(`window.dispatchEvent(new CustomEvent("tinking:camera", { detail: { x: 20, y: 80, zoom: 0.08 } }))`);
+      await sleep(200);
+
       // Tap "Live page" on Browser #1, then Browser #2 -> strictly capped at 1 live iframe on mobile!
       // Also verify dragging across .fw-browser-facade does NOT wake an iframe, while tapping directly on .fw-browser-facade DOES!
       const browserLru = await js<{ afterDrag: number; afterDirectTap: number; after1: number; after2: number; afterPageHide: number }>(`(() => {
@@ -286,6 +381,10 @@ describe(
       assert.equal(browserLru.after1, 1, "tapping Live page wakes Browser #1");
       assert.equal(browserLru.after2, 1, "waking Browser #2 automatically parks Browser #1 (mobile cap = 1)");
       assert.equal(browserLru.afterPageHide, 0, "pagehide parks live mobile iframes to prevent iOS background Jetsam kill");
+
+      // Cancel any overview zoom-in animation triggered by browserLru so all .STL cards are on-screen for rotation tests
+      await js(`window.dispatchEvent(new CustomEvent("tinking:camera", { detail: { x: 20, y: 80, zoom: 0.08 } }))`);
+      await sleep(200);
 
       // Touch STL #1, drag-rotate it, release, wait 2.6s for idle park -> poster MUST stay opaque & capture rotated pose!
       const glRotatePark = await js<{

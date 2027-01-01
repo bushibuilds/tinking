@@ -446,7 +446,8 @@ export interface RenderHandlers {
   /** Follows a button Tink's link (a web address opens in a new tab; a Tink or Field is jumped to). */
   onFollowButton?: (cardId: string) => void;
   resolveAssetUrl: (assetId: string) => string | null;
-  resolvePdfPreview?: (assetId: string, pdfSrc?: string | null) => PdfPreviewClientData | "unavailable" | null;
+  resolvePdfPreview?: (assetId: string, pdfSrc?: string | null, cardId?: string) => PdfPreviewClientData | "unavailable" | null;
+  onLoadMorePdfPages?: (assetId: string, pdfSrc: string | null, cardId: string) => void;
   resolveFieldPreview?: (fieldName: string) => FieldPortalPreview | null;
   /** A Tinking address's face (the service's), or null while it is not known or cannot be shown. */
   resolveTinkFace?: (a: TinkingAddress) => TinkFace | null;
@@ -462,6 +463,7 @@ export interface RenderHandlers {
   onToggleResultExpand: (cardId: string) => void;
   onFocusTermSubmit: (card: Card, command: string) => void;
   onBrowserNavigate?: (card: Card, nextUrl: string, vp?: "desktop" | "mobile" | "tablet") => void;
+  onActivateBrowserCard?: (card: Card) => void;
   onToggleBrowserFocus?: (card: Card) => void;
   /** Renames, recolours, restyles or folds/unfolds a box (set_box). */
   onSetBox: (boxId: string, patch: { title?: string; color?: string; border?: Partial<BoxBorder> | null; collapsed?: boolean; baseText?: string }) => void;
@@ -2818,12 +2820,14 @@ function renderBrowserCardSegment(
       iframeEl = null;
     }
     isLiveMounted = false;
+    cardEl.classList.remove("is-browser-live");
     liveBrowserLru.delete(curCard.id);
     parkBtn.classList.add("hidden");
     setLoading(false);
   };
   const wakeFromUserTap = () => {
     panLockedBrowserCards.delete(curCard.id);
+    handlers.onActivateBrowserCard?.(curCard);
     mountLiveIframe();
     syncLockState();
   };
@@ -2846,6 +2850,7 @@ function renderBrowserCardSegment(
       const shotImg = document.createElement("img");
       shotImg.className = "fw-browser-shot";
       shotImg.alt = "";
+      shotImg.loading = "lazy";
       shotImg.decoding = "async";
       shotImg.draggable = false;
       let retries = 0;
@@ -2853,7 +2858,7 @@ function renderBrowserCardSegment(
         if (shotImg.naturalWidth > 1) facade.classList.add("has-shot");
       });
       shotImg.addEventListener("error", () => {
-        if (retries < 2 && facade.isConnected) {
+        if (retries < 2 && facade.isConnected && shotImg.getAttribute("src")) {
           const delay = retries === 0 ? 3500 : 9000;
           retries++;
           window.setTimeout(() => {
@@ -2862,6 +2867,7 @@ function renderBrowserCardSegment(
           }, delay);
         }
       });
+      shotImg.dataset.shotSrc = shotUrl;
       shotImg.src = shotUrl;
       facade.appendChild(shotImg);
     }
@@ -2885,6 +2891,17 @@ function renderBrowserCardSegment(
       e.stopPropagation();
       wakeFromUserTap();
     });
+    const fullBtn = document.createElement("button");
+    fullBtn.type = "button";
+    fullBtn.className = "fw-browser-full-btn";
+    fullBtn.textContent = "⤢ Full";
+    fullBtn.title = "Open full-screen browser";
+    fullBtn.setAttribute("aria-label", "Open full-screen browser");
+    fullBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    fullBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      handlers.onToggleBrowserFocus?.(curCard);
+    });
     const extBtn = document.createElement("button");
     extBtn.type = "button";
     extBtn.className = "fw-browser-ext-btn";
@@ -2896,7 +2913,7 @@ function renderBrowserCardSegment(
       e.stopPropagation();
       if (currentUrl) handlers.onOpenLink(currentUrl);
     });
-    actions.append(wakeBtn, extBtn);
+    actions.append(wakeBtn, fullBtn, extBtn);
     // Tap/click anywhere on the screenshot facade wakes the live iframe without blocking Field pan/pinch/long-press.
     facade.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || (e.target as HTMLElement | null)?.closest("button, a, input")) return;
@@ -2951,6 +2968,7 @@ function renderBrowserCardSegment(
     iframe.addEventListener("load", done);
     iframe.addEventListener("error", done);
     isLiveMounted = true;
+    cardEl.classList.add("is-browser-live");
     parkBtn.classList.remove("hidden");
     setLoading(true);
     iframe.src = currentUrl;
@@ -2965,6 +2983,56 @@ function renderBrowserCardSegment(
     iframeEl = iframe;
     stage.append(iframe, shield);
     syncFooter();
+
+    if (isMobileBrowserEnv() && typeof IntersectionObserver !== "undefined") {
+      let seenOnScreen = false;
+      stageObserver = new IntersectionObserver((entries) => {
+        if (!stage.isConnected) {
+          disconnectObserver();
+          return;
+        }
+        const hit = Boolean(entries[entries.length - 1]?.isIntersecting);
+        if (hit) {
+          seenOnScreen = true;
+        } else if (seenOnScreen && isLiveMounted && !cardEl.classList.contains("focused-card")) {
+          parkStage();
+        }
+      });
+      stageObserver.observe(stage);
+    }
+
+    const checkedUrl = currentUrl;
+    const shotUrl = browserShotUrl(curCard.id, checkedUrl, currentVp);
+    if (shotUrl) {
+      const metaUrl = `${shotUrl}&meta=1${__SITE__ ? `&target=${encodeURIComponent(checkedUrl)}` : ""}`;
+      void fetch(metaUrl, { credentials: "same-origin" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((meta) => {
+          if (!meta || !meta.ok || meta.frameable !== false) return;
+          if (!isLiveMounted || currentUrl !== checkedUrl || !stage.isConnected) return;
+          return rarePart().then((rare) => {
+            if (!isLiveMounted || currentUrl !== checkedUrl || !stage.isConnected) return;
+            if (iframeEl === iframe) {
+              try {
+                iframe.src = "about:blank";
+              } catch {
+                // ignore
+              }
+              iframe.remove();
+              iframeEl = null;
+            }
+            setLoading(false);
+            const readerEl = rare.buildBrowserReaderDom({
+              meta,
+              shotUrl,
+              onNavigate: (nextUrl) => navigateTo(nextUrl, true),
+              onOpenExt: (u) => handlers.onOpenLink(u),
+            });
+            stage.insertBefore(readerEl, shield);
+          });
+        })
+        .catch(() => {});
+    }
   };
   const mountStage = (forceLive = false) => {
     disconnectObserver();
@@ -3461,7 +3529,7 @@ const fullDocTextPending = new Set<string>();
  *  can scroll. The one list: app.ts makes the touch-action rule from it, and the touch code, the wheel
  *  and a redraw (replaceTink) read it. */
 export const SCROLL_Y =
-  ".chat-transcript, .chat-composer-input, .card-text-scroll, .fw-pdf-pages, .fw-pdf-page-text, .fw-audio-tr-text, .fw-social-text, .fw-doc-excerpt, .fw-unfurl-desc, .agent-prompt-block, .user-resized-h > .card-body, .user-resized-h .fw-social-card";
+  ".chat-transcript, .chat-composer-input, .card-text-scroll, .fw-pdf-pages, .fw-pdf-page-text, .fw-browser-reader, .fw-audio-tr-text, .fw-social-text, .fw-doc-excerpt, .fw-unfurl-desc, .agent-prompt-block, .user-resized-h > .card-body, .user-resized-h .fw-social-card";
 export const SCROLL_X = ".fw-code-pre, .fw-math-block";
 export const SCROLL_XY = ".chat-table-wrap, .chat-code-block pre, .fw-table-scroll, .fw-text-preview, .card-answer, .term-face";
 export const SCROLLERS = `${SCROLL_Y}, ${SCROLL_X}, ${SCROLL_XY}`;
@@ -3774,6 +3842,8 @@ function renderEmbedVideoSegment(
   return wrap;
 }
 
+const pdfScrollTops = new Map<string, number>();
+
 function renderPdfViewerSegment(
   card: Card,
   assetId: string | null,
@@ -3793,7 +3863,7 @@ function renderPdfViewerSegment(
   // On local desktop, pages are rasterized by the local server; on tinking.app (`__SITE__`),
   // pages are rasterized lazily in-browser via /app/pdf.js (PDF.js) into crisp scrollable page images.
   const pdfKey = assetId || pdfSrc || "";
-  const preview = pdfKey && handlers.resolvePdfPreview ? handlers.resolvePdfPreview(pdfKey, pdfSrc) : "unavailable";
+  const preview = pdfKey && handlers.resolvePdfPreview ? handlers.resolvePdfPreview(pdfKey, pdfSrc, card.id) : "unavailable";
   const hasExtractableText =
     preview !== null &&
     preview !== "unavailable" &&
@@ -3852,7 +3922,17 @@ function renderPdfViewerSegment(
   pagesBox.className = "fw-pdf-pages";
 
   if (preview === null) {
-    pagesBox.innerHTML = `<div class="fw-pdf-fallback"><span>Tinking.... rendering ${escapeHtml(title)}</span></div>`;
+    const fb = document.createElement("div");
+    fb.className = "fw-pdf-fallback";
+    fb.innerHTML = `<span>Tinking.... rendering ${escapeHtml(title)}</span>`;
+    if (handlers.onLoadMorePdfPages) {
+      fb.style.cursor = "pointer";
+      fb.addEventListener("click", (e) => {
+        e.stopPropagation();
+        handlers.onLoadMorePdfPages?.(pdfKey, pdfSrc, card.id);
+      });
+    }
+    pagesBox.appendChild(fb);
   } else if (preview !== "unavailable" && preview.pages.length > 0) {
     for (const p of preview.pages) {
       const pageCard = document.createElement("div");
@@ -3954,6 +4034,44 @@ function renderPdfViewerSegment(
       }
 
       pagesBox.appendChild(pageCard);
+    }
+    if (preview.pages.length < preview.pageCount && handlers.onLoadMorePdfPages) {
+      const moreBtn = document.createElement("button");
+      moreBtn.type = "button";
+      moreBtn.className = "fw-pdf-more-btn";
+      moreBtn.textContent = `Showing ${preview.pages.length} of ${preview.pageCount} pages · Tap or scroll for more`;
+      moreBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      moreBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        moreBtn.textContent = "Loading pages…";
+        handlers.onLoadMorePdfPages?.(pdfKey, pdfSrc, card.id);
+      });
+      pagesBox.appendChild(moreBtn);
+      pagesBox.addEventListener(
+        "scroll",
+        () => {
+          pdfScrollTops.set(card.id, pagesBox.scrollTop);
+          if (pagesBox.scrollTop + pagesBox.clientHeight >= pagesBox.scrollHeight - 180) {
+            moreBtn.textContent = "Loading pages…";
+            handlers.onLoadMorePdfPages?.(pdfKey, pdfSrc, card.id);
+          }
+        },
+        { passive: true },
+      );
+    } else {
+      pagesBox.addEventListener(
+        "scroll",
+        () => {
+          pdfScrollTops.set(card.id, pagesBox.scrollTop);
+        },
+        { passive: true },
+      );
+    }
+    const savedTop = pdfScrollTops.get(card.id);
+    if (savedTop && savedTop > 0) {
+      queueMicrotask(() => {
+        pagesBox.scrollTop = savedTop;
+      });
     }
   } else {
     // Fallback when running in standalone browser-only site mode (never mount <iframe src="*.pdf"> inside CSS-scaled #world!)

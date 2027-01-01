@@ -8,7 +8,7 @@ import { BACKDROP_FITS } from "../types.js";
 import { CloudRefusal, SIGN_IN_FIRST, cloudStatus, previewPublish, publish, readCloud, unpublish } from "../cli/cloud.js";
 import { DispatchSupervisor, FieldStore, parseCard, computeCardTrust } from "../engine/index.js";
 import { isTriggerDue } from "../engine/trigger.js";
-import { browserShotKeyHash, captureBrowserScreenshot, normalizeShotUrl } from "../engine/browser-shot.js";
+import { browserShotKeyHash, captureBrowserScreenshot, inspectBrowserTargetMeta, normalizeShotUrl } from "../engine/browser-shot.js";
 import { ensurePdfPreview, readPdfPageImage } from "./pdf-preview.js";
 import { answerPending, grantTrust, keepRunner, runnerOff, runnerOn, runnerState, takeTrustBack, type RunnerAnswer } from "../cli/runner.js";
 import { getSpeechManager } from "../cli/speech-process.js";
@@ -398,6 +398,7 @@ export async function startWebServer(opts: {
   const runner = keepRunner(opts.dataDir);
 
   let boundPort = port;
+  let activeLocalShotCaptures = 0;
   const server = http.createServer(async (req, res) => {
     try {
       const method = req.method ?? "GET";
@@ -559,14 +560,24 @@ export async function startWebServer(opts: {
       }
 
       if ((method === "GET" || method === "HEAD") && pathname === "/api/browser-shot") {
-        const rawUrl = url.searchParams.get("url") || "";
+        const rawUrl = urlObj.searchParams.get("url") || "";
         const normUrl = normalizeShotUrl(rawUrl, true);
         if (!normUrl) {
           res.writeHead(400, { "Cache-Control": "no-store" });
           res.end();
           return;
         }
-        const vpRaw = url.searchParams.get("vp") || "desktop";
+        if (urlObj.searchParams.get("meta") === "1") {
+          const meta = method === "HEAD" ? null : await inspectBrowserTargetMeta(normUrl, { allowLocal: true });
+          const body = meta ? JSON.stringify(meta) : "";
+          res.writeHead(200, {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "no-store",
+          });
+          res.end(body);
+          return;
+        }
+        const vpRaw = urlObj.searchParams.get("vp") || "desktop";
         const vp = vpRaw === "mobile" || vpRaw === "tablet" ? vpRaw : "desktop";
         const shotsDir = path.join(opts.dataDir, "browser-shots");
         const cacheFile = path.join(shotsDir, `${browserShotKeyHash(normUrl, vp)}.jpg`);
@@ -580,7 +591,17 @@ export async function startWebServer(opts: {
           // cache miss
         }
         if (!jpg && method === "GET") {
-          jpg = await captureBrowserScreenshot(normUrl, vp, { allowLocal: true });
+          if (activeLocalShotCaptures >= 2) {
+            res.writeHead(204, { "Cache-Control": "no-store" });
+            res.end();
+            return;
+          }
+          activeLocalShotCaptures++;
+          try {
+            jpg = await captureBrowserScreenshot(normUrl, vp, { allowLocal: true });
+          } finally {
+            activeLocalShotCaptures--;
+          }
           if (jpg && jpg.byteLength >= 512) {
             try {
               fs.mkdirSync(shotsDir, { recursive: true });

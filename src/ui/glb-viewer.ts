@@ -369,6 +369,7 @@ function normalizeStlPrim(
   minY: number, maxY: number,
   minZ: number, maxZ: number,
   dims: [number, number, number],
+  trueTriCount?: number,
 ): Parsed3dModel {
   if (vertexCount < 3 || !Number.isFinite(minX)) refuse();
   const cx = (minX + maxX) / 2;
@@ -391,8 +392,10 @@ function normalizeStlPrim(
     texMime: "",
     vertexCount,
   };
-  return { prims: [prim], format: "stl", triCount: Math.floor(vertexCount / 3), dims };
+  return { prims: [prim], format: "stl", triCount: trueTriCount ?? Math.floor(vertexCount / 3), dims };
 }
+
+const MOBILE_MAX_STL_TRIS = 45_000;
 
 /**
  * Zero-dependency binary + ASCII STL parser with bomb limits (GLB_LIMITS).
@@ -416,18 +419,20 @@ function parseStlModel(buf: ArrayBuffer): Parsed3dModel {
           buf.byteLength <= expected + 512 &&
           !isLikelyAsciiStlBody(new Uint8Array(buf, 84, Math.min(400, buf.byteLength - 84)))));
     if (isBinary) {
-      const vertexCount = triCount * 3;
-      if (vertexCount > GLB_LIMITS.vertices) refuse();
+      if (triCount * 3 > GLB_LIMITS.vertices) refuse();
+      const step = isMobile3d() && triCount > MOBILE_MAX_STL_TRIS ? Math.ceil(triCount / MOBILE_MAX_STL_TRIS) : 1;
+      const sampledTris = Math.ceil(triCount / step);
+      const vertexCount = sampledTris * 3;
       const positions = new Float32Array(vertexCount * 3);
       const normals = new Float32Array(vertexCount * 3);
 
-      // Detect whether any triangle carries VisCAM/Magics 15-bit per-face color (bit 15 = 1)
+      // Detect whether any sampled triangle carries VisCAM/Magics 15-bit per-face color (bit 15 = 1)
       let headerHasMaterial = false;
       const hdrStr = new TextDecoder("ascii", { fatal: false }).decode(new Uint8Array(buf, 0, 80));
       if (/COLOR=|MATERIAL=/i.test(hdrStr)) headerHasMaterial = true;
       let anyFaceColor = false;
       if (!headerHasMaterial) {
-        for (let t = 0; t < triCount; t++) {
+        for (let t = 0; t < triCount; t += step) {
           if ((dv.getUint16(84 + t * 50 + 48, true) & 0x8000) !== 0) {
             anyFaceColor = true;
             break;
@@ -441,12 +446,8 @@ function parseStlModel(buf: ArrayBuffer): Parsed3dModel {
       let rawMinX = Infinity, rawMinY = Infinity, rawMinZ = Infinity;
       let rawMaxX = -Infinity, rawMaxY = -Infinity, rawMaxZ = -Infinity;
 
-      for (let t = 0; t < triCount; t++) {
+      for (let t = 0, out = 0; t < triCount; t++) {
         const off = 84 + t * 50;
-        const fnx = dv.getFloat32(off, true);
-        const fny = dv.getFloat32(off + 4, true);
-        const fnz = dv.getFloat32(off + 8, true);
-
         const ax0 = dv.getFloat32(off + 12, true), ay0 = dv.getFloat32(off + 16, true), az0 = dv.getFloat32(off + 20, true);
         const bx0 = dv.getFloat32(off + 24, true), by0 = dv.getFloat32(off + 28, true), bz0 = dv.getFloat32(off + 32, true);
         const cx0 = dv.getFloat32(off + 36, true), cy0 = dv.getFloat32(off + 40, true), cz0 = dv.getFloat32(off + 44, true);
@@ -467,12 +468,19 @@ function parseStlModel(buf: ArrayBuffer): Parsed3dModel {
         if (bz0 < rawMinZ) rawMinZ = bz0; if (bz0 > rawMaxZ) rawMaxZ = bz0;
         if (cz0 < rawMinZ) rawMinZ = cz0; if (cz0 > rawMaxZ) rawMaxZ = cz0;
 
+        if (step > 1 && t % step !== 0) continue;
+
+        const fnx = dv.getFloat32(off, true);
+        const fny = dv.getFloat32(off + 4, true);
+        const fnz = dv.getFloat32(off + 8, true);
+
         // Z-up (x, y, z) -> WebGL Y-up (x, z, -y)
         const ax = ax0, ay = az0, az = -ay0;
         const bx = bx0, by = bz0, bz = -by0;
         const cx = cx0, cy = cz0, cz = -cy0;
 
-        const base = t * 9;
+        const base = out * 9;
+        out++;
         positions[base] = ax; positions[base + 1] = ay; positions[base + 2] = az;
         positions[base + 3] = bx; positions[base + 4] = by; positions[base + 5] = bz;
         positions[base + 6] = cx; positions[base + 7] = cy; positions[base + 8] = cz;
@@ -518,6 +526,7 @@ function parseStlModel(buf: ArrayBuffer): Parsed3dModel {
         vertexCount,
         minX, maxX, minY, maxY, minZ, maxZ,
         [rawMaxX - rawMinX, rawMaxY - rawMinY, rawMaxZ - rawMinZ],
+        triCount,
       );
     }
   }
@@ -565,22 +574,25 @@ function parseStlModel(buf: ArrayBuffer): Parsed3dModel {
   }
 
   const triCount = Math.floor(coords.length / 9);
-  const vertexCount = triCount * 3;
-  if (vertexCount < 3) refuse();
+  if (triCount < 1) refuse();
+  const step = isMobile3d() && triCount > MOBILE_MAX_STL_TRIS ? Math.ceil(triCount / MOBILE_MAX_STL_TRIS) : 1;
+  const sampledTris = Math.ceil(triCount / step);
+  const vertexCount = sampledTris * 3;
   const positions = new Float32Array(vertexCount * 3);
   const normals = new Float32Array(vertexCount * 3);
-  for (let t = 0; t < triCount; t++) {
+  for (let t = 0, out = 0; t < triCount; t += step, out++) {
     const b = t * 9;
+    const ob = out * 9;
     const ax = coords[b]!, ay = coords[b + 1]!, az = coords[b + 2]!;
     const bx = coords[b + 3]!, by = coords[b + 4]!, bz = coords[b + 5]!;
     const cx = coords[b + 6]!, cy = coords[b + 7]!, cz = coords[b + 8]!;
-    positions[b] = ax; positions[b + 1] = ay; positions[b + 2] = az;
-    positions[b + 3] = bx; positions[b + 4] = by; positions[b + 5] = bz;
-    positions[b + 6] = cx; positions[b + 7] = cy; positions[b + 8] = cz;
+    positions[ob] = ax; positions[ob + 1] = ay; positions[ob + 2] = az;
+    positions[ob + 3] = bx; positions[ob + 4] = by; positions[ob + 5] = bz;
+    positions[ob + 6] = cx; positions[ob + 7] = cy; positions[ob + 8] = cz;
     const [nx, ny, nz] = computeFaceNormal(ax, ay, az, bx, by, bz, cx, cy, cz);
-    normals[b] = nx; normals[b + 1] = ny; normals[b + 2] = nz;
-    normals[b + 3] = nx; normals[b + 4] = ny; normals[b + 5] = nz;
-    normals[b + 6] = nx; normals[b + 7] = ny; normals[b + 8] = nz;
+    normals[ob] = nx; normals[ob + 1] = ny; normals[ob + 2] = nz;
+    normals[ob + 3] = nx; normals[ob + 4] = ny; normals[ob + 5] = nz;
+    normals[ob + 6] = nx; normals[ob + 7] = ny; normals[ob + 8] = nz;
   }
   return normalizeStlPrim(
     positions,
@@ -589,6 +601,7 @@ function parseStlModel(buf: ArrayBuffer): Parsed3dModel {
     vertexCount,
     minX, maxX, minY, maxY, minZ, maxZ,
     [rawMaxX - rawMinX, rawMaxY - rawMinY, rawMaxZ - rawMinZ],
+    triCount,
   );
 }
 
@@ -816,6 +829,7 @@ void main() {
 }`;
 
 const MAX_MODEL_CACHE_BYTES = 20 * 1024 * 1024;
+const MAX_MODEL_CACHE_BYTES_MOBILE = 6 * 1024 * 1024;
 const MAX_CONCURRENT_3D_LOADS = 2;
 const MAX_LIVE_GL_MOBILE = 1;
 const MAX_LIVE_GL_DESKTOP = 4;
@@ -859,7 +873,8 @@ function putCachedModel(key: string, model: Parsed3dModel): void {
   }
   parsedModelCache.set(key, { model, bytes });
   parsedModelCacheBytes += bytes;
-  while (parsedModelCacheBytes > MAX_MODEL_CACHE_BYTES && parsedModelCache.size > 1) {
+  const capBytes = isMobile3d() ? MAX_MODEL_CACHE_BYTES_MOBILE : MAX_MODEL_CACHE_BYTES;
+  while (parsedModelCacheBytes > capBytes && parsedModelCache.size > 1) {
     const oldestKey = parsedModelCache.keys().next().value;
     if (!oldestKey) break;
     const oldest = parsedModelCache.get(oldestKey);
@@ -1012,8 +1027,8 @@ function renderPosterDataUrl(
 ): string | null {
   if (typeof document === "undefined" || model.prims.length === 0) return null;
   const mobile = isMobile3d();
-  const cw = mobile ? 360 : 520;
-  const ch = mobile ? 288 : 416;
+  const cw = mobile ? 280 : 520;
+  const ch = mobile ? 224 : 416;
   if (!snapCanvas) snapCanvas = document.createElement("canvas");
   if (snapCanvas.width !== cw || snapCanvas.height !== ch) {
     snapCanvas.width = cw;
@@ -1123,7 +1138,7 @@ function renderPosterDataUrl(
     url = null;
   }
   if (snapIdleTimer !== null) window.clearTimeout(snapIdleTimer);
-  snapIdleTimer = window.setTimeout(releaseSharedSnapshotGl, 1200);
+  snapIdleTimer = window.setTimeout(releaseSharedSnapshotGl, mobile ? 350 : 1200);
   return url;
 }
 
@@ -1162,7 +1177,7 @@ async function fetchModelWithRetry(url: string, filename: string): Promise<Parse
 }
 
 /** The viewer's own look, put on the page the first time a model is drawn (the app's page does not carry it). */
-const GLB_CSS = `.fw-glb-poster{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-poster{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}.fw-glb-canvas{display:block;width:100%;height:100%;background:transparent!important;touch-action:none;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-canvas{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}.fw-glb-canvas.is-parked{opacity:0}.fw-glb-hud{position:absolute;top:4px;left:6px;right:6px;display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-start;gap:5px;pointer-events:none;opacity:0;transition:opacity .14s ease;z-index:4}.field-card:hover .fw-glb-hud,.field-card.selected .fw-glb-hud,.fw-glb-stage.is-active .fw-glb-hud{opacity:1}.fw-glb-badge,.fw-glb-meta{pointer-events:auto;font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2.5px 8px;border-radius:999px;background:rgba(24,24,22,.74);color:#f6f5f0;backdrop-filter:blur(4px);user-select:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fw-glb-badge{cursor:grab}.fw-glb-badge:active{cursor:grabbing}.fw-glb-meta{font-weight:600;opacity:.88;pointer-events:none}.fw-glb-spin-btn,.fw-glb-wire-btn{pointer-events:auto;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,22,.74);color:#f6f5f0;border-radius:999px;padding:2.5px 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}.fw-glb-spin-btn.active,.fw-glb-wire-btn.active{background:var(--accent);border-color:var(--accent)}`;
+const GLB_CSS = `.fw-glb-poster{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-poster{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}.fw-glb-canvas{display:block;width:100%;height:100%;background:transparent!important;touch-action:none;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-canvas{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}@media (pointer:coarse){.fw-glb-poster,.fw-glb-canvas,:root[data-theme=dark] .fw-glb-poster,:root[data-theme=dark] .fw-glb-canvas{filter:none}}.fw-glb-canvas.is-parked{opacity:0}.fw-glb-hud{position:absolute;top:4px;left:6px;right:6px;display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-start;gap:5px;pointer-events:none;opacity:0;transition:opacity .14s ease;z-index:4}.field-card:hover .fw-glb-hud,.field-card.selected .fw-glb-hud,.fw-glb-stage.is-active .fw-glb-hud{opacity:1}.fw-glb-badge,.fw-glb-meta{pointer-events:auto;font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2.5px 8px;border-radius:999px;background:rgba(24,24,22,.74);color:#f6f5f0;backdrop-filter:blur(4px);user-select:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fw-glb-badge{cursor:grab}.fw-glb-badge:active{cursor:grabbing}.fw-glb-meta{font-weight:600;opacity:.88;pointer-events:none}.fw-glb-spin-btn,.fw-glb-wire-btn{pointer-events:auto;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,22,.74);color:#f6f5f0;border-radius:999px;padding:2.5px 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}.fw-glb-spin-btn.active,.fw-glb-wire-btn.active{background:var(--accent);border-color:var(--accent)}`;
 let styled = false;
 
 export function renderGlbModelSegment(
@@ -1282,7 +1297,40 @@ export function renderGlbModelSegment(
     posterImg.hidden = false;
     canvas.classList.add("is-parked");
     statusEl.remove();
+    if (mobile && !liveTeardown) loadedModel = null;
     return true;
+  };
+
+  const ensureModel = (onReady: (m: Parsed3dModel) => void): boolean => {
+    const hit = loadedModel ?? getCachedModel(att.assetId);
+    if (hit) {
+      loadedModel = hit;
+      onReady(hit);
+      return true;
+    }
+    if (!assetUrl || !stage.isConnected) return false;
+    let pending = inflightModelCache.get(att.assetId);
+    if (!pending) {
+      pending = fetchModelWithRetry(assetUrl, rawName)
+        .then((model) => {
+          putCachedModel(att.assetId, model);
+          inflightModelCache.delete(att.assetId);
+          return model;
+        })
+        .catch((err) => {
+          inflightModelCache.delete(att.assetId);
+          throw err;
+        });
+      inflightModelCache.set(att.assetId, pending);
+    }
+    void pending
+      .then((model) => {
+        if (!stage.isConnected) return;
+        loadedModel = model;
+        onReady(model);
+      })
+      .catch(() => {});
+    return false;
   };
 
   const wakeLiveGl = () => {
@@ -1492,6 +1540,7 @@ export function renderGlbModelSegment(
         canvas.width = 1;
         canvas.height = 1;
       }
+      if (mobile) loadedModel = null;
     };
 
     canvas.addEventListener("webglcontextlost", (e) => {
@@ -1513,7 +1562,7 @@ export function renderGlbModelSegment(
       }
       const dt = Math.min(0.08, (now - prevT) / 1000);
       prevT = now;
-      if (!onScreen || document.hidden) {
+      if ((!onScreen && !dragging && activePtrs.size === 0) || document.hidden) {
         if (mobile) {
           teardown(true);
           return;
@@ -1539,7 +1588,7 @@ export function renderGlbModelSegment(
     e.stopPropagation();
     autoSpin = !autoSpin;
     spinBtn.classList.toggle("active", autoSpin);
-    if (autoSpin) wakeLiveGl();
+    if (autoSpin) ensureModel(() => wakeLiveGl());
     else scheduleIdlePark();
   });
   wireBtn.addEventListener("click", (e) => {
@@ -1547,13 +1596,13 @@ export function renderGlbModelSegment(
     showWire = !showWire;
     wireBtn.classList.toggle("active", showWire);
     if (liveTeardown) return;
-    if (loadedModel) {
+    ensureModel((m) => {
       if (mobile) {
-        if (!paintPoster(loadedModel, false)) wakeLiveGl();
+        if (!paintPoster(m, false)) wakeLiveGl();
       } else {
         wakeLiveGl();
       }
-    }
+    });
   });
 
   stage.addEventListener("dblclick", (e) => {
@@ -1562,17 +1611,23 @@ export function renderGlbModelSegment(
     yaw = 0.42;
     pitch = isStlName ? 0.28 : 0.18;
     dist = 2.35;
-    if (!liveTeardown && loadedModel) paintPoster(loadedModel, true);
+    if (!liveTeardown) ensureModel((m) => { paintPoster(m, true); });
   });
 
   stage.addEventListener("pointerenter", () => {
-    if (!mobile && loadedModel && !liveTeardown) wakeLiveGl();
+    if (!mobile && !liveTeardown) {
+      const m = loadedModel ?? getCachedModel(att.assetId);
+      if (m) {
+        loadedModel = m;
+        wakeLiveGl();
+      }
+    }
   });
 
   stage.addEventListener("pointerdown", (e) => {
     if ((e.target as HTMLElement | null)?.closest("button, [data-card-drag]")) return;
     e.stopPropagation();
-    if (loadedModel && !liveTeardown) wakeLiveGl();
+    if (!liveTeardown) ensureModel(() => wakeLiveGl());
     activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (activePtrs.size === 2) {
       const [a, b] = [...activePtrs.values()];
@@ -1625,7 +1680,7 @@ export function renderGlbModelSegment(
         return;
       }
       onScreen = Boolean(es[es.length - 1]?.isIntersecting);
-      if (!onScreen && liveTeardown && (mobile || liveGlLru.size >= MAX_LIVE_GL_DESKTOP)) {
+      if (!onScreen && !dragging && activePtrs.size === 0 && liveTeardown && (mobile || liveGlLru.size >= MAX_LIVE_GL_DESKTOP)) {
         liveTeardown(true);
       } else if (onScreen && !mobile && loadedModel && !liveTeardown && liveGlLru.size < MAX_LIVE_GL_DESKTOP) {
         wakeLiveGl();

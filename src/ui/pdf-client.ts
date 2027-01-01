@@ -20,7 +20,7 @@ export interface ClientPdfPreview {
 
 declare global {
   interface Window {
-    __TINKING_PDF_RENDER__?: (url: string, maxPages?: number) => Promise<ClientPdfPreview | null>;
+    __TINKING_PDF_RENDER__?: (url: string, maxPages?: number, startPage?: number) => Promise<ClientPdfPreview | null>;
   }
 }
 
@@ -65,10 +65,10 @@ function releasePdfWorker(): void {
         // ignore
       }
     }
-  }, 500);
+  }, isMobilePdfHost() ? 250 : 500);
 }
 
-function canvasToObjectUrl(canvas: HTMLCanvasElement): Promise<string> {
+function canvasToObjectUrl(canvas: HTMLCanvasElement, quality = 0.86): Promise<string> {
   return new Promise((resolve) => {
     if (typeof canvas.toBlob === "function") {
       // Pages are pre-filled opaque #ffffff, so JPEG is 5-8x smaller in compressed Blob RAM than PNG.
@@ -77,14 +77,14 @@ function canvasToObjectUrl(canvas: HTMLCanvasElement): Promise<string> {
           if (blob) {
             resolve(URL.createObjectURL(blob));
           } else {
-            resolve(canvas.toDataURL("image/jpeg", 0.88));
+            resolve(canvas.toDataURL("image/jpeg", quality));
           }
         },
         "image/jpeg",
-        0.88,
+        quality,
       );
     } else {
-      resolve(canvas.toDataURL("image/jpeg", 0.88));
+      resolve(canvas.toDataURL("image/jpeg", quality));
     }
   });
 }
@@ -108,12 +108,13 @@ async function fetchPdfBytes(url: string): Promise<Uint8Array | null> {
   }
 }
 
-async function renderPdfSerialized(url: string, maxPages: number): Promise<ClientPdfPreview | null> {
+async function renderPdfSerialized(url: string, maxPages?: number, startPage = 1): Promise<ClientPdfPreview | null> {
   const data = await fetchPdfBytes(url);
   if (!data) return null;
   const mobile = isMobilePdfHost();
-  const targetWidth = mobile ? 620 : 900;
-  const maxScale = mobile ? 1.5 : 2.0;
+  const targetWidth = mobile ? 460 : 900;
+  const maxScale = mobile ? 1.35 : 2.0;
+  const quality = mobile ? 0.8 : 0.86;
   const worker = acquirePdfWorker();
   let doc: Awaited<ReturnType<typeof pdfjsLib.getDocument>["promise"]> | null = null;
   try {
@@ -126,10 +127,13 @@ async function renderPdfSerialized(url: string, maxPages: number): Promise<Clien
     doc = await task.promise;
     const total = doc.numPages || 0;
     if (total <= 0) return null;
-    const limit = Math.min(total, Math.max(1, Math.min(maxPages, mobile ? 10 : 24)));
+    const first = Math.max(1, Math.floor(startPage || 1));
+    if (first > total) return { pageCount: total, pages: [] };
+    const budget = maxPages !== undefined ? Math.max(1, Math.floor(maxPages)) : mobile ? 10 : 24;
+    const last = Math.min(total, first + budget - 1);
     const pages: ClientPdfPage[] = [];
 
-    for (let i = 1; i <= limit; i++) {
+    for (let i = first; i <= last; i++) {
       const page = await doc.getPage(i);
       const vp = page.getViewport({ scale: 1 });
       const outputScale = Math.min(maxScale, Math.max(1.0, targetWidth / Math.max(1, vp.width)));
@@ -153,7 +157,7 @@ async function renderPdfSerialized(url: string, maxPages: number): Promise<Clien
         canvas,
         transform: outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : undefined,
       }).promise;
-      const imgUrl = await canvasToObjectUrl(canvas);
+      const imgUrl = await canvasToObjectUrl(canvas, quality);
 
       let text = "";
       try {
@@ -205,10 +209,10 @@ async function renderPdfSerialized(url: string, maxPages: number): Promise<Clien
   }
 }
 
-window.__TINKING_PDF_RENDER__ = (url: string, maxPages = 24): Promise<ClientPdfPreview | null> => {
+window.__TINKING_PDF_RENDER__ = (url: string, maxPages?: number, startPage = 1): Promise<ClientPdfPreview | null> => {
   const job = renderQueue.then(
-    () => renderPdfSerialized(url, maxPages),
-    () => renderPdfSerialized(url, maxPages),
+    () => renderPdfSerialized(url, maxPages, startPage),
+    () => renderPdfSerialized(url, maxPages, startPage),
   );
   renderQueue = job.catch(() => null);
   return job;
