@@ -2032,7 +2032,7 @@ export const ANSWER_IN_TINKS = __SITE__ ? "" : (
   "  • `[layout=hub]` (hero + flanking Boxes), `[layout=grid]`, `[layout=flow]`, `[layout=layers]`, `[layout=timeline]`.\n" +
   "- Wiring & Placement:\n" +
   "  • `<- id: why` draws a wire from that card into yours; `-> id: why` from yours to it (`id` is an existing card id, a `[id=alias]` on one of your cards, or `1..N`). Point to existing cards instead of repeating them.\n" +
-  "  • `@ right of id`, `@ below id`, `@ left of id`, `@ above id`, or `@ x,y` (in Layout pixels from your card) plus `w 520` (160–1400) or `[w=920 h=600]`. Read `## Board DNA` open anchors and NEVER place unboxed cards inside existing Box rects or over the person's untouched cards.\n" +
+  "  • `@ right of id`, `@ below id`, `@ left of id`, `@ above id`, or `@ x,y` (in Layout pixels from your card) plus `w 520` (160–900) or `[w=920 h=600]`. Leave >=160px below display banners (`size>=44`) before placing cards under them, and >=260px below `/browser` (580px tall) or `.pdf` (680px tall) cards before starting the next row. Read `## Board DNA` open anchors and NEVER place unboxed cards inside existing Box rects or over the person's untouched cards.\n" +
   "Say nothing about tools, folders, this format, or what you are about to do.");
 
 export const LOCAL_ANSWER_IN_TINKS = __SITE__ ? "" : (
@@ -4704,16 +4704,25 @@ export class FieldStore {
     asker: Card,
     by: string,
     overrideOutput?: string,
-    extra?: { attachments?: ReadonlyMap<string, AttachmentItem>; ratios?: Readonly<Record<string, number>> },
+    extra?: {
+      attachments?: ReadonlyMap<string, AttachmentItem>;
+      ratios?: Readonly<Record<string, number>>;
+      shown?: ReadonlySet<string>;
+    },
   ): void {
     const rawOut = overrideOutput !== undefined ? overrideOutput : asker.lastOutput;
     if (typeof rawOut !== "string") return;
     // Always an agent's: nothing a model wrote may arrive as the person's own, already trusted.
     const author: Author = /^agent:[\w.-]+$/.test(by) ? (by as Author) : "agent:ai";
-    let shown: Set<string> | undefined;
+    let shown: Set<string> | undefined = extra?.shown ? new Set(extra.shown) : undefined;
     try {
       const saw = compileSubgraph(doc, asker.id, undefined);
-      shown = new Set([...saw.trustedContext, ...saw.untrustedNotes].map((e) => e.sourceId));
+      const liveIds = [...saw.trustedContext, ...saw.untrustedNotes].map((e) => e.sourceId);
+      if (shown) {
+        for (const id of liveIds) shown.add(id);
+      } else {
+        shown = new Set(liveIds);
+      }
     } catch {
       // without it, a line may reach any Tink
     }

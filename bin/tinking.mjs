@@ -27549,6 +27549,14 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {},
     if (p.at) {
       const r3 = { x: asker.x + p.at[0], y: asker.y + p.at[1], w: w2, h: h2, boxId: inBox };
       keepOutOfBoxes(r3);
+      if (hits(r3) && t.textStyle?.size && t.textStyle.size >= 36) {
+        const up = { ...r3 };
+        for (let i = 0; i < 8 && hits(up); i++) {
+          up.y -= 40;
+          keepOutOfBoxes(up);
+        }
+        if (!hits(up)) return up;
+      }
       for (let i = 0; i < 40 && hits(r3); i++) {
         r3.y += 40;
         keepOutOfBoxes(r3);
@@ -30765,7 +30773,7 @@ function extractChatArtifact(raw, split = false) {
   }
   return [clean];
 }
-var ANSWER_IN_TINKS = false ? "" : 'Your reply is not shown as text. It is laid on the Field as cards, so design it the way a creative human lays out a visual board:\n- Match the scale of what was asked. A greeting, short reply, direct answer, or single piece of writing is ONE plain card with no === box and no <svg> drawing.\n- MATCH THE BOARD DNA: Read `## Board DNA` below first. If the person works freeform on an open canvas with large display titles, `/browser` windows, frameless photos, 3D `.stl` models, and radial constellations, build in that SAME visual language \u2014 NEVER dump 10+ identical 300px text blurbs into one tall coffin Box.\n- One visual idea per card, separated by `---`. Never emit a leading meta-narration or apology sticky note ("I reorganized the board below..." / "Here are the cards...") \u2014 put the actual content directly on the canvas.\n- Use Tinking\'s full visual palette:\n  \u2022 Display Headlines & Accent Pills: put `[size=52 bg=solid fill=#2563eb ink=#ffffff]` or `[size=64 weight=bold]` on line 1 for crisp section headers and link pills (hex `#rrggbb` colors, `bg=solid|soft|outline`, `align=center`, `preset=classic|typewriter|strong|serif|neon|marker`).\n  \u2022 Live Web Windows: `/browser https://...` with `[w=920 h=600]` renders an interactive webpage with a live screenshot preview \u2014 vastly better than bare URL text for repos, docs, and project homepages. Only use URLs shown here or verified in this run, never invent URLs from memory.\n  \u2022 Real Files, Photos, PDFs & 3D Models (when you have shell/web tools in `[mode=auto]`): download REAL `.jpg`/`.png`/`.webp` photos, `.pdf` papers/manuals, or `.stl`/`.glb` 3D print files into `./downloads/` (verify each file is genuine binary data, never an HTML 404 page) and embed them with `[[attach:downloads/filename.ext]]` (use `[frame=off w=520]` for frameless hero photos, `[frame=off w=300]` for 3D `.stl` models, `[w=660 h=760]` for inline PDFs).\n  \u2022 Custom `<svg>` Diagrams: ONLY for genuine original schematics, architectures, or charts (plain shapes + crisp labels, no scripts/links). NEVER draw generic pastel 3-box `<svg>` placeholders when real `/browser` windows, real photos/STLs, or native Tinks say it better.\n  \u2022 Structured primitives: checklists (`- [ ]`), equations (`/math`), code (`/code lang`), places (`/map lat, lon (Label)`). Only add runnable cards (`/data`, `/compute`, `?`, `/ask`, `/every`, `/ai`) when the Field uses them or the person asks.\n- Spatial Layouts (optional first line before cards):\n  \u2022 `[layout=vignettes]` \u2014 open-air unboxed editorial gallery: each `=== Theme` becomes a bold floating display headline above its visual cards/media/browser windows with generous breathing room (NO giant wrapper box).\n  \u2022 `[layout=constellation]` \u2014 radial exploded-view anatomy: central `[role=hero]` visual/photo with a title pill above and satellite cards (`.stl`s, specs, `/browser`, docs) arrayed radially around it with wires (`<-` / `->`).\n  \u2022 `[layout=hub]` (hero + flanking Boxes), `[layout=grid]`, `[layout=flow]`, `[layout=layers]`, `[layout=timeline]`.\n- Wiring & Placement:\n  \u2022 `<- id: why` draws a wire from that card into yours; `-> id: why` from yours to it (`id` is an existing card id, a `[id=alias]` on one of your cards, or `1..N`). Point to existing cards instead of repeating them.\n  \u2022 `@ right of id`, `@ below id`, `@ left of id`, `@ above id`, or `@ x,y` (in Layout pixels from your card) plus `w 520` (160\u20131400) or `[w=920 h=600]`. Read `## Board DNA` open anchors and NEVER place unboxed cards inside existing Box rects or over the person\'s untouched cards.\nSay nothing about tools, folders, this format, or what you are about to do.';
+var ANSWER_IN_TINKS = false ? "" : 'Your reply is not shown as text. It is laid on the Field as cards, so design it the way a creative human lays out a visual board:\n- Match the scale of what was asked. A greeting, short reply, direct answer, or single piece of writing is ONE plain card with no === box and no <svg> drawing.\n- MATCH THE BOARD DNA: Read `## Board DNA` below first. If the person works freeform on an open canvas with large display titles, `/browser` windows, frameless photos, 3D `.stl` models, and radial constellations, build in that SAME visual language \u2014 NEVER dump 10+ identical 300px text blurbs into one tall coffin Box.\n- One visual idea per card, separated by `---`. Never emit a leading meta-narration or apology sticky note ("I reorganized the board below..." / "Here are the cards...") \u2014 put the actual content directly on the canvas.\n- Use Tinking\'s full visual palette:\n  \u2022 Display Headlines & Accent Pills: put `[size=52 bg=solid fill=#2563eb ink=#ffffff]` or `[size=64 weight=bold]` on line 1 for crisp section headers and link pills (hex `#rrggbb` colors, `bg=solid|soft|outline`, `align=center`, `preset=classic|typewriter|strong|serif|neon|marker`).\n  \u2022 Live Web Windows: `/browser https://...` with `[w=920 h=600]` renders an interactive webpage with a live screenshot preview \u2014 vastly better than bare URL text for repos, docs, and project homepages. Only use URLs shown here or verified in this run, never invent URLs from memory.\n  \u2022 Real Files, Photos, PDFs & 3D Models (when you have shell/web tools in `[mode=auto]`): download REAL `.jpg`/`.png`/`.webp` photos, `.pdf` papers/manuals, or `.stl`/`.glb` 3D print files into `./downloads/` (verify each file is genuine binary data, never an HTML 404 page) and embed them with `[[attach:downloads/filename.ext]]` (use `[frame=off w=520]` for frameless hero photos, `[frame=off w=300]` for 3D `.stl` models, `[w=660 h=760]` for inline PDFs).\n  \u2022 Custom `<svg>` Diagrams: ONLY for genuine original schematics, architectures, or charts (plain shapes + crisp labels, no scripts/links). NEVER draw generic pastel 3-box `<svg>` placeholders when real `/browser` windows, real photos/STLs, or native Tinks say it better.\n  \u2022 Structured primitives: checklists (`- [ ]`), equations (`/math`), code (`/code lang`), places (`/map lat, lon (Label)`). Only add runnable cards (`/data`, `/compute`, `?`, `/ask`, `/every`, `/ai`) when the Field uses them or the person asks.\n- Spatial Layouts (optional first line before cards):\n  \u2022 `[layout=vignettes]` \u2014 open-air unboxed editorial gallery: each `=== Theme` becomes a bold floating display headline above its visual cards/media/browser windows with generous breathing room (NO giant wrapper box).\n  \u2022 `[layout=constellation]` \u2014 radial exploded-view anatomy: central `[role=hero]` visual/photo with a title pill above and satellite cards (`.stl`s, specs, `/browser`, docs) arrayed radially around it with wires (`<-` / `->`).\n  \u2022 `[layout=hub]` (hero + flanking Boxes), `[layout=grid]`, `[layout=flow]`, `[layout=layers]`, `[layout=timeline]`.\n- Wiring & Placement:\n  \u2022 `<- id: why` draws a wire from that card into yours; `-> id: why` from yours to it (`id` is an existing card id, a `[id=alias]` on one of your cards, or `1..N`). Point to existing cards instead of repeating them.\n  \u2022 `@ right of id`, `@ below id`, `@ left of id`, `@ above id`, or `@ x,y` (in Layout pixels from your card) plus `w 520` (160\u2013900) or `[w=920 h=600]`. Leave >=160px below display banners (`size>=44`) before placing cards under them, and >=260px below `/browser` (580px tall) or `.pdf` (680px tall) cards before starting the next row. Read `## Board DNA` open anchors and NEVER place unboxed cards inside existing Box rects or over the person\'s untouched cards.\nSay nothing about tools, folders, this format, or what you are about to do.';
 var LOCAL_ANSWER_IN_TINKS = false ? "" : 'Your reply is placed on the board as cards right beside the question:\n- Write the card text directly and naturally. A greeting, short reply, or direct answer is ONE plain card with no === box and no <svg> drawing.\n- When breaking down multiple distinct ideas, put a line of --- between cards (optionally headed by === Group Title when grouping 2 or more cards).\n- When asked to draw or diagram something visual, write a card as one clean <svg viewBox="0 0 320 200">...</svg> using simple shapes and short labels (no scripts, links, or external files).\n- When asked to make a live counter or query over the Field (e.g. count images, videos, links, todos, notes, boxes, or tinks), write a /compute card starting with "field images" (or tinks, videos, audio, files, links, todos, ai, notes, boxes) followed by steps like "count", "filter ...", or "group ...".\n- To connect your card to an existing card on the board by a wire, put "-> card_id" or "<- card_id" (or "-> card_id: label") on its own line inside your card, using the exact card_id shown in context.\n- Do not output @ coordinates, tool names, or commentary about formatting.';
 function orientationParagraph(doc, scope, sawCount, boxTitle2, inChat = false, localPrompt = false) {
   if (false) return "";
@@ -32911,10 +32919,15 @@ var FieldStore = class {
     const rawOut = overrideOutput !== void 0 ? overrideOutput : asker.lastOutput;
     if (typeof rawOut !== "string") return;
     const author = /^agent:[\w.-]+$/.test(by) ? by : "agent:ai";
-    let shown;
+    let shown = extra?.shown ? new Set(extra.shown) : void 0;
     try {
       const saw = compileSubgraph(doc, asker.id, void 0);
-      shown = new Set([...saw.trustedContext, ...saw.untrustedNotes].map((e) => e.sourceId));
+      const liveIds = [...saw.trustedContext, ...saw.untrustedNotes].map((e) => e.sourceId);
+      if (shown) {
+        for (const id of liveIds) shown.add(id);
+      } else {
+        shown = new Set(liveIds);
+      }
     } catch {
     }
     const pictures = [];
@@ -37151,6 +37164,13 @@ ${prepared.section}`;
             retryCount
           });
           const preCardIds = new Set(doc.cards.map((c) => c.id));
+          const preShownIds = /* @__PURE__ */ new Set();
+          try {
+            const preSaw = compileSubgraph(doc, card.id, void 0);
+            for (const e of preSaw.trustedContext) preShownIds.add(e.sourceId);
+            for (const e of preSaw.untrustedNotes) preShownIds.add(e.sourceId);
+          } catch {
+          }
           let wantTidy = null;
           if (fieldOpsRaw && this.allowExplicitMode) {
             try {
@@ -37196,6 +37216,7 @@ ${prepared.section}`;
               const cardById = new Map(doc.cards.map((c) => [c.id, c]));
               const applyCardOp = (op) => {
                 if (!op || typeof op.id !== "string" || op.id === job.cardId) return;
+                preShownIds.add(op.id);
                 const target = cardById.get(op.id);
                 if (!target || target.locked) return;
                 if (target.boxId) touchedBoxIds.add(target.boxId);
@@ -37367,14 +37388,16 @@ ${target.text}`.trim();
               }
               this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, void 0, {
                 attachments: ingested.attachments,
-                ratios: ingested.ratios
+                ratios: ingested.ratios,
+                ...preShownIds.size > 0 ? { shown: preShownIds } : {}
               });
             }
           } else if (chatTinksBlock) {
             const ingested = ingestLocalAgentFiles(chatTinksBlock, job.cwd, this.store.getDataDir(), allowLocalFiles);
             this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, ingested.text, {
               attachments: ingested.attachments,
-              ratios: ingested.ratios
+              ratios: ingested.ratios,
+              ...preShownIds.size > 0 ? { shown: preShownIds } : {}
             });
           }
           if (preCardIds.size > 1) {

@@ -649,6 +649,12 @@ export function answerOps(
     if (p.at) { // a spot, measured from the question's corner; moved clear of anything it would cover or boxes
       const r: Rect = { x: asker.x + p.at[0], y: asker.y + p.at[1], w, h, boxId: inBox };
       keepOutOfBoxes(r);
+      // Display banners/section headers should nudge UP into empty headroom before ever being shoved down beneath their own row.
+      if (hits(r) && t.textStyle?.size && t.textStyle.size >= 36) {
+        const up: Rect = { ...r };
+        for (let i = 0; i < 8 && hits(up); i++) { up.y -= 40; keepOutOfBoxes(up); }
+        if (!hits(up)) return up;
+      }
       for (let i = 0; i < 40 && hits(r); i++) { r.y += 40; keepOutOfBoxes(r); }
       return r;
     }

@@ -1387,6 +1387,14 @@ export class DispatchSupervisor {
             retryCount,
           });
           const preCardIds = new Set(doc.cards.map((c) => c.id));
+          // Capture the set of card IDs the model actually saw BEFORE <field-ops> deletes/unboxes containers,
+          // so `<- card_xxx` / `-> card_xxx` wires from newly generated cards always resolve instead of leaking as text.
+          const preShownIds = new Set<string>();
+          try {
+            const preSaw = compileSubgraph(doc, card.id, undefined);
+            for (const e of preSaw.trustedContext) preShownIds.add(e.sourceId);
+            for (const e of preSaw.untrustedNotes) preShownIds.add(e.sourceId);
+          } catch {}
           let wantTidy: "relayout" | "deoverlap" | null = null;
           // Apply <field-ops> BEFORE layAnswer so deleted boxes / moved cards clear the canvas cleanly for new Tinks.
           if (fieldOpsRaw && this.allowExplicitMode) {
@@ -1468,6 +1476,7 @@ export class DispatchSupervisor {
               const cardById = new Map(doc.cards.map((c) => [c.id, c]));
               const applyCardOp = (op: NonNullable<typeof fops.moves>[number]) => {
                 if (!op || typeof op.id !== "string" || op.id === job.cardId) return;
+                preShownIds.add(op.id);
                 const target = cardById.get(op.id);
                 if (!target || target.locked) return;
                 if (target.boxId) touchedBoxIds.add(target.boxId);
@@ -1632,6 +1641,7 @@ export class DispatchSupervisor {
               this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, undefined, {
                 attachments: ingested.attachments,
                 ratios: ingested.ratios,
+                ...(preShownIds.size > 0 ? { shown: preShownIds } : {}),
               });
             }
           } else if (chatTinksBlock) {
@@ -1639,6 +1649,7 @@ export class DispatchSupervisor {
             this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, ingested.text, {
               attachments: ingested.attachments,
               ratios: ingested.ratios,
+              ...(preShownIds.size > 0 ? { shown: preShownIds } : {}),
             });
           }
           // Smart local placement: ONLY for a single unplaced unboxed sticky note wired to an existing card

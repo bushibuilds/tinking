@@ -319,6 +319,21 @@ describe("Human Spatial AI — answerOps Layouts, Typography, Media & Box-Hijack
     const inside = cx >= existingBox.x && cx <= existingBox.x + existingBox.w && cy >= existingBox.y && cy <= existingBox.y + existingBox.h;
     assert.equal(inside, false, "unboxed card must be nudged clear of existing box rect");
   });
+
+  it("nudges colliding display section banners UP above their row cards instead of pushing them underneath", () => {
+    const rowCard = makeCard("c_row", "Glia device card", { x: 600, y: 400, w: 420, h: 140 });
+    const asker = makeCard("c_ask", "/agy organize", { x: 0, y: 0 });
+    const doc = makeDoc([asker, rowCard]);
+    const ops = answerOps(
+      doc,
+      asker,
+      "[size=56 bg=solid fill=#b45309 ink=#ffffff] Field Care\n@ 600,340",
+      "agent:antigravity",
+    );
+    assert.ok(ops);
+    const banner = ops.cards![0]!;
+    assert.ok((banner.y ?? 0) < rowCard.y, `banner y=${banner.y} must stay ABOVE row card y=${rowCard.y}`);
+  });
 });
 
 describe("Human Spatial AI — Local File Ingestion & Cloud Runner Sync", () => {
